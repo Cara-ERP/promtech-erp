@@ -5309,9 +5309,19 @@ window.onerror = function(msg, src, line, col){
         <div class="form-row" id="co-customer-row">
           <label class="label">👤 Покупатель</label>
           <div style="display:flex;gap:8px;margin-bottom:6px">
+            <button class="btn btn-ghost btn-sm" onclick="coCustomerMode('cust')" id="co-btn-cust">👥 Из покупателей</button>
             <button class="btn btn-ghost btn-sm" onclick="coCustomerMode('lead')" id="co-btn-lead">🎯 Из лидов</button>
             <button class="btn btn-ghost btn-sm" onclick="coCustomerMode('manual')" id="co-btn-manual">✏️ Вручную</button>
             <button class="btn btn-ghost btn-sm" onclick="coCustomerMode('channel')" id="co-btn-channel">🏬 Салон/Дилер</button>
+          </div>
+          <!-- Из справочника покупателей -->
+          <div id="co-customer-cust" style="display:none">
+            <div style="display:flex;gap:6px;margin-bottom:4px">
+              <input type="search" id="co-cust-search" placeholder="🔍 Название, ФИО, телефон или БИН/ИИН..."
+                style="font-size:13px;flex:1" oninput="filterCoCust()" onfocus="filterCoCust()">
+              <button class="btn btn-primary btn-sm" type="button" onclick="coNewCustomer()" title="Добавить нового покупателя (юр. или физ. лицо) в справочник «Покупатели»">＋ Новый покупатель</button>
+            </div>
+            <div id="co-cust-dropdown" style="display:none;max-height:200px;overflow-y:auto;background:var(--bg3);border:1px solid var(--border);border-radius:8px"></div>
           </div>
           <!-- Из лидов -->
           <div id="co-customer-lead" style="display:none">
@@ -23552,6 +23562,7 @@ function savePerson(){
     const channel = getChannelFilter()||'office';
     const newPerson={id:personSeq++, name, type, idNum, phone, source:channel};
     personsData.push(newPerson);
+    if(window._coAwaitPerson){ window._coAwaitPerson=false; try{ coSetCust(newPerson); }catch(e){} }
     // Сохраняем в Supabase
     sbInsert('customers', {name, type, phone, inn:idNum, channel})
       .then(()=>console.log('✅ Контрагент сохранён в Supabase'))
@@ -43856,14 +43867,50 @@ function togglePerItemDates(){
   });
 }
 
+// ── Выбор покупателя из справочника «Покупатели» прямо в заказе ──
+function coEsc(v){ return String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function filterCoCust(){
+  const q=(document.getElementById('co-cust-search')?.value||'').toLowerCase().trim();
+  const dd=document.getElementById('co-cust-dropdown'); if(!dd) return;
+  const list=personsData.filter(p=>!q || (p.name||'').toLowerCase().includes(q) || (p.phone||'').replace(/\D/g,'').includes(q.replace(/\D/g,'')||'\u0000') || String(p.idNum||'').includes(q)).slice(0,30);
+  window._coCustList=list;
+  if(!list.length){
+    dd.innerHTML='<div style="padding:8px;font-size:12px;color:var(--text3)">'+(personsData.length?'Не найдено. Нажмите «＋ Новый покупатель».':'Справочник пуст или ещё загружается. Нажмите «＋ Новый покупатель».')+'</div>';
+    dd.style.display='block'; return;
+  }
+  dd.innerHTML=list.map((p,i)=>`<div onclick="coPickCust(${i})" style="padding:8px 12px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--border2)" onmouseover="this.style.background='var(--bg2)'" onmouseout="this.style.background=''"><b>${coEsc(p.name)}</b> <span style="font-size:11px;color:var(--text3)">${coEsc(p.type||'')}${p.phone?' · '+coEsc(p.phone):''}${p.idNum?' · '+coEsc(p.idNum):''}</span></div>`).join('');
+  dd.style.display='block';
+}
+function coPickCust(i){
+  const p=(window._coCustList||[])[i]; if(!p) return;
+  coSetCust(p);
+}
+function coSetCust(p){
+  const inp=document.getElementById('co-cust-search'); if(inp) inp.value=p.name;
+  const dd=document.getElementById('co-cust-dropdown'); if(dd) dd.style.display='none';
+  const sel=document.getElementById('co-customer-selected');
+  if(sel) sel.innerHTML='✅ <b>'+coEsc(p.name)+'</b>'+(p.phone?' · '+coEsc(p.phone):'');
+  window._coSelectedLeadId=null; window._coSelectedCustomer=p.name; window._coSelectedChannel='office';
+}
+function coNewCustomer(){
+  window._coAwaitPerson=true;
+  openPersonModal(null);
+  const nm=(document.getElementById('co-cust-search')?.value||'').trim();
+  const f=document.getElementById('prs-name'); if(f && nm) f.value=nm;
+}
+
 function coCustomerMode(mode){
+  const _cc=document.getElementById('co-customer-cust'); if(_cc) _cc.style.display = mode==='cust'?'':'none';
   document.getElementById('co-customer-lead').style.display    = mode==='lead'   ?'':'none';
   document.getElementById('co-customer-manual').style.display  = mode==='manual' ?'':'none';
   document.getElementById('co-customer-channel').style.display = mode==='channel'?'':'none';
-  ['lead','manual','channel'].forEach(m=>{
+  ['cust','lead','manual','channel'].forEach(m=>{
     const btn=document.getElementById('co-btn-'+m);
     if(btn) btn.classList.toggle('btn-primary', m===mode);
   });
+  if(mode==='cust' && personsData.length===0){
+    loadCustomersFromDB().then(()=>{ if(document.getElementById('co-customer-cust').style.display!=='none') filterCoCust(); });
+  }
   if(mode==='lead' && leadsData.length===0){
     loadLeadsFromDB().then(()=>{});
   }
@@ -44043,7 +44090,7 @@ function openNewCustOrderModal(){
   // По умолчанию — режим из лидов
   const coInitCh=getChannelFilter();
   if(coInitCh&&coInitCh.startsWith('dealer_')) coCustomerMode('channel');
-  else coCustomerMode('lead');
+  else coCustomerMode('cust');
 
   if(ch && ch.startsWith('dealer_')){
     if(typeRow) typeRow.style.display='none';
@@ -44088,7 +44135,7 @@ function openNewCustOrderModal(){
     onCoTypeChange();
 
   } else {
-    if(typeRow) typeRow.style.display='';
+    if(typeRow) typeRow.style.display='none';   // старый выбор «Тип покупателя / Клиент» не влиял на заказ — покупатель выбирается в блоке выше
     if(respRow) respRow.style.display='';
     if(designerRow) designerRow.style.display='none';
     // Берём реальных менеджеров продаж из payrollStaff
@@ -44145,14 +44192,14 @@ function saveCustOrder(){
   // Определяем покупателя из новых полей
   let customer='', channel='office', seller=resp||'—', salonClientName='';
 
-  const activeMode = document.getElementById('co-customer-lead')?.style.display!=='none' ? 'lead'
+  const activeMode = (document.getElementById('co-customer-cust')?.style.display!=='none' || document.getElementById('co-customer-lead')?.style.display!=='none') ? 'lead'
     : document.getElementById('co-customer-manual')?.style.display!=='none' ? 'manual'
     : 'channel';
 
   if(activeMode==='lead'){
     customer = window._coSelectedCustomer||'';
     channel  = window._coSelectedChannel||'office';
-    if(!customer){err.textContent='Выберите покупателя из лидов или введите вручную';return;}
+    if(!customer){err.textContent='Выберите покупателя из справочника (или нажмите «＋ Новый покупатель»)';return;}
   } else if(activeMode==='manual'){
     customer = (document.getElementById('co-customer-name')?.value||'').trim();
     channel  = 'office';
