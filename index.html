@@ -1395,7 +1395,17 @@ function onCatalogSearch(input, rowId){
   var q = input.value.toLowerCase().trim();
   var drop = document.getElementById('drop-'+rowId);
   if(!drop) return;
-  if(q.length < 2 || catalogData.length === 0){ drop.style.display='none'; return; }
+  if(q.length < 2){ drop.style.display='none'; return; }
+  if(catalogData.length === 0){
+    // каталог ещё не загружен (грузится при первом обращении) — подгружаем и повторяем поиск
+    drop.innerHTML='<div style="padding:8px 12px;font-size:12px;color:var(--text3)">Загрузка каталога…</div>'; drop.style.display='block';
+    if(!window._catLoading){ window._catLoading=loadCatalogFromDB().catch(function(){}).then(function(){ window._catLoading=null; }); }
+    window._catLoading.then(function(){
+      if(catalogData.length>0){ onCatalogSearch(input,rowId); }
+      else { drop.innerHTML='<div style="padding:8px 12px;font-size:12px;color:var(--text3)">Каталог пуст или не загрузился. Проверьте раздел «Каталог».</div>'; }
+    });
+    return;
+  }
   var matches = catalogData.filter(function(p){
     return p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
   }).slice(0, 12);
@@ -43909,7 +43919,7 @@ function coCustomerMode(mode){
     if(btn) btn.classList.toggle('btn-primary', m===mode);
   });
   if(mode==='cust' && personsData.length===0){
-    loadCustomersFromDB().then(()=>{ if(document.getElementById('co-customer-cust').style.display!=='none') filterCoCust(); });
+    loadCustomersFromDB().then(()=>{ const _d=document.getElementById('co-cust-dropdown'); if(_d && _d.style.display!=='none') filterCoCust(); });
   }
   if(mode==='lead' && leadsData.length===0){
     loadLeadsFromDB().then(()=>{});
@@ -44037,6 +44047,7 @@ function openNewOrderModalReset(){
 }
 
 function openNewCustOrderModal(){
+  if((!catalogData||!catalogData.length) && typeof loadCatalogFromDB==='function' && !window._catLoading){ window._catLoading=loadCatalogFromDB().catch(function(){}).then(function(){ window._catLoading=null; }); }
   const role    = getCurrentRole();
   const ch      = role?.channel;
   const typeRow = document.getElementById('co-type-row');
