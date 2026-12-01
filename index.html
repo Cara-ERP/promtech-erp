@@ -1312,6 +1312,12 @@ async function deleteProduct(){
   } catch(e){ alert('Ошибка: '+e.message); }
 }
 
+// Поиск по словам: каждое слово запроса должно встречаться где-то в тексте (в любом порядке, с любыми пробелами)
+function wordMatch(text, q){
+  const n=x=>String(x||'').toLowerCase().replace(/ё/g,'е').replace(/[\u00d7×х*]/g,'*');
+  const t=n(text), ws=n(q).split(/[\s,;]+/).filter(Boolean);
+  return ws.every(w=>t.includes(w));
+}
 function renderCatalog(){
   const cat    = document.getElementById('catalog-cat-filter')?.value||'';
   const search = (document.getElementById('catalog-search')?.value||'').toLowerCase();
@@ -1320,8 +1326,7 @@ function renderCatalog(){
 
   let filtered = catalogData.filter(p=>{
     const catOk    = !cat || p.category===cat;
-    const searchOk = !search || p.name.toLowerCase().includes(search) ||
-                     p.category.toLowerCase().includes(search);
+    const searchOk = !search || wordMatch(p.name+' '+p.category, search);
     const vf=document.getElementById('catalog-vis-filter')?.value||'';
     const visOk = !vf || (vf==='1' ? !!p.sales_visible : !p.sales_visible);
     return catOk && searchOk && visOk && p.active && (!orderRestricted() || p.sales_visible);
@@ -1502,7 +1507,7 @@ function onCatalogSearch(input, rowId){
   var restricted = orderRestricted();
   var matches = catalogData.filter(function(p){
     if(restricted && !p.sales_visible) return false;
-    return p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
+    return wordMatch(p.name+' '+p.category, q);
   }).slice(0, 12);
   if(!matches.length && restricted){
     drop.innerHTML='<div style="padding:8px 12px;font-size:12px;color:var(--text3)">Такого товара нет среди разрешённых. Сначала отправьте его на расчёт и дождитесь утверждения цены директором: <a href="#" onmousedown="event.preventDefault();prjQuickRequest()" style="color:var(--accent);font-weight:600">📨 отправить запрос на расчёт</a>. После утверждения выберите «📐 Из проекта».</div>';
