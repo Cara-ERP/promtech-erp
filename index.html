@@ -1476,7 +1476,7 @@ function onCatalogSearch(input, rowId){
     return p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
   }).slice(0, 12);
   if(!matches.length && restricted){
-    drop.innerHTML='<div style="padding:8px 12px;font-size:12px;color:var(--text3)">Такого товара нет среди разрешённых. Отправьте его на расчёт в разделе «Проекты», затем выберите «📐 Из проекта».</div>';
+    drop.innerHTML='<div style="padding:8px 12px;font-size:12px;color:var(--text3)">Такого товара нет среди разрешённых. Сначала отправьте его на расчёт и дождитесь утверждения цены директором: <a href="#" onmousedown="event.preventDefault();coGoProjects()" style="color:var(--accent);font-weight:600">📐 открыть «Проекты и расчёты»</a>. После утверждения выберите «📐 Из проекта».</div>';
     drop.style.display='block';
     return;
   }
@@ -4620,7 +4620,7 @@ window.onerror = function(msg, src, line, col){
       <div class="tabs" style="align-items:center">
         <div class="tab active" id="crm-tab-clients" onclick="showOrdersTab('clients',this)">👥 Клиенты (<span id="tab-count-clients">0</span>)</div>
         <div class="tab" id="crm-tab-leads" onclick="showOrdersTab('leads',this)">🎯 Лиды (<span id="tab-count-leads">0</span>)</div>
-        <div class="tab" id="crm-tab-projects" onclick="showOrdersTab('projects',this)">📐 Проекты (<span id="tab-count-projects">0</span>)</div>
+        <div class="tab" id="crm-tab-projects" onclick="showOrdersTab('projects',this)">📐 Проекты и расчёты (<span id="tab-count-projects">0</span>)</div>
         <div class="tab" onclick="showOrdersTab('funnel',this)">🎯 Воронка лидов</div>
         <div class="tab" onclick="showOrdersTab('orders-kanban-prod',this)">🏭 По производству</div>
         <div class="tab" onclick="showOrdersTab('orders-kanban-pay',this)">💳 По оплате</div>
@@ -4664,6 +4664,7 @@ window.onerror = function(msg, src, line, col){
         <div class="section-header" style="margin-bottom:12px">
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <input id="prj-q" type="search" placeholder="🔍 Поиск: номер, название, заказчик…" style="font-size:13px;min-width:230px" oninput="renderProjects()">
+            <button class="btn btn-ghost btn-sm" onclick="prjHelpOpen()" title="Подробная инструкция по проектам и расчётам">📖 Инструкция</button>
             <select id="prj-st" onchange="renderProjects()" style="font-size:13px;width:auto">
               <option value="open">Активные</option><option value="all">Все</option>
               <option value="request">Запрос</option><option value="calc">В расчёте</option><option value="sent">Отправлен заказчику</option>
@@ -19259,8 +19260,8 @@ crm: { title:'CRM (клиенты, лиды, заказы)',
      how:['Видно, сколько заказов у клиента, оборот, долг и дату последнего заказа.','Поиск — по имени и телефону. Колонки можно сортировать кликом по заголовку.'] },
    leads:{ name:'🎯 Лиды', what:'Потенциальные покупатели, которые ещё не сделали заказ.',
      how:['«+ Новый лид» — введите имя или компанию, телефон, источник и интерес.','Переключатели «⊞ Плитка» / «☰ Таблица» меняют вид. Фильтры по статусу и бюджету сужают список.','Когда лид стал покупателем, переведите его в нужный статус и создайте заказ.'] },
-   projects:{ name:'📐 Проекты', what:'Проекты (дизайн, замеры, сметы), из которых затем создаются заказы.',
-     how:['«+ Новый проект» создаёт проект. Поиск — по номеру, названию и заказчику.','Из проекта можно создать заказ (программа предупредит, если по проекту заказ уже есть).'] },
+   projects:{ name:'📐 Проекты и расчёты', what:'Проекты (дизайн, замеры, сметы), из которых затем создаются заказы.',
+     how:['«+ Новый проект» создаёт проект. Поиск — по номеру, названию и заказчику.','Из проекта можно создать заказ (программа предупредит, если по проекту заказ уже есть).','📖 Подробная пошаговая инструкция по расчёту и утверждению цены: откройте любой проект и нажмите «📖 Инструкция».'] },
    funnel:{ name:'🎯 Воронка лидов', what:'Лиды по стадиям воронки.',
      how:['«+ Новый лид» добавляет лид в воронку.','Двигайте лид по стадиям по мере продвижения сделки.'] },
    'orders-kanban-prod':{ name:'🏭 По производству', what:'Заказы по стадиям производства в виде колонок.', how:['Открывайте карточку заказа по клику и смотрите, на каком этапе он стоит.'] },
@@ -19477,6 +19478,7 @@ function _hlpTab(t, open){
 function renderHelpBody(){
   const pid = _hlpPageId(), H = pid && HELP[pid], body = document.getElementById('help-body'), title = document.getElementById('help-title');
   if(!body) return;
+  if(window._helpCustom){ title.textContent = window._helpCustom.title; body.innerHTML = window._helpCustom.html; return; }
   if(!H){ title.textContent = 'Как работать'; body.innerHTML = '<div style="color:var(--text3)">Для этого раздела инструкция пока не добавлена.</div>'; return; }
   title.textContent = 'Как работать: '+H.title;
   let h = '<div style="margin-bottom:12px;line-height:1.6">'+_hlpEsc(H.about)+'</div>';
@@ -19491,6 +19493,7 @@ function renderHelpBody(){
   body.innerHTML = h;
 }
 function openHelp(){
+  if(!window._helpKeep) window._helpCustom=null; window._helpKeep=false;
   let ov = document.getElementById('help-overlay');
   if(!ov){
     ov = document.createElement('div'); ov.id = 'help-overlay';
@@ -19505,7 +19508,7 @@ function openHelp(){
   }
   renderHelpBody(); ov.style.display = 'flex';
 }
-function closeHelp(){ const ov = document.getElementById('help-overlay'); if(ov) ov.style.display = 'none'; }
+function closeHelp(){ window._helpCustom=null; const ov = document.getElementById('help-overlay'); if(ov) ov.style.display = 'none'; }
 
 function updateHelpBtn(id){ const b = document.getElementById('help-btn'); if(b) b.style.display = HELP[id] ? '' : 'none'; }
 
@@ -36213,7 +36216,7 @@ function renderProjects(){
   if(!rows.length){ box.innerHTML='<div style="padding:30px;text-align:center;color:var(--text3)">Проектов нет. Нажмите «+ Новый проект».</div>'; return; }
   const client=prjIsClient();
   box.innerHTML=`<div style="overflow-x:auto"><table class="data-table"><thead><tr>
-    <th>№</th><th>Проект</th>${client?'':'<th>Заказчик</th>'}<th>Статус</th><th>Исполнители</th><th>Срок</th><th style="text-align:right">Сумма</th><th style="text-align:center">Файлы</th><th>Обновлён</th></tr></thead><tbody>`+
+    <th>№</th><th>Проект</th>${client?'':'<th>Заказчик</th>'}<th>Статус</th><th>Расчёт</th><th>Исполнители</th><th>Срок</th><th style="text-align:right">Сумма</th><th style="text-align:center">Файлы</th><th>Обновлён</th></tr></thead><tbody>`+
     rows.map(p=>{
       const nf=prjFiles.filter(f=>f.project_id===p.id && !(client&&f.internal)).length;
       const nc=prjComments.filter(c=>c.project_id===p.id && !(client&&c.internal)).length;
@@ -36222,6 +36225,7 @@ function renderProjects(){
         <td><b>${prjEsc(p.title)}</b>${p.order_num?`<div style="font-size:11px;color:var(--green)">Заказ ${prjEsc(p.order_num)}</div>`:''}</td>
         ${client?'':`<td>${prjEsc(p.customer_name||prjChName(p.channel))}</td>`}
         <td>${prjStatusBadge(p.status)}</td>
+        <td style="font-size:12px">${prjCalcBrief(p,client)}</td>
         <td style="font-size:12px">${prjExecNames(p).map(n=>`<div>👤 ${prjEsc(n)}</div>`).join('')||'<span style="color:var(--text3)">не назначен</span>'}</td>
         <td>${prjEsc(p.due_date||'')}</td>
         <td style="text-align:right;font-weight:600">${p.total_amount?prjFmt(p.total_amount):'—'}</td>
@@ -36297,6 +36301,39 @@ function prjUnitPrice(it, client){
   return +it.price||0;                                                                                                        // салону и офису — розничная
 }
 function prjPct(a,b){ return (+b>0 && +a>0)?Math.round(+a/+b*100)+'%':'—'; }
+// Краткая сводка расчёта для списка проектов
+function prjCalcBrief(p, client){
+  let cs=prjCalcs.filter(c=>c.project_id===p.id).sort((a,b)=>a.version-b.version);
+  if(client) cs=cs.filter(c=>c.sent_at);
+  if(!cs.length) return '<span style="color:var(--text3)">нет расчёта</span>';
+  const c=cs[cs.length-1], items=c.items||[];
+  const tot=items.reduce((t,i)=>t+(+i.qty||0)*prjUnitPrice(i,client),0);
+  const badge=c.price_approved_at?'<span style="color:var(--green);font-weight:600" title="Цена утверждена директором">✅ цена утверждена</span>':'<span style="color:var(--amber)" title="Цена ещё не утверждена директором">⏳ цена не утверждена</span>';
+  return '<div>'+items.length+' поз. · <b>'+prjFmt(tot)+'</b> <span style="color:var(--text3)">v'+c.version+'</span></div><div>'+badge+'</div>';
+}
+// Наглядные плитки расчёта (в карточке проекта)
+function prjTilesHtml(items, cur, client){
+  const n=items.filter(i=>(i.name||'').trim()||(+i.price>0)).length;
+  const tile=(label,val,color,id,sub)=>`<div style="flex:1;min-width:120px;padding:8px 12px;border-radius:10px;background:var(--bg3);border:1px solid var(--border)"><div style="font-size:11px;color:var(--text3)">${label}</div><div style="font-size:16px;font-weight:700;color:${color}" ${id?`id="${id}"`:''}>${val}</div>${sub?`<div style="font-size:11px;color:var(--text3)" ${id?`id="${id}-s"`:''}>${sub}</div>`:''}</div>`;
+  const state=cur&&cur.price_approved_at?tile('Цена','✅ утверждена','var(--green)','',''):tile('Цена','⏳ не утверждена','var(--amber)','','');
+  if(client){
+    const t=items.reduce((a,i)=>a+(+i.qty||0)*prjUnitPrice(i,true),0);
+    return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${tile('Позиций',n,'var(--text)','prj-t-n','')}${tile('Итого',prjFmt(t),'var(--green)','prj-t-ret','')}${state}</div>`;
+  }
+  const ret=prjTotal(items), cost=prjCostTotal(items), wh=items.reduce((a,i)=>a+(+i.qty||0)*(+i.price_w||0),0);
+  return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+    ${tile('Позиций',n,'var(--text)','prj-t-n','')}
+    ${tile('Себестоимость',prjFmt(cost),'var(--text2)','prj-t-cost',prjPct(cost,ret)+' от розницы')}
+    ${tile('Розница',prjFmt(ret),'var(--green)','prj-t-ret',ret>0?'маржа '+Math.round((ret-cost)/ret*100)+'%':'')}
+    ${tile('Опт',prjFmt(wh),'var(--accent)','prj-t-wh',prjPct(wh,ret)+' от розницы')}
+    ${state}</div>`;
+}
+function prjUpdTiles(){
+  const items=prjEdit||[]; const set=(id,v)=>{ const e=document.getElementById(id); if(e) e.textContent=v; };
+  const ret=prjTotal(items), cost=prjCostTotal(items), wh=items.reduce((a,i)=>a+(+i.qty||0)*(+i.price_w||0),0);
+  set('prj-t-n',items.filter(i=>(i.name||'').trim()||(+i.price>0)).length); set('prj-t-cost',prjFmt(cost)); set('prj-t-cost-s',prjPct(cost,ret)+' от розницы');
+  set('prj-t-ret',prjFmt(ret)); set('prj-t-ret-s',ret>0?'маржа '+Math.round((ret-cost)/ret*100)+'%':''); set('prj-t-wh',prjFmt(wh)); set('prj-t-wh-s',prjPct(wh,ret)+' от розницы');
+}
 function prjCalcHtml(p, cur, client){
   const items = prjEdit||[];
   const canCalc = !client && userCanPrice();
@@ -36343,7 +36380,7 @@ function prjCalcHtml(p, cur, client){
         <input type="file" accept="image/*" id="prj-appr-file" style="font-size:12px;max-width:260px">
         <button class="btn btn-primary btn-sm" onclick="prjApprovePrice()">✅ Зафиксировать утверждение</button></div>`:''}</div>`;
   }
-  return `<div class="tw" style="overflow-x:auto"><table class="data-table" style="font-size:12px;min-width:${client?'560':'860'}px"><thead><tr>${head}</tr></thead><tbody id="prj-calc-body">${rows||`<tr><td colspan="${cols}" style="color:var(--text3);text-align:center;padding:14px">Позиций нет</td></tr>`}</tbody>
+  return prjTilesHtml(items,cur,client)+`<div class="tw" style="overflow-x:auto"><table class="data-table" style="font-size:12px;min-width:${client?'560':'860'}px"><thead><tr>${head}</tr></thead><tbody id="prj-calc-body">${rows||`<tr><td colspan="${cols}" style="color:var(--text3);text-align:center;padding:14px">Позиций нет</td></tr>`}</tbody>
     <tfoot><tr><td colspan="${cols-(client?1:(ro?1:2))}" style="text-align:right;font-weight:700">ИТОГО</td><td style="text-align:right;font-weight:700" id="prj-total">${prjFmt(client?totalClient:total)}</td>${(ro||client)?'':'<td></td>'}</tr>
     ${client?'':`<tr><td colspan="${cols-(ro?1:2)}" style="text-align:right;color:var(--text3)">Себестоимость / маржа</td><td style="text-align:right;color:var(--text3)" id="prj-margin">${prjFmt(cost)} / ${total>0?Math.round((total-cost)/total*100):0}%</td>${ro?'':'<td></td>'}</tr>`}</tfoot></table></div>
     ${cur&&!client?`<div style="font-size:11px;color:var(--text3);margin-top:4px">Версия ${cur.version}${cur.sent_at?' · отправлена '+prjEsc(prjDate(cur.sent_at)):' · не отправлена'}${cur.created_by_name?' · '+prjEsc(cur.created_by_name):''}${!canCalc?' · <i>править расчёт может только тот, у кого есть право ставить цены</i>':''}</div>`:''}
@@ -36375,6 +36412,28 @@ function prjFilesCol(p, side, title){
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px">${files.map(f=>prjFileCard(f,p)).join('')||`<div style="color:var(--text3);font-size:12px;grid-column:1/-1">${canUp?'Перетащите файлы сюда или нажмите «＋ Файлы». Фото из буфера — Ctrl+V.':'Пока нет файлов'}</div>`}</div></div>`;
 }
 
+function prjHelpOpen(){
+  const st=(n,t,d)=>`<div style="display:flex;gap:10px;margin-bottom:12px"><div style="flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:13px">${n}</div><div style="line-height:1.5"><b>${t}</b><div style="color:var(--text2)">${d}</div></div></div>`;
+  const h2=t=>`<div style="font-weight:700;margin:18px 0 8px;font-size:14px">${t}</div>`;
+  const html=
+   `<div style="line-height:1.6;margin-bottom:6px">Здесь считается цена на нестандартную мебель. Дилеры и менеджеры салонов не вводят товар и цену сами: они берут их из утверждённого проекта.</div>`+
+   h2('Шаг за шагом')+
+   st(1,'Дилер или менеджер салона создаёт проект','Вкладка «Проекты и расчёты» → «+ Новый проект». Укажите название, заказчика, приложите эскиз или замеры. Затем отправьте проект на расчёт.')+
+   st(2,'Расчёт делает тот, у кого есть право ставить цены','Начальник производства, дизайнер, начальник салонов, бухгалтер или директор. В карточке проекта в таблице расчёта добавляются позиции: наименование, размеры или характеристики, количество, себестоимость, розничная цена и оптовая цена. Рядом программа сама показывает % от розницы. В плитках сверху видны итоги: себестоимость, розница, опт и маржа.')+
+   st(3,'Директор утверждает цену','Директор подтверждает цену в WhatsApp. В карточке проекта в блоке «Утверждение цены директором» приложите скрин этой переписки. Это обязательное поле, без него утвердить нельзя. Затем нажмите «✅ Зафиксировать утверждение». Статус станет «✅ цена утверждена».')+
+   st(4,'Дилер или менеджер оформляет заказ','«+ Новый заказ покупателя» → «Товарные позиции» → «📐 Из проекта» → выбрать проект → «Добавить позиции проекта». Наименование и цена подставятся сами, над строкой будет плашка «✅ Цена утверждена · проект № …». Менеджер салона берёт розничную цену, дилер — оптовую.')+
+   st(5,'Скидки и наценки','Дальше можно сделать скидку или наценку только из заранее заданного списка (справочник скидок и наценок). В дни акций, которые объявил директор, действует акционный процент. Он разный для салонов и дилеров.')+
+   h2('Важно знать')+
+   `<ul style="margin:0 0 0 18px;line-height:1.7;color:var(--text2)">
+    <li>Если цену в утверждённом расчёте изменить, создастся новая версия (v2, v3…). Её нужно утвердить заново. В заказ идёт только утверждённая версия.</li>
+    <li>Пока цена не утверждена, в заказ эти позиции взять нельзя. Рядом с проектом будет статус «⏳ цена не утверждена».</li>
+    <li>Дилеры и менеджеры салонов видят только итог и статус. Себестоимость, опт и маржа им не показываются.</li>
+    <li>Не нашли товар в каталоге? Не вводите вручную. Отправьте его на расчёт в проекте.</li>
+    <li>Право ставить цены даёт директор в разделе «Пользователи» галочкой «💰 Может заносить товары и ставить цены».</li>
+    <li>В каталоге товаров у каждой позиции есть отметка, видна ли она дилерам и менеджерам салонов при оформлении заказа.</li>
+   </ul>`;
+  window._helpCustom={title:'📖 Проекты и расчёты — инструкция', html}; window._helpKeep=true; openHelp();
+}
 function prjRenderCard(){
   const p=prjData.find(x=>x.id===prjCurId); if(!p){ prjClose(); return; }
   const client=prjIsClient();
@@ -36391,7 +36450,7 @@ function prjRenderCard(){
   const verSel = vis.length>1 ? `<select onchange="prjCurVer=+this.value;prjRenderCard()" style="font-size:12px;width:auto">${vis.map(c=>`<option value="${c.version}" ${c.version===prjCurVer?'selected':''}>v${c.version}${(!client&&c.created_by_name)?' — '+prjEsc(c.created_by_name):''}${c.sent_at?' (отправлена)':''}</option>`).join('')}</select>`:'';
   const showCalc = !client || vis.length>0;
   document.getElementById('prjModalBody').innerHTML=`
-    <div class="modal-header"><div class="modal-title"><span style="font-family:monospace;color:var(--text3)">${prjEsc(p.num||'#'+p.id)}</span> ${prjEsc(p.title)} ${prjStatusBadge(p.status)}</div><button class="modal-close" onclick="prjClose()">✕</button></div>
+    <div class="modal-header"><div class="modal-title"><span style="font-family:monospace;color:var(--text3)">${prjEsc(p.num||'#'+p.id)}</span> ${prjEsc(p.title)} ${prjStatusBadge(p.status)}</div><button class="btn btn-ghost btn-sm" style="margin-left:auto;margin-right:8px" onclick="prjHelpOpen()" title="Подробная инструкция по проектам и расчётам">📖 Инструкция</button><button class="modal-close" onclick="prjClose()">✕</button></div>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:10px">
       <div style="grid-column:1/-1"><label style="font-size:12px;color:var(--text3)">Название</label>
@@ -36566,6 +36625,7 @@ function prjCalcEdit(i,k,v){
   prjEdit[i][k] = (k==='qty'||k==='cost'||k==='price'||k==='price_w') ? (v===''?'':+v) : v;
   const s=document.getElementById('prj-sum-'+i);
   if(s) s.textContent=prjFmt((+prjEdit[i].qty||0)*(+prjEdit[i].price||0));
+  try{ prjUpdTiles(); }catch(e){}
   { const a=document.getElementById('prj-pc-'+i), b=document.getElementById('prj-pw-'+i);
     if(a) a.textContent=prjPct(prjEdit[i].cost,prjEdit[i].price); if(b) b.textContent=prjPct(prjEdit[i].price_w,prjEdit[i].price); }
   const t=prjTotal(prjEdit), c=prjCostTotal(prjEdit);
@@ -36764,7 +36824,7 @@ function prjApplyRole(){
   if(!only) return;
   document.querySelectorAll('#page-crm .section-header + .tabs .tab').forEach(t=>{ t.style.display = t.id==='crm-tab-projects' ? '' : 'none'; });
   const b=document.querySelector('#page-crm .section-header .btn-primary'); if(b) b.style.display='none';
-  const sub=document.querySelector('#page-crm .section-sub'); if(sub) sub.textContent='Проекты · расчёт нестандартной мебели';
+  const sub=document.querySelector('#page-crm .section-sub'); if(sub) sub.textContent='Проекты и расчёты · нестандартная мебель';
   if(window._currentUser==='foreman'){ /* нач. цеха видит как сотрудник: кнопка нового заказа не нужна */ }
   document.querySelectorAll('#page-crm .orders-tab').forEach(t=>t.style.display='none');
   showOrdersTab('projects', document.getElementById('crm-tab-projects'));
@@ -43836,14 +43896,21 @@ async function coProjectPicker(id){
   ph.innerHTML='<div style="font-size:12px;color:var(--text3)">Загрузка проектов…</div>';
   try{ await loadProjects(); }catch(e){}
   const list=(prjData||[]).filter(p=>p.status!=='closed' && coProjectCalcApproved(p));
+  const pend=(prjData||[]).filter(p=>p.status!=='closed' && !coProjectCalcApproved(p) && (prjCalcs||[]).some(c=>c.project_id===p.id && c.sent_at)).slice(0,6);
   const E=coEsc;
   ph.innerHTML='<div style="font-size:12px;color:var(--text3);margin-bottom:8px">Выберите проект с утверждённой ценой (наименование и цена подставятся автоматически):</div>'+
     (list.length
       ? '<select id="co-prj-sel-'+id+'" style="width:100%;font-size:13px;margin-bottom:8px"><option value="">— выберите проект —</option>'+list.map(p=>'<option value="'+p.id+'">'+E(p.num||('#'+p.id))+' · '+E(p.title)+(p.customer_name?' · '+E(p.customer_name):'')+'</option>').join('')+'</select>'
-      : '<div style="font-size:12px;color:var(--amber);margin-bottom:8px">Нет проектов с утверждённой ценой. Создайте проект в разделе «Проекты» и дождитесь расчёта и утверждения цены директором.</div>')+
+      : '<div style="font-size:12px;color:var(--amber);margin-bottom:8px">Нет проектов с утверждённой ценой. Сначала создайте проект и дождитесь расчёта и утверждения цены директором. <a href="#" onclick="coGoProjects();return false" style="color:var(--accent);font-weight:600">📐 Открыть «Проекты и расчёты»</a></div>')+
+    (pend.length?'<div style="font-size:12px;color:var(--text3);margin-bottom:8px;text-align:left">⏳ Ждут утверждения цены: '+pend.map(p=>E(p.num||('#'+p.id))+' · '+E(p.title)).join('; ')+'</div>':'')+
     '<div style="display:flex;gap:8px;justify-content:center">'+
       (list.length?'<button class="btn btn-primary btn-sm" onclick="coAddProjectItems(\''+id+'\')">Добавить позиции проекта</button>':'')+
       '<button class="btn btn-ghost btn-sm" onclick="removeOrderItemRow(\''+id+'\')">Отмена</button></div>';
+}
+function coGoProjects(){
+  try{ closeModal('newCustOrderModal'); }catch(e){}
+  try{ showPage('crm', document.querySelector('[onclick*="showPage(\'crm\'"]')); }catch(e){}
+  try{ showOrdersTab('projects', document.getElementById('crm-tab-projects')); }catch(e){}
 }
 function coGuessCat(name){
   const cats=(typeof productCategories!=='undefined'&&productCategories)||[]; const n=(name||'').toLowerCase();
@@ -43860,6 +43927,8 @@ function coAddProjectItems(phId){
     buildItemRow(id,'project');
     const row=document.getElementById(id);
     row.dataset.project=p.num||('#'+p.id);
+    { const b=document.createElement('div'); b.style.cssText='margin:0 0 6px;padding:4px 10px;border-radius:8px;background:rgba(61,214,140,.12);border:1px solid var(--green);font-size:12px;color:var(--green);font-weight:600';
+      b.textContent='✅ Цена утверждена · проект '+(p.num||('#'+p.id))+' · расчёт v'+calc.version; row.insertBefore(b,row.firstChild); }
     row.querySelector('.oi-name').value=it.attrs?`${it.name} (${it.attrs})`:it.name;
     row.querySelector('.oi-qty').value=+it.qty||1;
     const price=(coPriceKind()==='wholesale' && +it.price_w>0)?+it.price_w:(+it.price||0);
