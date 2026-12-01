@@ -1505,7 +1505,7 @@ function onCatalogSearch(input, rowId){
     return p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
   }).slice(0, 12);
   if(!matches.length && restricted){
-    drop.innerHTML='<div style="padding:8px 12px;font-size:12px;color:var(--text3)">Такого товара нет среди разрешённых. Сначала отправьте его на расчёт и дождитесь утверждения цены директором: <a href="#" onmousedown="event.preventDefault();coGoProjects()" style="color:var(--accent);font-weight:600">📐 открыть «Проекты и расчёты»</a>. После утверждения выберите «📐 Из проекта».</div>';
+    drop.innerHTML='<div style="padding:8px 12px;font-size:12px;color:var(--text3)">Такого товара нет среди разрешённых. Сначала отправьте его на расчёт и дождитесь утверждения цены директором: <a href="#" onmousedown="event.preventDefault();prjQuickRequest()" style="color:var(--accent);font-weight:600">📨 отправить запрос на расчёт</a>. После утверждения выберите «📐 Из проекта».</div>';
     drop.style.display='block';
     return;
   }
@@ -4649,13 +4649,14 @@ window.onerror = function(msg, src, line, col){
       <div class="section-header">
         <div><div class="section-title">CRM</div><div class="section-sub">Клиенты · Лиды · Воронки · Задачи</div></div>
         <div style="display:flex;gap:8px">
+          <button class="btn btn-ghost btn-sm" onclick="prjQuickRequest()" title="Нужен новый товар или цена? Отправьте запрос на расчёт — его увидят расчётчики">📐 Запрос на расчёт</button>
           <button class="btn btn-primary btn-sm" onclick="openNewCustOrderModal()">+ Новый заказ покупателя</button>
         </div>
       </div>
       <div class="tabs" style="align-items:center">
         <div class="tab active" id="crm-tab-clients" onclick="showOrdersTab('clients',this)">👥 Клиенты (<span id="tab-count-clients">0</span>)</div>
         <div class="tab" id="crm-tab-leads" onclick="showOrdersTab('leads',this)">🎯 Лиды (<span id="tab-count-leads">0</span>)</div>
-        <div class="tab" id="crm-tab-projects" onclick="showOrdersTab('projects',this)">📐 Проекты и расчёты (<span id="tab-count-projects">0</span>)</div>
+        <div class="tab" id="crm-tab-projects" onclick="showOrdersTab('projects',this)">📐 Проекты и расчёты (<span id="tab-count-projects">0</span>)<span id="tab-new-projects" style="display:none;margin-left:6px;background:var(--red);color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700" title="Новые запросы на расчёт"></span></div>
         <div class="tab" onclick="showOrdersTab('funnel',this)">🎯 Воронка лидов</div>
         <div class="tab" onclick="showOrdersTab('orders-kanban-prod',this)">🏭 По производству</div>
         <div class="tab" onclick="showOrdersTab('orders-kanban-pay',this)">💳 По оплате</div>
@@ -20962,6 +20963,7 @@ function brdPopShow(anchor){
 }
 
 function showPage(id, el){
+  if(id==='crm'){ try{ if(typeof loadProjects==='function' && !window._prjBadgeBusy){ window._prjBadgeBusy=true; loadProjects().finally(function(){ window._prjBadgeBusy=false; }); } }catch(e){} }
   const page = document.getElementById('page-'+id);
   if(!page) return;
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
@@ -36197,6 +36199,10 @@ async function loadProjects(){
   }catch(e){ prjErr=e.message||String(e); prjData=[]; prjCalcs=[]; prjFiles=[]; prjComments=[]; }
   const c=document.getElementById('tab-count-projects');
   if(c) c.textContent=prjData.filter(p=>p.status!=='order'&&p.status!=='closed').length;
+  try{
+    const b=document.getElementById('tab-new-projects'), n=prjData.filter(p=>p.status==='request').length;
+    if(b){ if(prjIsClient()||!userCanPrice()||!n){ b.style.display='none'; } else { b.textContent=n+' нов.'; b.style.display=''; } }
+  }catch(e){}
 }
 
 // ── Список ────────────────────────────────────────────────────
@@ -36458,8 +36464,8 @@ function prjHelpOpen(){
   const html=
    `<div style="line-height:1.6;margin-bottom:6px">Здесь считается цена на нестандартную мебель. Дилеры и менеджеры салонов не вводят товар и цену сами: они берут их из утверждённого проекта.</div>`+
    h2('Шаг за шагом')+
-   st(1,'Дилер или менеджер салона создаёт проект','Вкладка «Проекты и расчёты» → «+ Новый проект». Укажите название, заказчика, приложите эскиз или замеры. Затем отправьте проект на расчёт.')+
-   st(2,'Расчёт делает тот, у кого есть право ставить цены','Начальник производства, дизайнер, начальник салонов, бухгалтер или директор. В карточке проекта в таблице расчёта добавляются позиции: наименование, размеры или характеристики, количество, себестоимость, розничная цена и оптовая цена. Рядом программа сама показывает % от розницы. В плитках сверху видны итоги: себестоимость, розница, опт и маржа.')+
+   st(1,'Дилер или менеджер салона создаёт проект','Самый быстрый способ: кнопка «📐 Запрос на расчёт» вверху раздела CRM (или «📨 Запросить расчёт нового товара» в строке товара при оформлении заказа). Откроется форма: впишите название и описание (размеры, материалы, цвет, фурнитура), приложите эскиз или фото, укажите желаемый срок. Запрос сразу попадает расчётчикам со статусом «Запрос».')+
+   st(2,'Расчёт делает тот, у кого есть право ставить цены','Начальник производства, дизайнер, начальник салонов, бухгалтер или директор. Новые запросы они видят на вкладке «Проекты и расчёты»: рядом с названием вкладки горит красный значок «N нов.», а в списке такие проекты имеют статус «Запрос» (можно нажать на него в фильтре). Откройте проект, прочитайте описание и файлы, назначьте исполнителя. В карточке проекта в таблице расчёта добавляются позиции: наименование, размеры или характеристики, количество, себестоимость, розничная цена и оптовая цена. Рядом программа сама показывает % от розницы. В плитках сверху видны итоги: себестоимость, розница, опт и маржа.')+
    st(3,'Директор утверждает цену','Директор подтверждает цену в WhatsApp. В карточке проекта в блоке «Утверждение цены директором» приложите скрин этой переписки. Это обязательное поле, без него утвердить нельзя. Затем нажмите «✅ Зафиксировать утверждение». Статус станет «✅ цена утверждена».')+
    st(4,'Дилер или менеджер оформляет заказ','«+ Новый заказ покупателя» → «Товарные позиции» → «📐 Из проекта» → выбрать проект → «Добавить позиции проекта». Наименование и цена подставятся сами, над строкой будет плашка «✅ Цена утверждена · проект № …». Менеджер салона берёт розничную цену, дилер — оптовую.')+
    st(5,'Скидки и наценки','Дальше можно сделать скидку или наценку только из заранее заданного списка (справочник скидок и наценок). В дни акций, которые объявил директор, действует акционный процент. Он разный для салонов и дилеров.')+
@@ -43902,6 +43908,7 @@ function addOrderItemRow(mode){
           '📐 Из проекта</button>'+
         '<button class="btn btn-ghost btn-sm" onclick="convertItemRow(\''+id+'\',\'catalog\')">'+
           (orderRestricted()?'📦 Из каталога (разрешённые)':'📦 Из каталога')+'</button>'+
+        (orderRestricted()?'<button class="btn btn-ghost btn-sm" onclick="prjQuickRequest()" title="Нет нужного товара? Отправьте запрос на расчёт цены">📨 Запросить расчёт нового товара</button>':'')+
         (orderRestricted()?'':'<button class="btn btn-ghost btn-sm" onclick="convertItemRow(\''+id+'\',\'custom\')">'+
           '✏️ Произвольный товар</button>')+
         '<button class="remove-item-btn" onclick="removeOrderItemRow(\''+id+'\')" title="Удалить" style="position:static;margin-left:8px">✕</button>'+
@@ -43946,6 +43953,13 @@ async function coProjectPicker(id){
     '<div style="display:flex;gap:8px;justify-content:center">'+
       (list.length?'<button class="btn btn-primary btn-sm" onclick="coAddProjectItems(\''+id+'\')">Добавить позиции проекта</button>':'')+
       '<button class="btn btn-ghost btn-sm" onclick="removeOrderItemRow(\''+id+'\')">Отмена</button></div>';
+}
+// Быстрый запрос на расчёт из заказов: открывает вкладку проектов и форму нового запроса
+function prjQuickRequest(){
+  try{ closeModal('newCustOrderModal'); }catch(e){}
+  try{ showPage('crm', document.querySelector('[onclick*="showPage(\'crm\'"]')); }catch(e){}
+  try{ showOrdersTab('projects', document.getElementById('crm-tab-projects')); }catch(e){}
+  setTimeout(function(){ try{ prjOpenNew(); }catch(e){} }, 250);
 }
 function coGoProjects(){
   try{ closeModal('newCustOrderModal'); }catch(e){}
