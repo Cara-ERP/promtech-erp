@@ -5593,6 +5593,18 @@ window.onerror = function(msg, src, line, col){
           <label class="label">% оплаты заказа</label>
           <input id="co-payment" type="number" min="0" max="100" placeholder="0" value="0">
         </div>
+        <div class="form-row" style="margin-top:12px">
+          <label style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="co-rs-on" onchange="coRsToggle()"> <b>🔧 Это реставрация / ремонт изделия</b></label>
+          <div id="co-rs-box" style="display:none;margin-top:8px;padding:10px;border-radius:8px;background:var(--bg3);border:1px solid var(--border)">
+            <label class="label">Из какого заказа / документа реставрируем</label>
+            <input type="text" id="co-rs-src" list="co-rs-dl" autocomplete="off" placeholder="Номер заказа, покупатель или изделие…" style="width:100%">
+            <datalist id="co-rs-dl"></datalist>
+            <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:6px 0"><input type="checkbox" id="co-rs-unk" onchange="coRsUnk()"> Номер заказа неизвестен</label>
+            <label class="label">Что делаем / дефект *</label>
+            <input type="text" id="co-rs-def" style="width:100%" placeholder="Напр.: заменить фасад, переклеить кромку, устранить скол">
+            <div style="font-size:11px;color:var(--text3);margin-top:6px">Заказ получит отметку «Реставрация», а во вкладке «Продажи → 🔧 Реставрации» автоматически появится карточка (платная).</div>
+          </div>
+        </div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px">
           <span style="font-size:12px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Товарные позиции</span>
@@ -19295,7 +19307,7 @@ sales: { title:'Продажи',
 
 crm: { title:'CRM (клиенты, лиды, заказы)',
   about:'Работа с клиентами и потенциальными покупателями: клиенты, лиды, проекты, воронка, заказы по стадиям и задачи.',
-  how:['«+ Новый заказ покупателя» вверху создаёт заказ.','Количество в скобках на вкладках показывает, сколько записей внутри.'],
+  how:['«+ Новый заказ покупателя» вверху создаёт заказ.','Платная реставрация: в новом заказе поставьте галочку «🔧 Это реставрация / ремонт изделия», укажите исходный заказ (или «Номер заказа неизвестен») и что делаем. Карточка реставрации создастся сама.','Количество в скобках на вкладках показывает, сколько записей внутри.'],
   tabs:{
    clients:{ name:'👥 Клиенты', what:'Клиенты с оборотом и долгом.',
      how:['Видно, сколько заказов у клиента, оборот, долг и дату последнего заказа.','Поиск — по имени и телефону. Колонки можно сортировать кликом по заголовку.'] },
@@ -44460,6 +44472,7 @@ function openNewOrderModalReset(){
 
 function openNewCustOrderModal(){
   try{ coLoadPriceRefs(); }catch(e){}
+  try{ const a=document.getElementById('co-rs-on'); if(a){ a.checked=false; document.getElementById('co-rs-box').style.display='none'; document.getElementById('co-rs-src').value=''; document.getElementById('co-rs-src').disabled=false; document.getElementById('co-rs-unk').checked=false; document.getElementById('co-rs-def').value=''; var dl=document.getElementById('co-rs-dl'); if(dl){ dl.dataset.f=''; } } }catch(e){}
   if((!catalogData||!catalogData.length) && typeof loadCatalogFromDB==='function' && !window._catLoading){ window._catLoading=loadCatalogFromDB().catch(function(){}).then(function(){ window._catLoading=null; }); }
   const role    = getCurrentRole();
   const ch      = role?.channel;
@@ -44605,6 +44618,24 @@ function nextAutoOrderNum(){
   return 'МО-'+n;
 }
 
+function coRsToggle(){
+  const on=document.getElementById('co-rs-on').checked; document.getElementById('co-rs-box').style.display=on?'':'none';
+  if(!on) return;
+  const dl=document.getElementById('co-rs-dl'); if(!dl||dl.dataset.f) return; dl.dataset.f='1';
+  const seen=new Set(), rows=[];
+  (ordersData||[]).slice(0,1500).forEach(o=>{ const l=(o.num||'')+' · '+(o.customer||'')+' · '+(((o.items||[])[0]||{}).name||''); if(!seen.has(l)){ seen.add(l); rows.push(l); } });
+  try{ if(typeof rsSourceList==='function') rsSourceList().forEach(x=>{ if(!seen.has(x.label)){ seen.add(x.label); rows.push(x.label); } }); }catch(e){}
+  dl.innerHTML=rows.map(l=>'<option value="'+String(l).replace(/"/g,'&quot;')+'">').join('');
+}
+function coRsUnk(){ const u=document.getElementById('co-rs-unk').checked, i=document.getElementById('co-rs-src'); i.disabled=u; if(u) i.value=''; }
+function coRsInfo(){
+  if(!document.getElementById('co-rs-on')?.checked) return null;
+  const unk=document.getElementById('co-rs-unk').checked, src=(document.getElementById('co-rs-src').value||'').trim();
+  const def=(document.getElementById('co-rs-def').value||'').trim();
+  let baseNum='', baseDoc='';
+  if(src && !unk){ const m=src.split(' · ')[0].trim(); const o=(ordersData||[]).find(x=>x.num===m); if(o) baseNum=m; else baseDoc=m; }
+  return {unk, src, def, baseNum, baseDoc};
+}
 function saveCustOrder(){
   const date=document.getElementById('co-date').value;
   const resp=document.getElementById('co-resp').value;
@@ -44671,6 +44702,12 @@ function saveCustOrder(){
   // Номер: введённый вручную или присвоенный автоматически. Раньше счётчик
   // был зашит в программу (МО-2245) и после каждой перезагрузки начинался
   // заново — новый заказ с совпавшим номером перезаписывал уже существующий.
+  const _rs=coRsInfo();
+  if(_rs){
+    if(!_rs.def){ err.textContent='Реставрация: опишите, что делаем / дефект'; return; }
+    if(!_rs.unk && !_rs.src){ err.textContent='Реставрация: укажите исходный заказ или отметьте «Номер заказа неизвестен»'; return; }
+    items.forEach(it=>{ it.attributes=it.attributes||{}; it.attributes['Реставрация']='да'+(_rs.unk?' (заказ неизвестен)':(' · основа: '+_rs.src)); it.attributes['Дефект / работы']=_rs.def; });
+  }
   const typedNum=(document.getElementById('co-num')?.value||'').trim();
   if(typedNum && ordersData.some(o=>o.num===typedNum)){
     err.textContent='Заказ с номером '+typedNum+' уже существует — укажите другой номер или оставьте поле пустым';
@@ -44732,6 +44769,16 @@ function saveCustOrder(){
   ordersData.unshift(newOrder);
 
   // Сохраняем в Supabase
+  if(_rs){
+    (async()=>{ try{
+      const me=prjMe(), it0=(items[0]||{});
+      const row=await sbInsert('restorations',{ recv_date:swToday(), status:'accepted', kind:'paid', qty:+(it0.qty)||1, customer:customer||'',
+        order_num:_rs.baseNum||'', base_doc_num:_rs.baseDoc||'', item_name:items.map(i=>i.name).join('; ').slice(0,250),
+        defect:_rs.def+' | Заказ на реставрацию: '+num+(_rs.unk?' | исходный заказ неизвестен':''), created_by:me.login, created_by_name:me.name });
+      await sbPatch('restorations',`id=eq.${row.id}`,{num:'РС-'+String(row.id).padStart(4,'0')});
+      try{ await loadRestorations(); }catch(e){}
+    }catch(e){ console.warn('Реставрация не создана:',e); } })();
+  }
   saveOrderToDB(newOrder).then(ok=>{
     if(ok) console.log('✅ Заказ '+num+' сохранён в Supabase');
     else   console.warn('⚠️ Заказ сохранён локально, в Supabase не попал');
