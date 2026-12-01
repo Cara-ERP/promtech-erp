@@ -36268,7 +36268,7 @@ function renderProjects(){
       const nc=prjComments.filter(c=>c.project_id===p.id && !(client&&c.internal)).length;
       return `<tr style="cursor:pointer" onclick="prjOpen(${p.id})">
         <td style="font-family:monospace">${prjEsc(p.num||'#'+p.id)}</td>
-        <td><b>${prjEsc(p.title)}</b>${p.order_num?`<div style="font-size:11px;color:var(--green)">Заказ ${prjEsc(p.order_num)}</div>`:''}</td>
+        <td><b>${prjEsc(p.title)}</b>${(p.description||'').startsWith('🟢 ЦЕНА СОГЛАСОВАНА')?'<div style="font-size:11px;color:var(--green);font-weight:600">🟢 согласовано с директором — срочно</div>':''}${p.order_num?`<div style="font-size:11px;color:var(--green)">Заказ ${prjEsc(p.order_num)}</div>`:''}</td>
         ${client?'':`<td>${prjEsc(p.customer_name||prjChName(p.channel))}</td>`}
         <td>${prjStatusBadge(p.status)}</td>
         <td style="font-size:12px">${prjCalcBrief(p,client)}</td>
@@ -36301,19 +36301,26 @@ function prjOpenNew(){
     <div class="modal-header"><div class="modal-title">${client?'Запрос на расчёт':'Новый проект'}</div><button class="modal-close" onclick="prjClose()">✕</button></div>
     <div style="display:grid;gap:10px">
       <div><label style="font-size:12px;color:var(--text3)">Название *</label>
-        <input id="prjn-title" type="text" placeholder="Напр.: Кухня для ЖК «Нурлы», угловая 3,2×2,4 м" style="width:100%"></div>
+        <input id="prjn-title" type="text" oninput="prjSimilarHint()" placeholder="Напр.: Кухня для ЖК «Нурлы», угловая 3,2×2,4 м" style="width:100%"></div>
+      <div id="prjn-sim"></div>
       ${client?'':`<div><label style="font-size:12px;color:var(--text3)">Заказчик (канал) *</label><select id="prjn-ch" style="width:100%">${chOpts}</select></div>
       <div><label style="font-size:12px;color:var(--text3)">Название клиента / примечание</label><input id="prjn-cust" type="text" style="width:100%"></div>`}
+      <div><label style="font-size:12px;color:var(--text3)">На основе стандартного изделия (если есть в каталоге)</label>
+        <input id="prjn-base" type="text" oninput="prjSimilarHint()" list="prjn-base-dl" autocomplete="off" placeholder="Начните вводить: например, «Стол обеденный»…" style="width:100%">
+        <datalist id="prjn-base-dl">${(typeof catalogData!=='undefined'&&catalogData||[]).filter(x=>x.active!==false).slice(0,400).map(x=>`<option value="${prjEsc(x.name)}">`).join('')}</datalist></div>
+      <div><label style="font-size:12px;color:var(--text3)">Что меняем в стандартном изделии</label>
+        <input id="prjn-chg" type="text" style="width:100%" placeholder="Напр.: размер 1800×900; +2 полки; цельный фасад; другая ножка или карниз"></div>
       <div><label style="font-size:12px;color:var(--text3)">Описание, размеры, пожелания</label>
         <textarea id="prjn-desc" rows="5" style="width:100%" placeholder="Что нужно сделать: материалы, цвета, фурнитура, габариты, срок…"></textarea></div>
       <div><label style="font-size:12px;color:var(--text3)">Желаемый срок (ответа / готовности)</label><input id="prjn-due" type="date"></div>
-      <div><label style="font-size:12px;color:var(--text3)">Чертежи, фото, файлы (можно несколько)</label>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:8px 10px;border-radius:8px;background:rgba(61,214,140,.10);border:1px solid var(--green)"><input type="checkbox" id="prjn-dir" style="margin-top:2px"><span><b>Цена уже согласована с директором в WhatsApp</b><br><span style="font-size:11px;color:var(--text3)">Приложите ниже скрин ответа директора и укажите цену в описании. Такой запрос расчётчик обработает первым.</span></span></label>
+      <div><label style="font-size:12px;color:var(--text3)">Чертежи, фото, скрины, файлы (можно несколько)</label>
         <input id="prjn-files" type="file" multiple accept="image/*,.pdf,.dwg,.dxf,.xls,.xlsx,.doc,.docx,.zip,.rar,.skp,.pro,.bsolid" style="width:100%"></div>
     </div>
     <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
       <button class="btn btn-ghost" onclick="prjClose()">Отмена</button>
       <button class="btn btn-primary" id="prjn-save" onclick="prjCreate()">Создать</button></div>`;
-  m.classList.add('open');
+  m.classList.add('open'); prjLoadShared();
 }
 async function prjCreate(){
   const title=(document.getElementById('prjn-title').value||'').trim();
@@ -36325,7 +36332,11 @@ async function prjCreate(){
     const row = await sbInsert('projects',{
       title, channel, status:'request',
       customer_name: client ? prjChName(channel) : ((document.getElementById('prjn-cust')?.value||'').trim()||prjChName(channel)),
-      description: (document.getElementById('prjn-desc').value||'').trim(),
+      description: (function(){
+        const base=(document.getElementById('prjn-base')?.value||'').trim(), chg=(document.getElementById('prjn-chg')?.value||'').trim();
+        const dir=!!document.getElementById('prjn-dir')?.checked, d=(document.getElementById('prjn-desc').value||'').trim();
+        return (dir?'🟢 ЦЕНА СОГЛАСОВАНА С ДИРЕКТОРОМ В WHATSAPP (скрин приложен)\n':'')+(base?'Основа: '+base+'\n':'')+(chg?'Что меняем: '+chg+'\n':'')+d;
+      })(),
       due_date: document.getElementById('prjn-due').value||null,
       created_by: me.login, created_by_name: me.name
     });
@@ -36468,6 +36479,7 @@ function prjHelpOpen(){
    st(2,'Расчёт делает тот, у кого есть право ставить цены','Начальник производства, дизайнер, начальник салонов, бухгалтер или директор. Новые запросы они видят на вкладке «Проекты и расчёты»: рядом с названием вкладки горит красный значок «N нов.», а в списке такие проекты имеют статус «Запрос» (можно нажать на него в фильтре). Откройте проект, прочитайте описание и файлы, назначьте исполнителя. В карточке проекта в таблице расчёта добавляются позиции: наименование, размеры или характеристики, количество, себестоимость, розничная цена и оптовая цена. Рядом программа сама показывает % от розницы. В плитках сверху видны итоги: себестоимость, розница, опт и маржа.')+
    st(3,'Директор утверждает цену','Директор подтверждает цену в WhatsApp. В карточке проекта в блоке «Утверждение цены директором» приложите скрин этой переписки. Это обязательное поле, без него утвердить нельзя. Затем нажмите «✅ Зафиксировать утверждение». Статус станет «✅ цена утверждена».')+
    st(4,'Дилер или менеджер оформляет заказ','«+ Новый заказ покупателя» → «Товарные позиции» → «📐 Из проекта» → выбрать проект → «Добавить позиции проекта». Наименование и цена подставятся сами, над строкой будет плашка «✅ Цена утверждена · проект № …». Менеджер салона берёт розничную цену, дилер — оптовую.')+
+   st('🔎','Готовый расчёт уже есть?','Если такой же или похожий товар уже просчитывал другой дилер или салон, повторно считать не нужно. В заказе: «📐 Из проекта» → поле «🔎 Готовые расчёты всех дилеров и салонов» → введите «стол», «витрина» и т.п. → «Взять». В форме запроса программа сама покажет похожие утверждённые расчёты, пока вы печатаете название. Чужие заказчики и себестоимость не показываются, видны только название проекта и ваша цена (опт или розница).')+
    st(5,'Скидки и наценки','Дальше можно сделать скидку или наценку только из заранее заданного списка (справочник скидок и наценок). В дни акций, которые объявил директор, действует акционный процент. Он разный для салонов и дилеров.')+
    h2('Важно знать')+
    `<ul style="margin:0 0 0 18px;line-height:1.7;color:var(--text2)">
@@ -43942,6 +43954,7 @@ async function coProjectPicker(id){
   const ph=document.getElementById(id); if(!ph) return;
   ph.innerHTML='<div style="font-size:12px;color:var(--text3)">Загрузка проектов…</div>';
   try{ await loadProjects(); }catch(e){}
+  prjLoadShared();
   const list=(prjData||[]).filter(p=>p.status!=='closed' && coProjectCalcApproved(p));
   const pend=(prjData||[]).filter(p=>p.status!=='closed' && !coProjectCalcApproved(p) && (prjCalcs||[]).some(c=>c.project_id===p.id && c.sent_at)).slice(0,6);
   const E=coEsc;
@@ -43950,6 +43963,8 @@ async function coProjectPicker(id){
       ? '<select id="co-prj-sel-'+id+'" style="width:100%;font-size:13px;margin-bottom:8px"><option value="">— выберите проект —</option>'+list.map(p=>'<option value="'+p.id+'">'+E(p.num||('#'+p.id))+' · '+E(p.title)+(p.customer_name?' · '+E(p.customer_name):'')+'</option>').join('')+'</select>'
       : '<div style="font-size:12px;color:var(--amber);margin-bottom:8px">Нет проектов с утверждённой ценой. Сначала создайте проект и дождитесь расчёта и утверждения цены директором. <a href="#" onclick="coGoProjects();return false" style="color:var(--accent);font-weight:600">📐 Открыть «Проекты и расчёты»</a></div>')+
     (pend.length?'<div style="font-size:12px;color:var(--text3);margin-bottom:8px;text-align:left">⏳ Ждут утверждения цены: '+pend.map(p=>E(p.num||('#'+p.id))+' · '+E(p.title)).join('; ')+'</div>':'')+
+    '<div style="margin:0 0 10px;padding:8px;border-radius:8px;background:var(--bg3)"><div style="font-size:12px;font-weight:600;text-align:left;margin-bottom:4px">🔎 Готовые расчёты всех дилеров и салонов</div>'+
+      '<input type="text" id="co-sh-q-'+id+'" placeholder="Например: стол 1800, витрина, кухня…" oninput="coSharedSearch(\''+id+'\')" style="width:100%;font-size:13px;margin-bottom:6px" autocomplete="off"><div id="co-sh-r-'+id+'"></div></div>'+
     '<div style="display:flex;gap:8px;justify-content:center">'+
       (list.length?'<button class="btn btn-primary btn-sm" onclick="coAddProjectItems(\''+id+'\')">Добавить позиции проекта</button>':'')+
       '<button class="btn btn-ghost btn-sm" onclick="removeOrderItemRow(\''+id+'\')">Отмена</button></div>';
@@ -43961,6 +43976,47 @@ function prjQuickRequest(){
   try{ showOrdersTab('projects', document.getElementById('crm-tab-projects')); }catch(e){}
   setTimeout(function(){ try{ prjOpenNew(); }catch(e){} }, 250);
 }
+// ── Общая база утверждённых расчётов (видна всем дилерам и салонам) ──
+async function prjLoadShared(force){
+  if(window._prjSharedAt && !force && Date.now()-window._prjSharedAt<120000) return window._prjShared||[];
+  try{
+    const cs=await sbFetch('project_calcs','select=project_id,version,items,price_approved_at&price_approved_at=not.is.null&order=version.asc&limit=3000')||[];
+    const last={}; cs.forEach(c=>{ last[c.project_id]=c; });
+    const ids=Object.keys(last);
+    let ps=[]; for(let i=0;i<ids.length;i+=100){ ps=ps.concat(await sbFetch('projects','select=id,num,title,status&id=in.('+ids.slice(i,i+100).join(',')+')')||[]); }
+    window._prjShared=ps.filter(x=>x.status!=='closed').map(x=>({p:x,calc:last[x.id]})).filter(x=>(x.calc.items||[]).length);
+    window._prjSharedAt=Date.now();
+  }catch(e){ window._prjShared=window._prjShared||[]; }
+  return window._prjShared;
+}
+function prjSharedMatch(q){
+  const w=String(q||'').toLowerCase().split(/\s+/).filter(x=>x.length>1);
+  if(!w.length) return [];
+  return (window._prjShared||[]).filter(x=>{
+    const hay=(x.p.title+' '+(x.calc.items||[]).map(i=>i.name+' '+(i.attrs||'')).join(' ')).toLowerCase();
+    return w.every(t=>hay.includes(t));
+  }).slice(0,8);
+}
+function prjSharedPrice(it){ return (coPriceKind()==='wholesale' && +it.price_w>0)?+it.price_w:(+it.price||0); }
+function prjSharedLine(x){
+  const tot=(x.calc.items||[]).reduce((a,i)=>a+(+i.qty||0)*prjSharedPrice(i),0);
+  return coEsc(x.p.num||('#'+x.p.id))+' · '+coEsc(x.p.title)+' · <b>'+Math.round(tot).toLocaleString('ru-RU')+' ₸</b>';
+}
+// Поиск готовых расчётов в окне заказа
+async function coSharedSearch(phId){
+  const inp=document.getElementById('co-sh-q-'+phId), box=document.getElementById('co-sh-r-'+phId); if(!inp||!box) return;
+  await prjLoadShared();
+  const m=prjSharedMatch(inp.value);
+  box.innerHTML = !inp.value.trim() ? '' : (m.length ? m.map(x=>'<div style="display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;margin-bottom:4px;font-size:12px;text-align:left"><span style="flex:1">✅ '+prjSharedLine(x)+'</span><button class="btn btn-primary btn-sm" onclick="coAddProjectItems(\''+phId+'\','+x.p.id+')">Взять</button></div>').join('') : '<div style="font-size:12px;color:var(--text3);text-align:left">Готовых расчётов не найдено. Отправьте запрос на расчёт.</div>');
+}
+// Подсказка «такой расчёт уже есть» в форме запроса
+async function prjSimilarHint(){
+  const box=document.getElementById('prjn-sim'); if(!box) return;
+  await prjLoadShared();
+  const q=((document.getElementById('prjn-title')?.value||'')+' '+(document.getElementById('prjn-base')?.value||'')).trim();
+  const m=prjSharedMatch(q);
+  box.innerHTML = m.length ? '<div style="padding:8px 10px;border-radius:8px;background:rgba(61,214,140,.10);border:1px solid var(--green);font-size:12px"><b>✅ Похожий расчёт уже есть. Возможно, запрос не нужен:</b>'+m.map(x=>'<div style="margin-top:4px">'+prjSharedLine(x)+'</div>').join('')+'<div style="margin-top:6px;color:var(--text3)">Чтобы взять его, закройте форму и в заказе выберите «📐 Из проекта» → поиск готовых расчётов.</div></div>' : '';
+}
 function coGoProjects(){
   try{ closeModal('newCustOrderModal'); }catch(e){}
   try{ showPage('crm', document.querySelector('[onclick*="showPage(\'crm\'"]')); }catch(e){}
@@ -43970,10 +44026,11 @@ function coGuessCat(name){
   const cats=(typeof productCategories!=='undefined'&&productCategories)||[]; const n=(name||'').toLowerCase();
   return cats.find(c=>n.includes(String(c).toLowerCase().replace(/ы$|и$|а$/,''))) || cats.find(c=>/корпус/i.test(c)) || cats[0] || '';
 }
-function coAddProjectItems(phId){
-  const sel=document.getElementById('co-prj-sel-'+phId); const pid=sel&&sel.value;
+function coAddProjectItems(phId, sharedId){
+  const sel=document.getElementById('co-prj-sel-'+phId); const pid=sharedId||(sel&&sel.value);
   if(!pid){ alert('Выберите проект'); return; }
-  const p=(prjData||[]).find(x=>String(x.id)===String(pid)); const calc=p&&coProjectCalcApproved(p);
+  let p=(prjData||[]).find(x=>String(x.id)===String(pid)); let calc=p&&coProjectCalcApproved(p);
+  if(!calc){ const sh=(window._prjShared||[]).find(x=>String(x.p.id)===String(pid)); if(sh){ p=sh.p; calc=sh.calc; } }
   if(!calc||!(calc.items||[]).length){ alert('В проекте нет утверждённого расчёта'); return; }
   const ph=document.getElementById(phId); if(ph) ph.remove();
   calc.items.forEach(it=>{
