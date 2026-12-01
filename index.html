@@ -1326,6 +1326,8 @@ function renderCatalog(){
     const visOk = !vf || (vf==='1' ? !!p.sales_visible : !p.sales_visible);
     return catOk && searchOk && visOk && p.active && (!orderRestricted() || p.sales_visible);
   });
+  window._catFiltered=filtered;
+  { const bv=userCanPrice()&&!orderRestricted()?'':'none'; ['btn-vis-all','btn-vis-none'].forEach(i=>{ const e=document.getElementById(i); if(e) e.style.display=bv; }); }
   { const rs=orderRestricted(); const th=document.getElementById('catalog-th-vis'); if(th) th.style.display=rs?'none':'';
     const vf=document.getElementById('catalog-vis-filter'); if(vf) vf.style.display=rs?'none':''; }
   { const ba=document.getElementById('btn-adj'); if(ba) ba.style.display=userCanPrice()?'':'none';
@@ -1381,6 +1383,19 @@ function renderCatalog(){
       </td>
     </tr>`;
   }).join('') || '<tr><td colspan="9" style="text-align:center;padding:20px;color:var(--text3)">Ничего не найдено</td></tr>';
+}
+async function catSetVisibleAll(v){
+  if(!userCanPrice()){ alert('Нет права ставить цены'); return; }
+  const list=(window._catFiltered||[]).filter(p=>!!p.sales_visible!==v);
+  if(!list.length){ alert('В показанном списке нечего менять: у всех уже '+(v?'стоит':'снята')+' галочка.'); return; }
+  const cat=document.getElementById('catalog-cat-filter')?.value;
+  if(!confirm((v?'Открыть дилерам и менеджерам салонов':'Скрыть от дилеров и менеджеров салонов')+' товары: '+list.length+' шт.'+(cat?'\nКатегория: '+cat:'\n(по всему показанному списку)')+'\n\nПродолжить? Потом любую галочку можно поменять вручную.')) return;
+  try{
+    const ids=list.map(p=>p.id);
+    for(let i=0;i<ids.length;i+=80){ await sbPatch('products', `id=in.(${ids.slice(i,i+80).join(',')})`, {sales_visible:v}); }
+    list.forEach(p=>{ p.sales_visible=v; });
+    renderCatalog();
+  }catch(e){ alert('Не удалось сохранить: '+(e.message||e)); renderCatalog(); }
 }
 async function catToggleVisible(id, cb){
   if(!userCanPrice()){ cb.checked=!cb.checked; return; }
@@ -4034,6 +4049,8 @@ window.onerror = function(msg, src, line, col){
             <option value="">👁 Все товары</option><option value="1">👁 Видны дилерам</option><option value="0">🚫 Скрыты от дилеров</option>
           </select>
           <span id="catalog-count" style="font-size:12px;color:var(--text3)"></span>
+          <button class="btn btn-ghost btn-sm" id="btn-vis-all" style="display:none" onclick="catSetVisibleAll(true)" title="Поставить 👁 всем товарам, которые сейчас показаны в списке (учитываются категория, поиск и фильтр)">👁 Открыть показанным</button>
+          <button class="btn btn-ghost btn-sm" id="btn-vis-none" style="display:none" onclick="catSetVisibleAll(false)" title="Снять 👁 у всех товаров, которые сейчас показаны в списке">🚫 Скрыть показанным</button>
           <button class="btn btn-ghost btn-sm" id="btn-adj" style="display:none" onclick="openAdjModal()" title="Справочник скидок и наценок, акционные дни">⚙️ Скидки, наценки, акции</button>
           <button class="btn btn-primary btn-sm" id="btn-add-product" onclick="openProductModal(null)">+ Добавить товар</button>
         </div>
@@ -19454,7 +19471,7 @@ catalog: { title:'Каталог продукции',
     'Фильтр «👁 Видны дилерам / 🚫 Скрыты от дилеров» помогает быстро найти, какие товары ещё не открыты для дилеров.',
     'Дилеры и менеджеры салонов не могут добавлять и править товары и видят только отмеченные. Новый товар для них проходит через «Проекты и расчёты».',
     '«⚙️ Скидки, наценки, акции» — справочник скидок и наценок и акционные дни (у салонов и дилеров свой %). Кнопка видна тем, у кого есть право ставить цены.',
-    '«+ В заказ» в строке товара открывает новый заказ с этим товаром.'] },
+    'Чтобы не ставить галочки по одной: выберите категорию (или найдите товары поиском) и нажмите «👁 Открыть показанным» или «🚫 Скрыть показанным». Изменятся только товары, которые сейчас на экране.','«+ В заказ» в строке товара открывает новый заказ с этим товаром.'] },
 
 customers: { title:'Покупатели',
   about:'База покупателей: юридические и физические лица, дилеры, салоны и акты сверки.',
