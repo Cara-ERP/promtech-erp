@@ -1322,8 +1322,12 @@ function renderCatalog(){
     const catOk    = !cat || p.category===cat;
     const searchOk = !search || p.name.toLowerCase().includes(search) ||
                      p.category.toLowerCase().includes(search);
-    return catOk && searchOk && p.active && (!orderRestricted() || p.sales_visible);
+    const vf=document.getElementById('catalog-vis-filter')?.value||'';
+    const visOk = !vf || (vf==='1' ? !!p.sales_visible : !p.sales_visible);
+    return catOk && searchOk && visOk && p.active && (!orderRestricted() || p.sales_visible);
   });
+  { const rs=orderRestricted(); const th=document.getElementById('catalog-th-vis'); if(th) th.style.display=rs?'none':'';
+    const vf=document.getElementById('catalog-vis-filter'); if(vf) vf.style.display=rs?'none':''; }
   { const ba=document.getElementById('btn-adj'); if(ba) ba.style.display=userCanPrice()?'':'none';
     const bp=document.getElementById('btn-add-product'); if(bp) bp.style.display=orderRestricted()?'none':''; }
 
@@ -1365,6 +1369,7 @@ function renderCatalog(){
       <td style="text-align:right;font-family:monospace;font-weight:600">${fmt(p.price_retail)}</td>
       <td style="text-align:right;font-family:monospace;color:var(--green)">${fmt(p.price_wholesale)}</td>
       <td style="text-align:right;font-size:12px;color:var(--amber)">${disc}</td>
+      ${orderRestricted()?'':`<td style="text-align:center"><input type="checkbox" ${p.sales_visible?'checked':''} ${userCanPrice()?'':'disabled'} onchange="catToggleVisible('${p.id}',this)" title="${userCanPrice()?'Показывать товар дилерам и менеджерам салонов':'Менять может только тот, у кого есть право ставить цены'}"></td>`}
       <td>${createdBy}</td>
       <td style="display:flex;gap:4px">
         <button class="btn btn-ghost btn-sm" style="font-size:11px"
@@ -1375,7 +1380,16 @@ function renderCatalog(){
         </button>
       </td>
     </tr>`;
-  }).join('') || '<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--text3)">Ничего не найдено</td></tr>';
+  }).join('') || '<tr><td colspan="9" style="text-align:center;padding:20px;color:var(--text3)">Ничего не найдено</td></tr>';
+}
+async function catToggleVisible(id, cb){
+  if(!userCanPrice()){ cb.checked=!cb.checked; return; }
+  const v=cb.checked;
+  try{
+    await sbPatch('products', `id=eq.${id}`, {sales_visible:v});
+    const p=catalogData.find(x=>String(x.id)===String(id)); if(p) p.sales_visible=v;
+    const vf=document.getElementById('catalog-vis-filter')?.value; if(vf) renderCatalog();
+  }catch(e){ cb.checked=!v; alert('Не удалось сохранить: '+(e.message||e)); }
 }
 
 function addProductToOrder(id, name, priceRetail, priceWholesale){
@@ -4016,6 +4030,9 @@ window.onerror = function(msg, src, line, col){
           </select>
           <input id="catalog-search" type="search" placeholder="🔍 Поиск по названию..."
             oninput="renderCatalog()" style="font-size:13px;width:220px">
+          <select id="catalog-vis-filter" onchange="renderCatalog()" style="font-size:13px;min-width:150px" title="Фильтр по видимости для дилеров и менеджеров салонов">
+            <option value="">👁 Все товары</option><option value="1">👁 Видны дилерам</option><option value="0">🚫 Скрыты от дилеров</option>
+          </select>
           <span id="catalog-count" style="font-size:12px;color:var(--text3)"></span>
           <button class="btn btn-ghost btn-sm" id="btn-adj" style="display:none" onclick="openAdjModal()" title="Справочник скидок и наценок, акционные дни">⚙️ Скидки, наценки, акции</button>
           <button class="btn btn-primary btn-sm" id="btn-add-product" onclick="openProductModal(null)">+ Добавить товар</button>
@@ -4035,6 +4052,7 @@ window.onerror = function(msg, src, line, col){
             <th style="text-align:right">Розница (₸)</th>
             <th style="text-align:right">Опт (₸)</th>
             <th style="text-align:right">Скидка</th>
+            <th id="catalog-th-vis" style="text-align:center" title="Виден ли товар дилерам и менеджерам салонов при оформлении заказа">👁 Дилерам</th>
             <th>Добавил</th>
             <th></th>
           </tr></thead>
@@ -19431,7 +19449,12 @@ suppliers: { title:'Поставщики',
 
 catalog: { title:'Каталог продукции',
   about:'Стандартные изделия с розничными и оптовыми ценами.',
-  how:['«+ Добавить товар»: наименование, категория, цены, единица, артикул, описание.','Поиск — по названию.'] },
+  how:['«+ Добавить товар»: наименование, категория, цены, единица, артикул, описание.','Поиск — по названию, фильтр — по категории.',
+    'Колонка «👁 Дилерам» — виден ли товар дилерам и менеджерам салонов при оформлении заказа. Галочку можно ставить прямо в списке или в карточке товара («✏️»). Ставить её может только тот, у кого есть право «💰 Может заносить товары и ставить цены».',
+    'Фильтр «👁 Видны дилерам / 🚫 Скрыты от дилеров» помогает быстро найти, какие товары ещё не открыты для дилеров.',
+    'Дилеры и менеджеры салонов не могут добавлять и править товары и видят только отмеченные. Новый товар для них проходит через «Проекты и расчёты».',
+    '«⚙️ Скидки, наценки, акции» — справочник скидок и наценок и акционные дни (у салонов и дилеров свой %). Кнопка видна тем, у кого есть право ставить цены.',
+    '«+ В заказ» в строке товара открывает новый заказ с этим товаром.'] },
 
 customers: { title:'Покупатели',
   about:'База покупателей: юридические и физические лица, дилеры, салоны и акты сверки.',
