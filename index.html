@@ -1436,7 +1436,39 @@ function userCanPrice(){ const u=window._currentUser; if(!u) return false; if(u=
 // Дилер/менеджер салона без этого права: не вводит товар и цену сам, берёт их из проекта или из каталога (отмеченные товары)
 function orderRestricted(){ const r=getCurrentRole(); return !!(r&&r.channel&&!userCanPrice()); }
 // Дилер покупает по оптовой цене, менеджер салона — по розничной
-function coPriceKind(){ const r=getCurrentRole(); return (r&&String(r.channel||'').startsWith('dealer_'))?'wholesale':'retail'; }
+// Вид цены: дилер → опт, салон → розница. Сотрудник офиса: автоматически по покупателю заказа (дилер → опт, остальные → розница) или вручную переключателем «Прайс».
+function coPriceKind(){
+  const r=getCurrentRole();
+  if(r&&r.channel) return String(r.channel).startsWith('dealer_')?'wholesale':'retail';
+  const m=window._coPriceMode||'auto';
+  if(m==='retail'||m==='wholesale') return m;
+  const ch=String(window._pkEdit ? (window._pkChannel||'') : (coOrderChannel()||''));
+  return ch.startsWith('dealer_')?'wholesale':'retail';
+}
+function coPriceLabel(){ return coPriceKind()==='wholesale'?'Оптовая (дилерская)':'Розничная'; }
+function coPriceModeHtml(ctx){
+  const r=getCurrentRole(); if(r&&r.channel) return '';
+  return '<div class="form-row" id="'+ctx+'-pm-row"><label class="label">Прайс (вид цены)</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
+    '<select id="'+ctx+'-price-mode" onchange="coPriceModeChange(\''+ctx+'\')" style="font-size:13px"><option value="auto">Автоматически (по покупателю)</option><option value="retail">Розничная</option><option value="wholesale">Оптовая (дилерская)</option></select>'+
+    '<span id="'+ctx+'-pm-now" style="font-size:12px;color:var(--text3)"></span>'+(ctx==='eo'?'<button class="btn btn-ghost btn-sm" onclick="editPriceRecalc()" title="Пересчитать цены позиций из каталога и проектов по выбранному прайсу">↻ Пересчитать цены</button>':'')+'</div></div>';
+}
+function coPriceModeChange(ctx){
+  window._coPriceMode=document.getElementById(ctx+'-price-mode')?.value||'auto';
+  coPriceRefresh();
+  if(ctx==='co') coRepriceNew();
+}
+function coPriceRefresh(){
+  ['co','eo'].forEach(ctx=>{ const n=document.getElementById(ctx+'-pm-now'); if(n) n.textContent='→ сейчас: '+coPriceLabel(); });
+}
+function coRepriceNew(){
+  const k=coPriceKind();
+  document.querySelectorAll('#co-items .item-card[data-pr]').forEach(row=>{
+    const pr=parseFloat(row.dataset.pr)||0, pw=parseFloat(row.dataset.pw)||0;
+    const pe=row.querySelector('.oi-price'); if(!pe) return;
+    pe.value=(k==='wholesale'&&pw>0)?pw:pr; try{ calcItemPrice(row.id); }catch(e){}
+  });
+  try{ updateOrderTotal(); }catch(e){}
+}
 // ── Справочник скидок/наценок и акции (Каталог → «Скидки, наценки, акции») ──
 let _adjAll=[], _promoAll=[];
 async function openAdjModal(){
@@ -1549,7 +1581,7 @@ function selectCatalogItem(rowId, name, category, priceRetail, priceWholesale){
   var price = (coPriceKind()==='wholesale' && priceWholesale) ? priceWholesale : priceRetail;
   row.querySelector('.oi-name').value = name;
   row.querySelector('.oi-price').value = price;
-  row.dataset.catSel = '1';
+  row.dataset.catSel = '1'; row.dataset.pr=priceRetail||0; row.dataset.pw=priceWholesale||0;
 
   // Автоматически ставим категорию и скрываем селект
   var catSel = row.querySelector('.oi-category');
@@ -5593,6 +5625,7 @@ window.onerror = function(msg, src, line, col){
           <label class="label">% оплаты заказа</label>
           <input id="co-payment" type="number" min="0" max="100" placeholder="0" value="0">
         </div>
+        <div id="co-pm-slot"></div>
         <div class="form-row" style="margin-top:12px">
           <label style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="co-rs-on" onchange="coRsToggle()"> <b>🔧 Это реставрация / ремонт изделия</b></label>
           <div id="co-rs-box" style="display:none;margin-top:8px;padding:10px;border-radius:8px;background:var(--bg3);border:1px solid var(--border)">
@@ -5869,6 +5902,7 @@ window.onerror = function(msg, src, line, col){
           <div><label class="label">Дата доставки</label><input id="eo-delivery-date" type="date"></div>
           <div><label class="label">% оплаты заказа</label><input id="eo-payment" type="number" min="0" max="100"></div>
         </div>
+        <div id="eo-pm-slot"></div>
         <div class="form-row cols-2">
           <div><label class="label">Ответственный</label><select id="eo-resp"></select></div>
           <div><label class="label">Статус заказа</label><select id="eo-status" onchange="onEoStatusChange()">
@@ -44080,7 +44114,7 @@ function coAddProjectItems(phId, sharedId){
     orderItemSeq++; const id='item-'+orderItemSeq;
     buildItemRow(id,'project');
     const row=document.getElementById(id);
-    row.dataset.project=p.num||('#'+p.id);
+    row.dataset.project=p.num||('#'+p.id); row.dataset.pr=+it.price||0; row.dataset.pw=+it.price_w||0;
     { const b=document.createElement('div'); b.style.cssText='margin:0 0 6px;padding:4px 10px;border-radius:8px;background:rgba(61,214,140,.12);border:1px solid var(--green);font-size:12px;color:var(--green);font-weight:600';
       b.textContent='✅ Цена '+(calc.approval_path?'утверждена':'установлена расчётом')+' · проект '+(p.num||('#'+p.id))+' · расчёт v'+calc.version; row.insertBefore(b,row.firstChild); }
     row.querySelector('.oi-name').value=it.attrs?`${it.name} (${it.attrs})`:it.name;
@@ -44407,6 +44441,7 @@ function selectCoLead(id, name, phone, channel){
   window._coSelectedLeadId=id;
   window._coSelectedCustomer=name;
   window._coSelectedChannel=channel||'office';
+  try{ coPriceRefresh(); coRepriceNew(); }catch(e){}
 }
 
 function onCoChannelChange(){
@@ -44415,6 +44450,7 @@ function onCoChannelChange(){
   if(clientRow) clientRow.style.display=ch.startsWith('salon_')?'':'none';
   window._coSelectedChannel=ch;
   window._coSelectedCustomer=document.getElementById('co-channel-sel')?.options[document.getElementById('co-channel-sel')?.selectedIndex]?.text||'';
+  try{ coPriceRefresh(); coRepriceNew(); }catch(e){}
 }
 
 function onCoTypeChange(){
@@ -44498,6 +44534,7 @@ function openNewOrderModalReset(){
 
 function openNewCustOrderModal(){
   try{ coLoadPriceRefs(); }catch(e){}
+  try{ window._pkEdit=false; window._coPriceMode='auto'; const sl=document.getElementById('co-pm-slot'); if(sl){ sl.innerHTML=coPriceModeHtml('co'); coPriceRefresh(); } }catch(e){}
   try{ const a=document.getElementById('co-rs-on'); if(a){ a.checked=false; document.getElementById('co-rs-box').style.display='none'; document.getElementById('co-rs-src').value=''; document.getElementById('co-rs-src').disabled=false; document.getElementById('co-rs-unk').checked=false; document.getElementById('co-rs-def').value=''; var dl=document.getElementById('co-rs-dl'); if(dl){ dl.dataset.f=''; } } }catch(e){}
   if((!catalogData||!catalogData.length) && typeof loadCatalogFromDB==='function' && !window._catLoading){ window._catLoading=loadCatalogFromDB().catch(function(){}).then(function(){ window._catLoading=null; }); }
   const role    = getCurrentRole();
@@ -45082,6 +45119,7 @@ function openEditOrderModal(orderNum, targetItemIdx){
   }
   editingOrderNum=orderNum;
   window._editingOrderNum=orderNum;
+  try{ window._pkEdit=true; window._pkChannel=order.channel||'office'; window._coPriceMode='auto'; const sl=document.getElementById('eo-pm-slot'); if(sl){ sl.innerHTML=coPriceModeHtml('eo'); coPriceRefresh(); } }catch(e){}
 
   document.getElementById('eo-num-label').textContent=order.num;
 
@@ -45228,7 +45266,7 @@ async function onEditCatalogSearch(input,rowId){
   const words=q.split(/\s+/);
   const matches=(catalogData||[]).filter(p=>{ const t=(String(p.name||'')+' '+String(p.category||'')).toLowerCase(); return words.every(w=>t.includes(w)); }).slice(0,15);
   if(!matches.length){ drop.innerHTML='<div style="padding:8px 12px;font-size:12px;color:var(--text3)">Нет в каталоге — останется произвольное название «'+_brgEsc(input.value)+'»</div>'; drop.style.display='block'; return; }
-  const role=getCurrentRole(), wh=role&&role.channel;
+  const wh=coPriceKind()==='wholesale';
   drop.innerHTML=matches.map((p,k)=>{ const price=wh&&p.price_wholesale?p.price_wholesale:p.price_retail;
     return '<div data-k="'+k+'" onmousedown="event.preventDefault()" onclick="selectEditCatalogItem(\''+rowId+'\','+k+')" style="padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px" onmouseover="this.style.background=\'var(--bg3)\'" onmouseout="this.style.background=\'\'"><div style="font-weight:500">'+_brgEsc(p.name)+'</div><div style="font-size:11px;color:var(--text3)">'+_brgEsc(p.category||'')+' · ₸'+Math.round(price||0).toLocaleString('ru-RU')+'</div></div>'; }).join('');
   drop._matches=matches; drop.style.display='block';
@@ -45236,7 +45274,7 @@ async function onEditCatalogSearch(input,rowId){
 function selectEditCatalogItem(rowId,k){
   const drop=document.getElementById('edrop-'+rowId), row=document.getElementById(rowId); if(!drop||!row) return;
   const p=(drop._matches||[])[k]; if(!p) return;
-  const role=getCurrentRole(), wh=role&&role.channel;
+  const wh=coPriceKind()==='wholesale';
   row.querySelector('.eoi-name').value=p.name;
   const price=wh&&p.price_wholesale?p.price_wholesale:p.price_retail;
   const pe=row.querySelector('.eoi-price'); if(pe && price) pe.value=price;
@@ -45348,6 +45386,24 @@ function editAdjReset(rowId){
   const row=document.getElementById(rowId); if(!row) return;
   row.querySelector('.eoi-price').value=parseFloat(row.dataset.base)||0; delete row.dataset.adjNote; row.dataset.adjReset='1';
   document.getElementById('eadj-'+rowId).style.display='none'; editAdjNote(rowId); updateEditOrderTotal();
+}
+async function editPriceRecalc(){
+  if(!confirm('Пересчитать цены позиций из каталога и проектов по прайсу «'+coPriceLabel()+'»?\n\nВручную введённые цены и скидки у таких позиций будут сброшены. Позиции, которых нет в каталоге или проектах, не изменятся.')) return;
+  try{ await prjLoadShared(); }catch(e){}
+  const k=coPriceKind(); let n=0;
+  const projItems={}; (window._prjShared||[]).concat((prjData||[]).map(p=>({p,calc:coProjectCalcApproved(p)})).filter(x=>x.calc)).forEach(x=>{ projItems[x.p.num||('#'+x.p.id)]=x.calc.items||[]; });
+  document.querySelectorAll('#eo-items .item-card').forEach(row=>{
+    const name=(row.querySelector('.eoi-name')?.value||'').trim(); let pr=null,pw=null;
+    let attrs={}; try{ attrs=JSON.parse(row.dataset.attrs||'{}'); }catch(e){}
+    if(attrs['Проект'] && projItems[attrs['Проект']]){
+      const it=projItems[attrs['Проект']].find(i=>name===i.name||name===(i.attrs?i.name+' ('+i.attrs+')':i.name)); if(it){ pr=+it.price||0; pw=+it.price_w||0; }
+    }
+    if(pr==null){ const c=(catalogData||[]).find(x=>String(x.name||'').trim()===name); if(c){ pr=+c.price_retail||0; pw=+c.price_wholesale||0; } }
+    if(pr==null) return;
+    row.querySelector('.eoi-price').value=(k==='wholesale'&&pw>0)?pw:pr;
+    delete row.dataset.adjNote; row.dataset.adjReset='1'; delete row.dataset.base; try{ editAdjNote(row.id); }catch(e){} n++;
+  });
+  updateEditOrderTotal(); alert('Пересчитано позиций: '+n);
 }
 function editAddService(){
   addEditOrderItemRow({name:'Доставка',category:'Услуга',qty:1,price:'',progress:100,status:'done',date:'',attributes:{'Услуга':'да'},_free:true});
