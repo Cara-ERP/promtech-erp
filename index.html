@@ -44834,8 +44834,8 @@ function saveCustOrder(){
   err.textContent='✓ Заказ '+num+' создан на сумму '+fmtCurrency(total)+'!';
   setTimeout(()=>{
     err.textContent='';err.style.color='var(--red)';
-    closeModal('newCustOrderModal');
-    showPage('crm',document.querySelectorAll('.nav-item')[6]);
+    closeModal('newCustOrderModal');   // остаёмся в том разделе, откуда создавали заказ
+    try{ if(document.getElementById('page-crm')?.classList.contains('active') && typeof showOrdersTab==='function'){ const t=document.querySelector('#page-crm .tab.active'); if(t&&typeof renderOrders==='function') renderOrders(); } }catch(e){}
   },1400);
 }
 
