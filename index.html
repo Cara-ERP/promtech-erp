@@ -45247,6 +45247,7 @@ function addEditOrderItemRow(item, idx){
   const status=item?item.status:'queue';
   const dateVal=item?isoFromDisplayDate(item.date):'';
   const attributes=item?(item.attributes||{}):{};
+  div.dataset.attrs=JSON.stringify(attributes);
   // Seed the durable tcStore with the tech card already saved on this order item (if any),
   // so reopening "Техкарта" for this position picks up where it left off.
   if(item && item.techCard) tcStore.set(rowId, JSON.parse(JSON.stringify(item.techCard)));
@@ -45258,7 +45259,7 @@ function addEditOrderItemRow(item, idx){
         <div class="catalog-dropdown" id="edrop-${rowId}" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--bg2);border:1px solid var(--border);border-radius:8px;z-index:999;max-height:220px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.3)"></div></div>
       <div><label class="label">Категория</label><select class="eoi-category" onchange="onEditItemCategoryChange('${rowId}')">${categoryOptions}</select></div>
       <div><label class="label">Кол-во</label><input type="number" placeholder="1" min="1" class="eoi-qty" value="${qty}" oninput="updateEditOrderTotal()"></div>
-      <div><label class="label">Цена/ед (₸)</label><input type="number" placeholder="0" min="0" class="eoi-price" value="${price}" oninput="updateEditOrderTotal()"></div>
+      <div><label class="label">Цена/ед (₸)</label><input type="number" placeholder="0" min="0" class="eoi-price" value="${price}" oninput="updateEditOrderTotal()" ${orderRestricted()?'readonly style="background:var(--bg3)" title="Цену напрямую менять нельзя: используйте «± Скидка / наценка»"':''}></div>
       <div><label class="label">Прогресс %</label><input type="number" min="0" max="100" class="eoi-progress" value="${progress}"></div>
       <div><label class="label">Статус</label><select class="eoi-status">
         <option value="queue" ${status==='queue'?'selected':''}>В очереди</option>
@@ -45269,14 +45270,61 @@ function addEditOrderItemRow(item, idx){
     </div>
     <div style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:8px;align-items:end">
       <div style="max-width:200px"><label class="label">Срок</label><input type="date" class="eoi-date" value="${dateVal}"></div>
-      <button class="btn btn-ghost btn-sm tc-open-btn" style="font-size:11px;padding:6px 10px" onclick="openTechCardModal('${rowId}','edit')">${existingTc?'📋 Техкарта ✓ ('+existingTc.length+' эт.)':'📋 Техкарта'}</button>
+      <div style="display:flex;gap:6px"><button class="btn btn-ghost btn-sm" style="font-size:11px;padding:6px 10px" onclick="editAdjToggle('${rowId}')">± Скидка / наценка</button>
+      <button class="btn btn-ghost btn-sm tc-open-btn" style="font-size:11px;padding:6px 10px" onclick="openTechCardModal('${rowId}','edit')">${existingTc?'📋 Техкарта ✓ ('+existingTc.length+' эт.)':'📋 Техкарта'}</button></div>
     </div>
+    <div class="eoi-adj" id="eadj-${rowId}" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:8px;background:var(--bg3);border:1px solid var(--border);font-size:12px"></div>
     <div class="item-card-attrs">${buildAttrFieldsHtml(rowId,attributes)}</div>`;
   container.appendChild(div);
   onEditItemCategoryChange(rowId);
   updateEditOrderTotal();
 }
 
+// ── Скидка / наценка в редактировании заказа ──
+function editAdjToggle(rowId){
+  const box=document.getElementById('eadj-'+rowId), row=document.getElementById(rowId); if(!box||!row) return;
+  if(box.style.display!=='none'){ box.style.display='none'; return; }
+  const price=parseFloat(row.querySelector('.eoi-price').value)||0;
+  if(!row.dataset.base){ let b=price; try{ const m=String((JSON.parse(row.dataset.attrs||'{}'))['Цена по прайсу']||'').match(/₸\s*([\d\s\u00a0]+)/); if(m){ const v=parseFloat(m[1].replace(/[\s\u00a0]/g,'')); if(v>0) b=v; } }catch(e){} row.dataset.base=b; }
+  const opts=SURCHARGE_TYPES.map(t=>'<option value="'+t.id+'" data-pct="'+t.pct+'" data-kind="'+(t.kind||'markup')+'">'+coEsc(t.label)+'</option>').join('');
+  box.innerHTML='<div style="margin-bottom:6px">База: <b id="eadjb-'+rowId+'"></b></div>'+
+    '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'+
+    '<select id="eadjt-'+rowId+'" onchange="editAdjType(\''+rowId+'\')" style="font-size:12px">'+opts+'</select>'+
+    '<label><input type="radio" name="eadjk-'+rowId+'" value="discount" onchange="editAdjCalc(\''+rowId+'\')"> скидка</label>'+
+    '<label><input type="radio" name="eadjk-'+rowId+'" value="markup" checked onchange="editAdjCalc(\''+rowId+'\')"> наценка</label>'+
+    '% <input type="number" id="eadjp-'+rowId+'" min="0" max="100" step="0.5" value="0" style="width:70px" oninput="editAdjCalc(\''+rowId+'\')">'+
+    'или ₸ <input type="number" id="eadjf-'+rowId+'" min="0" value="" style="width:100px" oninput="editAdjCalc(\''+rowId+'\')">'+
+    '</div><div style="margin-top:6px">Итого за единицу: <b id="eadjr-'+rowId+'"></b></div>'+
+    '<div style="margin-top:6px;display:flex;gap:6px"><button class="btn btn-primary btn-sm" onclick="editAdjApply(\''+rowId+'\')">Применить</button><button class="btn btn-ghost btn-sm" onclick="editAdjReset(\''+rowId+'\')">Вернуть базовую цену</button></div>';
+  box.style.display='';
+  editAdjType(rowId);
+}
+function editAdjType(rowId){
+  const sel=document.getElementById('eadjt-'+rowId); if(!sel) return; const o=sel.options[sel.selectedIndex]; if(!o) return;
+  document.getElementById('eadjp-'+rowId).value=o.dataset.pct||0;
+  const r=document.querySelector('input[name="eadjk-'+rowId+'"][value="'+(o.dataset.kind==='discount'?'discount':'markup')+'"]'); if(r) r.checked=true;
+  editAdjCalc(rowId);
+}
+function editAdjCalc(rowId){
+  const row=document.getElementById(rowId); if(!row) return;
+  const base=parseFloat(row.dataset.base)||0, pct=parseFloat(document.getElementById('eadjp-'+rowId).value)||0, fx=parseFloat(document.getElementById('eadjf-'+rowId).value)||0;
+  const disc=(document.querySelector('input[name="eadjk-'+rowId+'"]:checked')||{}).value==='discount';
+  const delta=fx>0?fx:base*pct/100, fin=Math.max(0,Math.round(base+(disc?-delta:delta)));
+  const f=n=>'₸'+Math.round(n).toLocaleString('ru-RU');
+  document.getElementById('eadjb-'+rowId).textContent=f(base); document.getElementById('eadjr-'+rowId).textContent=f(fin);
+  row.dataset.adjTmp=JSON.stringify({fin,desc:(disc?'−':'+')+(fx>0?f(fx):pct+'%')+(disc?' скидка':' наценка')+' ('+(document.getElementById('eadjt-'+rowId).selectedOptions[0]||{}).text+')'});
+}
+function editAdjApply(rowId){
+  const row=document.getElementById(rowId); if(!row||!row.dataset.adjTmp) return;
+  const t=JSON.parse(row.dataset.adjTmp); row.querySelector('.eoi-price').value=t.fin;
+  row.dataset.adjNote='₸'+Math.round(parseFloat(row.dataset.base)||0).toLocaleString('ru-RU')+' → '+t.desc; delete row.dataset.adjReset;
+  document.getElementById('eadj-'+rowId).style.display='none'; updateEditOrderTotal();
+}
+function editAdjReset(rowId){
+  const row=document.getElementById(rowId); if(!row) return;
+  row.querySelector('.eoi-price').value=parseFloat(row.dataset.base)||0; delete row.dataset.adjNote; row.dataset.adjReset='1';
+  document.getElementById('eadj-'+rowId).style.display='none'; updateEditOrderTotal();
+}
 function removeEditOrderItemRow(id){
   const el=document.getElementById(id);
   if(el) el.remove();
@@ -45394,7 +45442,9 @@ async function saveEditedOrder(){
     const dateStr=itDate
       ? new Date(itDate).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'})
       : new Date(date).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'});
-    const attributes=readRowAttributes(row);
+    let _orig={}; try{ _orig=JSON.parse(row.dataset.attrs||'{}'); }catch(e){}
+    const attributes=Object.assign({}, _orig, readRowAttributes(row));   // служебные отметки (Проект, Реставрация, Услуга…) не теряем
+    if(row.dataset.adjNote) attributes['Цена по прайсу']=row.dataset.adjNote; else if(row.dataset.adjReset) delete attributes['Цена по прайсу'];
     const techCard = tcStore.has(row.id) ? JSON.parse(JSON.stringify(tcStore.get(row.id))) : null;
     items.push({name,category,attributes,qty,unit:'шт',progress,status:itStatus,resp,date:dateStr,price,techCard});
   }
