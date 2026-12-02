@@ -36382,14 +36382,14 @@ function prjCalcBrief(p, client){
   if(!cs.length) return '<span style="color:var(--text3)">нет расчёта</span>';
   const c=cs[cs.length-1], items=c.items||[];
   const tot=items.reduce((t,i)=>t+(+i.qty||0)*prjUnitPrice(i,client),0);
-  const badge=c.price_approved_at?'<span style="color:var(--green);font-weight:600" title="Цена утверждена директором">✅ цена утверждена</span>':'<span style="color:var(--amber)" title="Цена ещё не утверждена директором">⏳ цена не утверждена</span>';
+  const badge=c.price_approved_at?(c.approval_path?'<span style="color:var(--green);font-weight:600" title="Цена утверждена директором">✅ цена утверждена</span>':'<span style="color:var(--green);font-weight:600" title="Мелкая доработка: цена установлена расчётом">✅ цена рассчитана</span>'):'<span style="color:var(--amber)" title="Цена ещё не утверждена директором">⏳ цена не утверждена</span>';
   return '<div>'+items.length+' поз. · <b>'+prjFmt(tot)+'</b> <span style="color:var(--text3)">v'+c.version+'</span></div><div>'+badge+'</div>';
 }
 // Наглядные плитки расчёта (в карточке проекта)
 function prjTilesHtml(items, cur, client){
   const n=items.filter(i=>(i.name||'').trim()||(+i.price>0)).length;
   const tile=(label,val,color,id,sub)=>`<div style="flex:1;min-width:120px;padding:8px 12px;border-radius:10px;background:var(--bg3);border:1px solid var(--border)"><div style="font-size:11px;color:var(--text3)">${label}</div><div style="font-size:16px;font-weight:700;color:${color}" ${id?`id="${id}"`:''}>${val}</div>${sub?`<div style="font-size:11px;color:var(--text3)" ${id?`id="${id}-s"`:''}>${sub}</div>`:''}</div>`;
-  const state=cur&&cur.price_approved_at?tile('Цена','✅ утверждена','var(--green)','',''):tile('Цена','⏳ не утверждена','var(--amber)','','');
+  const state=cur&&cur.price_approved_at?tile('Цена',cur.approval_path?'✅ утверждена':'✅ рассчитана','var(--green)','',''):tile('Цена','⏳ не утверждена','var(--amber)','','');
   if(client){
     const t=items.reduce((a,i)=>a+(+i.qty||0)*prjUnitPrice(i,true),0);
     return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${tile('Позиций',n,'var(--text)','prj-t-n','')}${tile('Итого',prjFmt(t),'var(--green)','prj-t-ret','')}${state}</div>`;
@@ -36448,11 +36448,13 @@ function prjCalcHtml(p, cur, client){
   if(!client && cur){
     const fl = cur.approval_path ? `<a href="${prjEsc(prjFileUrl(cur.approval_path))}" target="_blank" style="color:var(--accent)">${prjEsc(cur.approval_name||'скрин')}</a>` : '';
     appr = approved
-      ? `<div style="margin-top:10px;padding:8px 12px;border-radius:8px;background:rgba(61,214,140,.12);border:1px solid var(--green);font-size:12px">✅ <b>Цена утверждена директором</b> · скрин: ${fl} · внёс: ${prjEsc(cur.price_approved_by||'—')} · ${prjEsc(prjDate(cur.price_approved_at))}<br><span style="color:var(--text3)">После утверждения менять цены нельзя: любое изменение создаёт новую версию, которую нужно утвердить заново. Дилеры и менеджеры салонов видят в заказе только утверждённые цены.</span></div>`
+      ? `<div style="margin-top:10px;padding:8px 12px;border-radius:8px;background:rgba(61,214,140,.12);border:1px solid var(--green);font-size:12px">✅ <b>${cur.approval_path?'Цена утверждена директором':'Цена установлена расчётом (мелкая доработка, без утверждения директора)'}</b>${cur.approval_path?' · скрин: '+fl:''} · внёс: ${prjEsc(cur.price_approved_by||'—')} · ${prjEsc(prjDate(cur.price_approved_at))}<br><span style="color:var(--text3)">После утверждения менять цены нельзя: любое изменение создаёт новую версию, которую нужно утвердить заново. Дилеры и менеджеры салонов видят в заказе только утверждённые цены.</span></div>`
       : `<div style="margin-top:10px;padding:8px 12px;border-radius:8px;background:rgba(245,166,35,.12);border:1px solid var(--amber);font-size:12px">⏳ <b>Цена не утверждена.</b> Дилеры и менеджеры салонов не смогут использовать этот проект в заказе.${canCalc?`
-        <div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span><b>Скрин утверждения директора из WhatsApp (обязательно):</b></span>
+        <div style="margin-top:8px"><label style="display:flex;gap:6px;align-items:flex-start;margin-bottom:4px;cursor:pointer"><input type="radio" name="prj-appr-kind" value="minor" onchange="prjApprKind()"> <span><b>Мелкая доработка стандартного изделия</b> (другой размер, +полка, ножка, карниз, фасад и т.п.) — достаточно расчёта, директор не нужен</span></label>
+        <label style="display:flex;gap:6px;align-items:flex-start;margin-bottom:6px;cursor:pointer"><input type="radio" name="prj-appr-kind" value="major" checked onchange="prjApprKind()"> <span><b>Новое или кардинально другое изделие</b> — нужно утверждение директора</span></label></div>
+        <div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span id="prj-appr-lbl"><b>Скрин утверждения директора из WhatsApp (обязательно):</b></span>
         <input type="file" accept="image/*" id="prj-appr-file" style="font-size:12px;max-width:260px">
-        <button class="btn btn-primary btn-sm" onclick="prjApprovePrice()">✅ Зафиксировать утверждение</button></div>`:''}</div>`;
+        <button class="btn btn-primary btn-sm" id="prj-appr-btn" onclick="prjApprovePrice()">✅ Зафиксировать утверждение</button></div>`:''}</div>`;
   }
   return prjTilesHtml(items,cur,client)+`<div class="tw" style="overflow-x:auto"><table class="data-table" style="font-size:12px;min-width:${client?'560':'860'}px"><thead><tr>${head}</tr></thead><tbody id="prj-calc-body">${rows||`<tr><td colspan="${cols}" style="color:var(--text3);text-align:center;padding:14px">Позиций нет</td></tr>`}</tbody>
     <tfoot><tr><td colspan="${cols-(client?1:(ro?1:2))}" style="text-align:right;font-weight:700">ИТОГО</td><td style="text-align:right;font-weight:700" id="prj-total">${prjFmt(client?totalClient:total)}</td>${(ro||client)?'':'<td></td>'}</tr>
@@ -36494,7 +36496,7 @@ function prjHelpOpen(){
    h2('Шаг за шагом')+
    st(1,'Дилер или менеджер салона создаёт проект','Самый быстрый способ: кнопка «📐 Запрос на расчёт» вверху раздела CRM (или «📨 Запросить расчёт нового товара» в строке товара при оформлении заказа). Откроется форма: впишите название и описание (размеры, материалы, цвет, фурнитура), приложите эскиз или фото, укажите желаемый срок. Запрос сразу попадает расчётчикам со статусом «Запрос».')+
    st(2,'Расчёт делает тот, у кого есть право ставить цены','Начальник производства, дизайнер, начальник салонов, бухгалтер или директор. Новые запросы они видят на вкладке «Проекты и расчёты»: рядом с названием вкладки горит красный значок «N нов.», а в списке такие проекты имеют статус «Запрос» (можно нажать на него в фильтре). Откройте проект, прочитайте описание и файлы, назначьте исполнителя. В карточке проекта в таблице расчёта добавляются позиции: наименование, размеры или характеристики, количество, себестоимость, розничная цена и оптовая цена. Рядом программа сама показывает % от розницы. В плитках сверху видны итоги: себестоимость, розница, опт и маржа.')+
-   st(3,'Директор утверждает цену','Директор подтверждает цену в WhatsApp. В карточке проекта в блоке «Утверждение цены директором» приложите скрин этой переписки. Это обязательное поле, без него утвердить нельзя. Затем нажмите «✅ Зафиксировать утверждение». Статус станет «✅ цена утверждена».')+
+   st(3,'Утверждение цены','Если это мелкая доработка стандартного изделия (другой размер, +полка, ножка, карниз, фасад), расчётчик выбирает «Мелкая доработка» и нажимает «Зафиксировать расчёт»: директор не нужен. Если изделие новое или кардинально другое, нужно утверждение директора. Директор подтверждает цену в WhatsApp. В карточке проекта в блоке «Утверждение цены директором» приложите скрин этой переписки. Это обязательное поле, без него утвердить нельзя. Затем нажмите «✅ Зафиксировать утверждение». Статус станет «✅ цена утверждена».')+
    st(4,'Дилер или менеджер оформляет заказ','«+ Новый заказ покупателя» → «Товарные позиции» → «📐 Из проекта» → выбрать проект → «Добавить позиции проекта». Наименование и цена подставятся сами, над строкой будет плашка «✅ Цена утверждена · проект № …». Менеджер салона берёт розничную цену, дилер — оптовую.')+
    st('🔎','Готовый расчёт уже есть?','Если такой же или похожий товар уже просчитывал другой дилер или салон, повторно считать не нужно. В заказе: «📐 Из проекта» → поле «🔎 Готовые расчёты всех дилеров и салонов» → введите «стол», «витрина» и т.п. → «Взять». В форме запроса программа сама покажет похожие утверждённые расчёты, пока вы печатаете название. Чужие заказчики и себестоимость не показываются, видны только название проекта и ваша цена (опт или розница).')+
    st(5,'Скидки и наценки','Дальше можно сделать скидку или наценку только из заранее заданного списка (справочник скидок и наценок). В дни акций, которые объявил директор, действует акционный процент. Он разный для салонов и дилеров.')+
@@ -36758,28 +36760,41 @@ async function prjCalcSave(asNew, silent){
     return ver;
   }catch(e){ prjToast('Ошибка: '+e.message,1); return null; }
 }
+function prjApprKind(){
+  const minor=(document.querySelector('input[name="prj-appr-kind"]:checked')||{}).value==='minor';
+  const f=document.getElementById('prj-appr-file'), l=document.getElementById('prj-appr-lbl'), b=document.getElementById('prj-appr-btn');
+  if(f) f.style.display=minor?'none':''; if(l) l.style.display=minor?'none':'';
+  if(b) b.textContent=minor?'✅ Зафиксировать расчёт (без директора)':'✅ Зафиксировать утверждение';
+}
 async function prjApprovePrice(){
   const p=prjData.find(x=>x.id===prjCurId); if(!p) return;
   if(!userCanPrice()){ prjToast('Нет права ставить цены',1); return; }
+  const minor=(document.querySelector('input[name="prj-appr-kind"]:checked')||{}).value==='minor';
   const inp=document.getElementById('prj-appr-file'); const f=inp&&inp.files&&inp.files[0];
-  if(!f){ prjToast('Приложите скрин утверждения директора из WhatsApp — это обязательное поле',1); return; }
-  if(!f.type.startsWith('image/')){ prjToast('Нужен скрин (изображение)',1); return; }
+  if(!minor && !f){ prjToast('Приложите скрин утверждения директора из WhatsApp — это обязательное поле',1); return; }
+  if(!minor && !f.type.startsWith('image/')){ prjToast('Нужен скрин (изображение)',1); return; }
   const items=prjEdit.filter(i=>(i.name||'').trim());
   if(!items.length){ prjToast('Нет позиций',1); return; }
   const bad=items.find(i=>!(+i.cost>0)||!(+i.price>0)||!(+i.price_w>0));
   if(bad){ prjToast('У позиции «'+bad.name+'» заполните себестоимость, розничную и оптовую цену',1); return; }
   const ver=await prjCalcSave(false,true); if(ver==null) return;
   const cur=prjCalcs.find(c=>c.project_id===p.id && c.version===ver);
-  if(!confirm(`Зафиксировать утверждение цен по проекту ${p.num||p.id} (версия ${ver})?\n\nПосле этого цены менять нельзя, дилеры и менеджеры салонов смогут выбрать проект в заказе.`)) return;
+  if(minor && !confirm(`Мелкая доработка стандартного изделия: цена будет установлена расчётом БЕЗ утверждения директора.\n\nЕсли изделие новое или кардинально другое, нажмите «Отмена» и выберите утверждение директором.\n\nПродолжить?`)) return;
+  if(!minor && !confirm(`Зафиксировать утверждение цен по проекту ${p.num||p.id} (версия ${ver})?\n\nПосле этого цены менять нельзя, дилеры и менеджеры салонов смогут выбрать проект в заказе.`)) return;
   try{
-    prjToast('Загружаю скрин…');
-    const before=prjFiles.length;
-    await prjUploadFiles(p.id,'designer',[f],true);
-    const fr=prjFiles[prjFiles.length-1]; if(prjFiles.length===before||!fr) throw new Error('скрин не загрузился');
-    const patch={approval_path:fr.storage_path, approval_name:fr.file_name, price_approved_by:prjMe().name||prjMe().login, price_approved_at:new Date().toISOString()};
+    let patch;
+    if(minor){
+      patch={approval_path:null, approval_name:null, price_approved_by:(prjMe().name||prjMe().login), price_approved_at:new Date().toISOString()};
+    } else {
+      prjToast('Загружаю скрин…');
+      const before=prjFiles.length;
+      await prjUploadFiles(p.id,'designer',[f],true);
+      const fr=prjFiles[prjFiles.length-1]; if(prjFiles.length===before||!fr) throw new Error('скрин не загрузился');
+      patch={approval_path:fr.storage_path, approval_name:fr.file_name, price_approved_by:prjMe().name||prjMe().login, price_approved_at:new Date().toISOString()};
+    }
     await sbPatch('project_calcs',`id=eq.${cur.id}`,patch); Object.assign(cur,patch);
-    await prjPostComment(p,`✅ Цены по расчёту v${ver} утверждены директором (скрин приложен).`,true);
-    prjToast('Цена утверждена'); prjRenderCard(); renderProjects();
+    await prjPostComment(p, minor?`✅ Цены по расчёту v${ver} установлены расчётом (мелкая доработка стандартного изделия, без утверждения директора).`:`✅ Цены по расчёту v${ver} утверждены директором (скрин приложен).`,true);
+    prjToast(minor?'Цена установлена':'Цена утверждена'); prjRenderCard(); renderProjects();
   }catch(e){ prjToast('Ошибка: '+e.message+' (выполнен ли SQL price_control.sql?)',1); }
 }
 async function prjCalcSend(){
@@ -44056,7 +44071,7 @@ function coAddProjectItems(phId, sharedId){
     const row=document.getElementById(id);
     row.dataset.project=p.num||('#'+p.id);
     { const b=document.createElement('div'); b.style.cssText='margin:0 0 6px;padding:4px 10px;border-radius:8px;background:rgba(61,214,140,.12);border:1px solid var(--green);font-size:12px;color:var(--green);font-weight:600';
-      b.textContent='✅ Цена утверждена · проект '+(p.num||('#'+p.id))+' · расчёт v'+calc.version; row.insertBefore(b,row.firstChild); }
+      b.textContent='✅ Цена '+(calc.approval_path?'утверждена':'установлена расчётом')+' · проект '+(p.num||('#'+p.id))+' · расчёт v'+calc.version; row.insertBefore(b,row.firstChild); }
     row.querySelector('.oi-name').value=it.attrs?`${it.name} (${it.attrs})`:it.name;
     row.querySelector('.oi-qty').value=+it.qty||1;
     const price=(coPriceKind()==='wholesale' && +it.price_w>0)?+it.price_w:(+it.price||0);
