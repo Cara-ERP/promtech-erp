@@ -2679,7 +2679,7 @@ window.onerror = function(msg, src, line, col){
       <!-- TAB: Производственная доска -->
       <div class="mrp-tab" id="mrp-shopfloor" style="display:none">
         <div class="section-header" style="margin-bottom:14px">
-          <div style="font-size:13px;color:var(--text3)">Перетащите товар в соседнюю графу, чтобы передать его на следующий этап. Клик по ячейке — назначить исполнителей и зафиксировать материалы/оборудование.</div>
+          <div style="font-size:13px;color:var(--text3)">Выберите вид деятельности вкладкой, ниже — операции по товарам.</div>
           <button class="btn btn-ghost btn-sm" onclick="tcAssignOpen()" title="Проставить техкарту изделиям, у которых её нет">🧩 Назначить тех. карты</button>
         </div>
         <div class="tabs" id="sf-shop-tabs">
@@ -2690,7 +2690,7 @@ window.onerror = function(msg, src, line, col){
           <div class="tab" onclick="showShopTab('Корпусная мебель',this)">Корпусная мебель <span class="kanban-count" id="sf-count-Корпусная_мебель">0</span></div>
           <div class="tab" onclick="showShopTab('Корпусная мебель с установкой',this)">С установкой <span class="kanban-count" id="sf-count-Корпусная_мебель_с_установкой">0</span></div>
         </div>
-        <div id="shopfloor-board-wrap" style="overflow:auto;max-height:70vh">
+        <div id="shopfloor-board-wrap" style="overflow:auto;max-height:70vh;display:none">   <!-- доска скрыта: оставлена только таблица «Операции по товарам» -->
           <div id="sf-virtual-note" style="display:none;margin-bottom:10px;padding:8px 12px;background:var(--bg3);border-radius:8px;font-size:12px;color:var(--text2)">ℹ️ Позиции с техкартой из вкладки «Технологические карты» показаны <b>только для просмотра</b>: положение на доске берётся из «Рабочего листа производства» (первый незавершённый этап). Менять этапы нужно в рабочем листе или на «🗂 Доске этапов».</div>
           <div id="shopfloor-board"></div>
         </div>
@@ -2712,7 +2712,7 @@ window.onerror = function(msg, src, line, col){
           <div id="ops-matrix" style="overflow:auto;max-height:70vh"></div>
         </div>
 
-        <div class="card" style="margin-top:20px">
+        <div class="card" style="margin-top:20px;display:none" id="sf-report-card">
           <div class="card-header">
             <span class="card-title">Отчёт по выработке — вид деятельности «<span id="sf-report-shop-name">Стул</span>»</span>
             <div style="display:flex;align-items:center;gap:8px">
