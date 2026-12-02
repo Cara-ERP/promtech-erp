@@ -5601,8 +5601,8 @@ window.onerror = function(msg, src, line, col){
             <datalist id="co-rs-dl"></datalist>
             <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:6px 0"><input type="checkbox" id="co-rs-unk" onchange="coRsUnk()"> Номер заказа неизвестен</label>
             <label class="label">Что делаем / дефект *</label>
-            <input type="text" id="co-rs-def" style="width:100%" placeholder="Напр.: заменить фасад, переклеить кромку, устранить скол">
-            <div style="font-size:11px;color:var(--text3);margin-top:6px">Заказ получит отметку «Реставрация», а во вкладке «Продажи → 🔧 Реставрации» автоматически появится карточка (платная).</div>
+            <input type="text" id="co-rs-def" oninput="coRsFillName()" style="width:100%" placeholder="Напр.: заменить фасад, переклеить кромку, устранить скол">
+            <div style="font-size:11px;color:var(--text3);margin-top:6px">Цену реставрации вводите вручную (в том числе дилеры и салоны). Заказ получит отметку «Реставрация», а во вкладке «Продажи → 🔧 Реставрации» автоматически появится карточка (платная).</div>
           </div>
         </div>
 
@@ -44620,12 +44620,32 @@ function nextAutoOrderNum(){
 
 function coRsToggle(){
   const on=document.getElementById('co-rs-on').checked; document.getElementById('co-rs-box').style.display=on?'':'none';
-  if(!on) return;
+  if(!on){ const r=document.getElementById('co-rs-row'); if(r && !(r.querySelector('.oi-name')||{}).dataset.touched && !(+r.querySelector('.oi-price')?.value>0)) r.remove(); return; }
+  coRsEnsureRow();
   const dl=document.getElementById('co-rs-dl'); if(!dl||dl.dataset.f) return; dl.dataset.f='1';
   const seen=new Set(), rows=[];
   (ordersData||[]).slice(0,1500).forEach(o=>{ const l=(o.num||'')+' · '+(o.customer||'')+' · '+(((o.items||[])[0]||{}).name||''); if(!seen.has(l)){ seen.add(l); rows.push(l); } });
   try{ if(typeof rsSourceList==='function') rsSourceList().forEach(x=>{ if(!seen.has(x.label)){ seen.add(x.label); rows.push(x.label); } }); }catch(e){}
   dl.innerHTML=rows.map(l=>'<option value="'+String(l).replace(/"/g,'&quot;')+'">').join('');
+}
+// Готовая строка «Реставрация» с количеством и ценой (только если можно вводить свой товар)
+function coRsEnsureRow(){
+  if(document.getElementById('co-rs-row')) return;
+  const box=document.getElementById('co-items'); if(!box) return;
+  const before=new Set([...box.children]);
+  addOrderItemRow('custom');
+  const row=[...box.children].find(c=>!before.has(c)); if(!row) return;
+  row.id='co-rs-row'; row.dataset.rs='1'; // служебная метка строки реставрации
+  const pr=row.querySelector('.oi-price'); if(pr){ pr.removeAttribute('readonly'); pr.style.background=''; pr.title='Цена реставрации — вводится вручную'; }
+  const nm=row.querySelector('.oi-name'); if(nm){ nm.placeholder='Изделие и работа, напр.: Стул Thomas — склейка ножки'; nm.addEventListener('input',()=>{ nm.dataset.touched='1'; }); }
+  const q=row.querySelector('.oi-qty'); if(q) q.value=1;
+  const cat=row.querySelector('.oi-category'); if(cat){ const o=[...cat.options].find(x=>/реставр|ремонт/i.test(x.value)); if(o) cat.value=o.value; }
+  const hd=document.createElement('div'); hd.style.cssText='font-size:12px;font-weight:600;color:var(--amber);margin-bottom:6px'; hd.textContent='🔧 Реставрация: укажите наименование, количество и цену работы'; row.insertBefore(hd,row.firstChild);
+  row.scrollIntoView({block:'nearest'});
+}
+function coRsFillName(){
+  const row=document.getElementById('co-rs-row'); if(!row) return; const nm=row.querySelector('.oi-name'); if(!nm||nm.dataset.touched) return;
+  const d=(document.getElementById('co-rs-def')?.value||'').trim(); nm.value=d?('Реставрация: '+d):'';
 }
 function coRsUnk(){ const u=document.getElementById('co-rs-unk').checked, i=document.getElementById('co-rs-src'); i.disabled=u; if(u) i.value=''; }
 function coRsInfo(){
@@ -44686,7 +44706,7 @@ function saveCustOrder(){
     const price=(_fp && _fp.value!=='' && !isNaN(parseFloat(_fp.value))) ? parseFloat(_fp.value) : basePrice;
     const itDate=row.querySelector('.oi-date').value;
     if(!name){err.textContent='Заполните наименование для всех товаров';return;}
-    if(orderRestricted() && !row.dataset.project && !row.dataset.catSel){ err.textContent='Позиция «'+name+'» не выбрана из проекта или из каталога. Вводить товар и цену вручную нельзя — отправьте товар на расчёт в разделе «Проекты».'; return; }
+    if(orderRestricted() && !row.dataset.project && !row.dataset.catSel && !row.dataset.rs){ err.textContent='Позиция «'+name+'» не выбрана из проекта или из каталога. Вводить товар и цену вручную нельзя — отправьте товар на расчёт в разделе «Проекты».'; return; }
     if(qty<=0){err.textContent='Количество должно быть больше 0';return;}
     const dateStr=itDate
       ? new Date(itDate).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'})
