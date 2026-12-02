@@ -44694,8 +44694,8 @@ function saveCustOrder(){
   if(type==='salon') salonName=channel;
 
   // Validate items
-  const itemRows=document.querySelectorAll('#co-items .item-card');
-  if(itemRows.length===0){err.textContent='Добавьте хотя бы одну товарную позицию';return;}
+  const itemRows=[...document.querySelectorAll('#co-items .item-card')].filter(r=>r.querySelector('.oi-name'));   // пустые карточки «Выберите тип товара» пропускаем
+  if(itemRows.length===0){err.textContent='Добавьте хотя бы одну товарную позицию (выберите тип товара и заполните строку)';return;}
   const items=[];
   for(const row of itemRows){
     const name=row.querySelector('.oi-name').value.trim();
