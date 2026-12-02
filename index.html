@@ -5608,7 +5608,7 @@ window.onerror = function(msg, src, line, col){
 
         <div style="display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px">
           <span style="font-size:12px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Товарные позиции</span>
-          <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 9px" onclick="showModal('attrCatalogModal')">⚙ Характеристики</button>
+          <span><button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 9px" onclick="coAddService()" title="Доставка, упаковка, подъём, сборка и т.п. — не уходит в производство">➕ Доп. услуга</button> <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 9px" onclick="showModal('attrCatalogModal')">⚙ Характеристики</button></span>
         </div>
         <div id="co-promo-banner" style="display:none;margin-bottom:8px;padding:8px 12px;border-radius:8px;background:rgba(245,166,35,.12);border:1px solid var(--amber);font-size:12px"></div>
         <div id="co-items"></div>
@@ -19307,7 +19307,7 @@ sales: { title:'Продажи',
 
 crm: { title:'CRM (клиенты, лиды, заказы)',
   about:'Работа с клиентами и потенциальными покупателями: клиенты, лиды, проекты, воронка, заказы по стадиям и задачи.',
-  how:['«+ Новый заказ покупателя» вверху создаёт заказ.','Платная реставрация: в новом заказе поставьте галочку «🔧 Это реставрация / ремонт изделия», укажите исходный заказ (или «Номер заказа неизвестен») и что делаем. Карточка реставрации создастся сама.','Количество в скобках на вкладках показывает, сколько записей внутри.'],
+  how:['«+ Новый заказ покупателя» вверху создаёт заказ.','Доставка, упаковка и другие услуги: кнопка «➕ Доп. услуга» над товарными позициями — укажите название и сумму, в производство такая строка не идёт.','Платная реставрация: в новом заказе поставьте галочку «🔧 Это реставрация / ремонт изделия», укажите исходный заказ (или «Номер заказа неизвестен») и что делаем. Карточка реставрации создастся сама.','Количество в скобках на вкладках показывает, сколько записей внутри.'],
   tabs:{
    clients:{ name:'👥 Клиенты', what:'Клиенты с оборотом и долгом.',
      how:['Видно, сколько заказов у клиента, оборот, долг и дату последнего заказа.','Поиск — по имени и телефону. Колонки можно сортировать кликом по заголовку.'] },
@@ -44647,6 +44647,24 @@ function coRsFillName(){
   const row=document.getElementById('co-rs-row'); if(!row) return; const nm=row.querySelector('.oi-name'); if(!nm||nm.dataset.touched) return;
   const d=(document.getElementById('co-rs-def')?.value||'').trim(); nm.value=d?('Реставрация: '+d):'';
 }
+// Дополнительная услуга (доставка, упаковка…): вводится только название и сумма; в производство не попадает
+const CO_SERVICES=['Доставка','Упаковка','Подъём на этаж','Сборка / установка','Разгрузка','Замер','Прочая услуга'];
+function coAddService(){
+  const box=document.getElementById('co-items'); if(!box) return;
+  const before=new Set([...box.children]);
+  addOrderItemRow('custom');
+  const row=[...box.children].find(c=>!before.has(c)); if(!row) return;
+  row.dataset.svc='1';
+  const nm=row.querySelector('.oi-name');
+  if(nm){ nm.setAttribute('list','co-svc-dl'); nm.value='Доставка'; nm.placeholder='Услуга: доставка, упаковка…'; nm.select&&nm.select(); }
+  if(!document.getElementById('co-svc-dl')){ const dl=document.createElement('datalist'); dl.id='co-svc-dl'; dl.innerHTML=CO_SERVICES.map(x=>'<option value="'+x+'">').join(''); document.body.appendChild(dl); }
+  const lab=nm&&nm.previousElementSibling; if(lab) lab.textContent='➕ Доп. услуга';
+  const cw=row.querySelector('.oi-category-wrap'); if(cw){ const sel=cw.querySelector('.oi-category'); if(sel){ if(![...sel.options].some(o=>o.value==='Услуга')){ const o=document.createElement('option'); o.value='Услуга'; o.textContent='Услуга'; sel.appendChild(o); } sel.value='Услуга'; } cw.style.display='none'; }
+  const pr=row.querySelector('.oi-price'); if(pr){ pr.removeAttribute('readonly'); pr.style.background=''; pr.title='Стоимость услуги'; }
+  const pl=pr&&pr.parentElement&&pr.parentElement.querySelector('label'); if(pl) pl.textContent='Сумма (₸)';
+  const hd=document.createElement('div'); hd.style.cssText='font-size:12px;font-weight:600;color:var(--accent);margin-bottom:6px'; hd.textContent='Услуга не идёт в производство: укажите название и сумму'; row.insertBefore(hd,row.firstChild);
+  row.scrollIntoView({block:'nearest'});
+}
 function coRsUnk(){ const u=document.getElementById('co-rs-unk').checked, i=document.getElementById('co-rs-src'); i.disabled=u; if(u) i.value=''; }
 function coRsInfo(){
   if(!document.getElementById('co-rs-on')?.checked) return null;
@@ -44706,7 +44724,7 @@ function saveCustOrder(){
     const price=(_fp && _fp.value!=='' && !isNaN(parseFloat(_fp.value))) ? parseFloat(_fp.value) : basePrice;
     const itDate=row.querySelector('.oi-date').value;
     if(!name){err.textContent='Заполните наименование для всех товаров';return;}
-    if(orderRestricted() && !row.dataset.project && !row.dataset.catSel && !row.dataset.rs){ err.textContent='Позиция «'+name+'» не выбрана из проекта или из каталога. Вводить товар и цену вручную нельзя — отправьте товар на расчёт в разделе «Проекты».'; return; }
+    if(orderRestricted() && !row.dataset.project && !row.dataset.catSel && !row.dataset.rs && !row.dataset.svc){ err.textContent='Позиция «'+name+'» не выбрана из проекта или из каталога. Вводить товар и цену вручную нельзя — отправьте товар на расчёт в разделе «Проекты».'; return; }
     if(qty<=0){err.textContent='Количество должно быть больше 0';return;}
     const dateStr=itDate
       ? new Date(itDate).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'})
@@ -44715,7 +44733,8 @@ function saveCustOrder(){
     if(row.dataset.project) attributes['Проект']=row.dataset.project;
     if(Math.round(price)!==Math.round(basePrice)){ const fm=row.querySelector('[id^="formula-"]'); attributes['Цена по прайсу']=Math.round(basePrice).toLocaleString('ru-RU')+' ₸'+(fm&&fm.style.display!=='none'?' → '+fm.textContent.replace(/\s+/g,' ').trim():''); }
     const techCard = tcStore.has(row.id) ? JSON.parse(JSON.stringify(tcStore.get(row.id))) : null;
-    items.push({name,category,attributes,qty,unit:'шт',progress:0,status:'queue',resp,date:dateStr,price,techCard});
+    if(row.dataset.svc){ attributes['Услуга']='да'; }
+    items.push({name,category,attributes,qty,unit:'шт',progress:row.dataset.svc?100:0,status:row.dataset.svc?'done':'queue',resp,date:dateStr,price,techCard});
   }
   err.textContent='';
 
