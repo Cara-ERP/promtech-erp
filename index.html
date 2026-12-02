@@ -45286,6 +45286,7 @@ function addEditOrderItemRow(item, idx){
       <div style="display:flex;gap:6px"><button class="btn btn-ghost btn-sm" style="font-size:11px;padding:6px 10px" onclick="editAdjToggle('${rowId}')">± Скидка / наценка</button>
       <button class="btn btn-ghost btn-sm tc-open-btn" style="font-size:11px;padding:6px 10px" onclick="openTechCardModal('${rowId}','edit')">${existingTc?'📋 Техкарта ✓ ('+existingTc.length+' эт.)':'📋 Техкарта'}</button></div>
     </div>
+    <div class="eoi-adjnote" id="eadjn-${rowId}" style="font-size:12px;margin:0 0 8px;color:var(--amber);font-weight:600;${(attributes&&attributes['Цена по прайсу'])?'':'display:none'}">${(attributes&&attributes['Цена по прайсу'])?'💲 '+String(attributes['Цена по прайсу']).replace(/&/g,'&amp;').replace(/</g,'&lt;')+' = ₸'+Math.round(parseFloat(price)||0).toLocaleString('ru-RU'):''}</div>
     <div class="eoi-adj" id="eadj-${rowId}" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:8px;background:var(--bg3);border:1px solid var(--border);font-size:12px"></div>
     <div class="item-card-attrs">${buildAttrFieldsHtml(rowId,attributes)}</div>`;
   container.appendChild(div);
@@ -45335,12 +45336,18 @@ function editAdjApply(rowId){
   const row=document.getElementById(rowId); if(!row||!row.dataset.adjTmp) return;
   const t=JSON.parse(row.dataset.adjTmp); row.querySelector('.eoi-price').value=t.fin;
   row.dataset.adjNote='₸'+Math.round(parseFloat(row.dataset.base)||0).toLocaleString('ru-RU')+' → '+t.desc; delete row.dataset.adjReset;
-  document.getElementById('eadj-'+rowId).style.display='none'; updateEditOrderTotal();
+  document.getElementById('eadj-'+rowId).style.display='none'; editAdjNote(rowId); updateEditOrderTotal();
+}
+function editAdjNote(rowId){
+  const row=document.getElementById(rowId), n=document.getElementById('eadjn-'+rowId); if(!row||!n) return;
+  const price=parseFloat(row.querySelector('.eoi-price').value)||0;
+  if(row.dataset.adjNote){ n.textContent='💲 '+row.dataset.adjNote+' = ₸'+Math.round(price).toLocaleString('ru-RU'); n.style.display=''; }
+  else { n.textContent=''; n.style.display='none'; }
 }
 function editAdjReset(rowId){
   const row=document.getElementById(rowId); if(!row) return;
   row.querySelector('.eoi-price').value=parseFloat(row.dataset.base)||0; delete row.dataset.adjNote; row.dataset.adjReset='1';
-  document.getElementById('eadj-'+rowId).style.display='none'; updateEditOrderTotal();
+  document.getElementById('eadj-'+rowId).style.display='none'; editAdjNote(rowId); updateEditOrderTotal();
 }
 function editAddService(){
   addEditOrderItemRow({name:'Доставка',category:'Услуга',qty:1,price:'',progress:100,status:'done',date:'',attributes:{'Услуга':'да'},_free:true});
