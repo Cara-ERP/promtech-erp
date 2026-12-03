@@ -23886,6 +23886,7 @@ function showMrpTab(tab, el){
       if(!techCardsData.length) techCardsData = await sbFetchAllPages('tech_cards','select=*') || [];
       if(!ordersData.length && typeof loadOrdersFromDB==='function') await loadOrdersFromDB();
       if(typeof miEnsureProgress==='function') await miEnsureProgress();
+      if(!(realizationsData||[]).length && typeof loadRealizationsFromDB==='function') await loadRealizationsFromDB();   // нужны для признака «отправлен покупателю»
       renderShopFloor();
     }catch(e){ console.warn('Производство: не удалось подгрузить техкарты', e.message); } })();
   }
@@ -43140,7 +43141,14 @@ function opsBuild(){
     list.push({r,ops,shipped});
   });
   list.sort((a,b)=>String(b.r.order.num).localeCompare(String(a.r.order.num),undefined,{numeric:true}));
-  return {cols,list,month};
+  // диагностика: почему товары могли не попасть в таблицу
+  const dg={all:0,noTc:0,tc:rows.length,shipped:0,withOps:0,inMonth:0,shippedInMonth:0,realLoaded:(realizationsData||[]).length>0};
+  (ordersData||[]).forEach(o=>{ if(o.status==='cancelled') return; (o.items||[]).forEach(it=>{ if(it.category===sfActiveCategory) dg.all++; }); });
+  dg.noTc=dg.all-rows.length;
+  rows.forEach(r=>{ const ops=opsForItem(r.order,r.item,r.itemIdx), sh=opsShipped(r.order,r.item);
+    if(sh) dg.shipped++; if(ops.some(o=>o.posted)) dg.withOps++;
+    const im=ops.some(o=>o.posted&&o.date&&o.date.slice(0,7)===month); if(im){ dg.inMonth++; if(sh) dg.shippedInMonth++; } });
+  return {cols,list,month,dg};
 }
 function opsCellText(ops,month,mode){
   return ops.map(o=>{
@@ -43154,12 +43162,19 @@ function opsRender(){
   const bd=document.getElementById('ops-btn-done'), bo=document.getElementById('ops-btn-open');
   if(bd) bd.className='btn btn-sm '+(_opsView==='done'?'btn-primary':'btn-ghost'); if(bo) bo.className='btn btn-sm '+(_opsView==='open'?'btn-primary':'btn-ghost');
   const mi=document.getElementById('ops-month'); if(mi) mi.style.display=_opsView==='done'?'':'none';
-  const {cols,list,month}=opsBuild();
+  const {cols,list,month,dg}=opsBuild();
   const hint=document.getElementById('ops-hint');
   if(hint) hint.innerHTML=_opsView==='done'
     ? 'Товары, <b>уже отправленные покупателю</b>, у которых в выбранном месяце была хотя бы одна операция сотрудника. В ячейках — только операции этого месяца; операции других месяцев показаны бледно.'
     : 'Товары, которые <b>ещё не ушли покупателю</b>. В ячейках — кто, когда и сколько сделал; <b>пустая ячейка</b> — товар эту операцию ещё не проходил. ⏳ — операция начата, но не закрыта.';
-  if(!cols.length||!list.length){ box.innerHTML='<div style="padding:30px;text-align:center;color:var(--text3);font-size:13px">'+(_opsView==='done'?'Нет отправленных товаров с операциями за выбранный месяц.':'Незавершённых товаров нет.')+'</div>'; return; }
+  if(!cols.length||!list.length){
+    const mm=month?month.slice(5)+'.'+month.slice(0,4):'';
+    box.innerHTML='<div style="padding:20px;color:var(--text3);font-size:13px"><div style="text-align:center;margin-bottom:12px">'+(_opsView==='done'?'Нет отправленных товаров с операциями за выбранный месяц.':'Незавершённых товаров нет.')+'</div>'+
+      '<div style="background:var(--bg3);border-radius:8px;padding:10px 14px;font-size:12px;line-height:1.7;max-width:640px;margin:0 auto"><b>Почему может быть пусто — «'+opsEsc(sfActiveCategory)+'»:</b><br>'+
+      '• позиций в заказах: <b>'+dg.all+'</b>'+(dg.noTc?', из них <b>без тех. карты: '+dg.noTc+'</b> (такие в таблицу не попадают — нажмите «🧩 Назначить тех. карты»)':'')+'<br>'+
+      '• с тех. картой: <b>'+dg.tc+'</b>, отправлено покупателю: <b>'+dg.shipped+'</b>'+(dg.realLoaded?'':' <span style="color:var(--amber)">(реализации ещё не загружены — откройте «Продажи → Реализация» и вернитесь)</span>')+'<br>'+
+      '• с закрытыми операциями в рабочем листе: <b>'+dg.withOps+'</b>, из них в '+mm+': <b>'+dg.inMonth+'</b>'+(_opsView==='done'?' (отправленных: <b>'+dg.shippedInMonth+'</b>)':'')+'<br>'+
+      '<span style="color:var(--text3)">Операции попадают сюда из рабочего листа (и из «Журнала выработки», если у строки указан заказ и позиция и включена отметка этапов). Если в журнале строки без заказа, товар определить нельзя.</span></div></div>'; return; }
   const th='position:sticky;top:0;background:var(--bg2);z-index:2;white-space:nowrap;font-size:11px;padding:6px 8px;border-bottom:1px solid var(--border)';
   let h='<table class="data-table" style="font-size:12px;border-collapse:separate;border-spacing:0"><thead><tr><th style="'+th+';left:0;z-index:3;min-width:230px;text-align:left">Заказ · товар</th><th style="'+th+'">Кол-во</th>'+cols.map(c=>'<th style="'+th+';min-width:150px">'+opsEsc(c.name)+'</th>').join('')+'</tr></thead><tbody>';
   const tot=cols.map(()=>0);
