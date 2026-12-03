@@ -2627,8 +2627,8 @@ window.onerror = function(msg, src, line, col){
         </div>
       </div>
       <div class="tabs">
-        <div class="tab active" onclick="showMrpTab('orders',this)">Производственные заказы</div>
-        <div class="tab" onclick="showMrpTab('shopfloor',this)">🏭 Производство</div>
+        <div class="tab" id="mrp-tab-orders" style="display:none" onclick="showMrpTab('orders',this)">Производственные заказы</div>   <!-- временно скрыто; чтобы вернуть, уберите display:none -->
+        <div class="tab active" id="mrp-tab-shopfloor" onclick="showMrpTab('shopfloor',this)">🏭 Производство</div>
         <div class="tab" onclick="showMrpTab('worksheet',this)">📋 Рабочий лист производства</div>
         <div class="tab" onclick="showMrpTab('board',this)">🗂 Доска этапов</div>
         <div class="tab" onclick="showMrpTab('techcards',this)">📐 Технологические карты</div>
@@ -2637,7 +2637,7 @@ window.onerror = function(msg, src, line, col){
       </div>
 
       <!-- TAB: real production summary journal (built from ordersData) -->
-      <div class="mrp-tab active" id="mrp-orders">
+      <div class="mrp-tab" id="mrp-orders" style="display:none">
       <div class="tabs">
         <div class="tab active" onclick="showMrpOrdersFilter('all',this)">Все позиции (<span id="mrp-count-all">0</span>)</div>
         <div class="tab" onclick="showMrpOrdersFilter('queue',this)">В очереди (<span id="mrp-count-queue">0</span>)</div>
@@ -2677,7 +2677,7 @@ window.onerror = function(msg, src, line, col){
       </div>
 
       <!-- TAB: Производственная доска -->
-      <div class="mrp-tab" id="mrp-shopfloor" style="display:none">
+      <div class="mrp-tab active" id="mrp-shopfloor">
         <div class="section-header" style="margin-bottom:14px">
           <div style="font-size:13px;color:var(--text3)">Выберите вид деятельности вкладкой, ниже — операции по товарам.</div>
           <button class="btn btn-ghost btn-sm" onclick="tcAssignOpen()" title="Проставить техкарту изделиям, у которых её нет">🧩 Назначить тех. карты</button>
@@ -21088,6 +21088,8 @@ function showPage(id, el){
     } else if(typeof renderMrpOrdersJournal==='function'){
       renderMrpOrdersJournal();
     }
+    // вкладка «Производственные заказы» скрыта — при первом входе открываем «Производство»
+    if(!window._mrpEntered){ window._mrpEntered=true; try{ showMrpTab('shopfloor', document.getElementById('mrp-tab-shopfloor')); }catch(e){} }
   }
   if(id==='finance'){
     initFinancePeriod();
@@ -43180,6 +43182,17 @@ async function opsBulkSetCat(){
   if(!confirm('Назначить вид деятельности «'+cat+'» для выбранных позиций: '+keys.length+'?')) return;
   await opsSetCat(keys,cat);
 }
+async function opsHideAll(){
+  const keys=(window._opsShown||[]).filter(k=>!opsHiddenSet().has(k));
+  if(!keys.length){ alert('В показанном списке нечего убирать.'); return; }
+  const q=(document.getElementById('ops-q')?.value||'').trim();
+  if(!confirm('Убрать из списка незавершённых все показанные товары: '+keys.length+'?'+(q?'\nФильтр поиска: «'+q+'»':'\nВнимание: поиск пуст, уберутся ВСЕ товары этой вкладки.')+'\n\nДанные заказов не удаляются. Вернуть можно через «показать убранные».')) return;
+  const S=opsHiddenSet(); keys.forEach(k=>S.add(k));
+  try{ localStorage.setItem('ops_hidden',JSON.stringify([...S])); }catch(e){}
+  opsRender();
+  try{ await sbUpsert('app_settings',[{key:'ops_hidden',value:{keys:[...S]},updated_at:new Date().toISOString()}],'key'); alert('Убрано товаров: '+keys.length); }
+  catch(e){ alert('Убрано на этом компьютере, но общий список не сохранён: '+e.message); }
+}
 function opsChkAll(v){ document.querySelectorAll('.ops-chk').forEach(c=>{ c.checked=v; }); }
 function opsRowKey(r){ return r.free?('free|'+r.order.num+'|'+r.item.name):(r.order.num+'|'+r.itemIdx); }
 function opsJournalOps(){
@@ -43283,6 +43296,8 @@ function opsRender(){
   if(hint) hint.innerHTML=_opsView==='done'
     ? 'В «Завершённых» нужна <b>фактически сделанная операция</b> (рабочий лист, «Журнал выработки», бригады). Здесь — товары, <b>отправленные покупателю</b>, с операцией в выбранном месяце. Операции других месяцев показаны бледно. Строки журнала без заказа показываются по названию товара.'
     : '<b>Все товары, которые ещё не ушли покупателю</b> (даже без операций). Ненужный товар (заказ отменён, давно висит) можно убрать кнопкой «🙈 Убрать из списка» — вернуть через «показать убранные». В ячейках — кто, когда и сколько сделал; <b>пустая ячейка</b> — товар эту операцию ещё не проходил. ⏳ — операция начата, но не закрыта.';
+  window._opsShown=list.map(x=>x.r._key);
+  if(hint && _opsView==='open' && list.length){ hint.innerHTML+='<div style="margin-top:8px"><button class="btn btn-ghost btn-sm" onclick="opsHideAll()" title="Убрать из списка все товары, которые сейчас показаны (учитывается поиск)">🙈 Убрать все показанные ('+list.length+')</button> <span style="font-size:11px;color:var(--text3)">Сначала введите в поиск, например «МО-», чтобы убрать только нужные.</span></div>'; }
   if(hint && sfActiveCategory==='__none__'){ hint.innerHTML+='<div style="margin-top:8px;padding:8px 10px;background:var(--bg3);border-radius:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Назначить вид деятельности:</b> <select id="ops-bulk-cat" style="font-size:12px"><option value="">— выберите —</option>'+(productCategories||[]).map(c=>'<option value="'+opsEsc(c)+'">'+opsEsc(c)+'</option>').join('')+'</select><button class="btn btn-primary btn-sm" onclick="opsBulkSetCat()">Присвоить отмеченным</button><button class="btn btn-ghost btn-sm" onclick="opsChkAll(true)">Отметить все</button><button class="btn btn-ghost btn-sm" onclick="opsChkAll(false)">Снять</button><span style="font-size:11px;color:var(--text3)">или выберите вид в списке под названием товара</span></div>'; }
   if(!list.length){
     const mm=month?month.slice(5)+'.'+month.slice(0,4):'';
