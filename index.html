@@ -4648,13 +4648,21 @@ window.onerror = function(msg, src, line, col){
 
       <div class="orders-tab active" id="orders-all-orders">
         <!-- Фильтры -->
-        <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center">
+        <style>
+#ord-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:6px;margin-bottom:10px;align-items:center}
+#ord-filters>*{min-width:0;width:100%;max-width:none!important;flex:none!important;font-size:12px!important;padding:5px 7px!important;box-sizing:border-box}
+#ord-filters>span.ord-dash{display:none}
+#ord-filters>#ord-search{grid-column:span 2}
+#ord-filters>button{width:auto}
+#ord-filters>#ord-filter-count{grid-column:1/-1;padding:0!important}
+</style>
+        <div id="ord-filters">
           <input type="search" id="ord-search" placeholder="🔍 Покупатель / номер заказа..."
             style="font-size:13px;flex:1;min-width:200px;max-width:300px"
             oninput="renderOrders()">
           <input type="date" id="ord-date-from" onchange="renderOrders()"
             style="font-size:13px" title="Дата с">
-          <span style="color:var(--text3);font-size:13px">—</span>
+          <span class="ord-dash">—</span>
           <input type="date" id="ord-date-to" onchange="renderOrders()"
             style="font-size:13px" title="Дата по">
           <select id="ord-month" onchange="setOrderMonth(this.value)" style="font-size:13px"></select>
@@ -44906,8 +44914,12 @@ function openNewCustOrderModal(){
 
   // По умолчанию — режим из лидов
   const coInitCh=getChannelFilter();
-  if(coInitCh&&coInitCh.startsWith('dealer_')) coCustomerMode('channel');
+  const _coRole=getCurrentRole(); const _coLocked=!!(_coRole&&_coRole.channel);
+  if(_coLocked||(coInitCh&&coInitCh.startsWith('dealer_'))) coCustomerMode('channel');
   else coCustomerMode('cust');
+  // Дилер/салон: покупатель зафиксирован своим каналом, другие покупатели недоступны
+  const _bt=document.getElementById('co-btn-cust')?.parentElement; if(_bt) _bt.style.display=_coLocked?'none':'flex';
+  const _cs=document.getElementById('co-channel-sel'); if(_cs){ _cs.disabled=_coLocked; if(_coLocked) _cs.value=_coRole.channel; }
 
   if(ch && ch.startsWith('dealer_')){
     if(typeRow) typeRow.style.display='none';
@@ -45079,7 +45091,8 @@ function saveCustOrder(){
     if(!customer){err.textContent='Введите имя покупателя';return;}
   } else {
     const chSel = document.getElementById('co-channel-sel');
-    channel  = chSel?.value||'office';
+    channel  = ((getCurrentRole()||{}).channel)||chSel?.value||'office';
+    if(chSel && (getCurrentRole()||{}).channel) chSel.value=channel;
     customer = chSel?.options[chSel?.selectedIndex]?.text||'Прямой покупатель';
     salonClientName = (document.getElementById('co-channel-client')?.value||'').trim();
     if(!channel){err.textContent='Выберите канал продажи';return;}
