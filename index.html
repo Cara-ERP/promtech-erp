@@ -2759,7 +2759,8 @@ window.onerror = function(msg, src, line, col){
         </div>
         <div class="tabs" id="brd-acts" style="margin-bottom:10px"></div>
         <div class="section-sub" style="margin-bottom:10px">Карточка стоит в колонке текущего этапа. Перенесите её на соседний этап — откроется окно «кто выполнил»; клик по карточке открывает окно этого этапа; при наведении видны все этапы позиции. <b>Галочка «⚠ без исполнителя»</b> оставляет только позиции, где есть незавершённый этап без назначенного исполнителя (такие части на карточке помечены ⚠), — так видно, где ещё нужно назначить людей.</div>
-        <div id="brd-body" style="overflow:auto"></div>
+        <div id="brd-body" style="overflow:auto;max-height:calc(100vh - 230px);min-height:320px"></div>
+        <style>#brd-table thead th{position:sticky;top:0;background:var(--bg2);z-index:3} #brd-table thead th:first-child{z-index:4}</style>
       </div>
 
       <div class="mrp-tab" id="mrp-worksheet" style="display:none">
