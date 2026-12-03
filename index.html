@@ -2744,7 +2744,17 @@ window.onerror = function(msg, src, line, col){
           <input id="brd-search" type="text" placeholder="Заказ или изделие…" style="width:170px;font-size:12px" oninput="renderBoard()">
           <select id="brd-ws" onchange="renderBoard()" style="font-size:12px;width:auto"><option value="">Все цеха</option></select>
           <label style="font-size:12px;display:flex;gap:4px;align-items:center;white-space:nowrap" title="Оставляет на доске только позиции, у которых есть незавершённый этап без исполнителя. Помогает быстро найти, где ещё нужно назначить людей."><input type="checkbox" id="brd-noexec" style="width:auto;margin:0" onchange="renderBoard()"> ⚠ без исполнителя</label>
-          <label style="font-size:12px;display:flex;gap:4px;align-items:center;white-space:nowrap"><input type="checkbox" id="brd-done" style="width:auto;margin:0" onchange="renderBoard()"> показывать завершённые и отгруженные</label>
+          <div style="display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden" title="Проданные — товары, отправленные покупателю (есть реализация)">
+            <button class="btn btn-sm" id="brd-sold-no" onclick="brdSetSold('no')" style="border-radius:0">🛠 Не проданные</button>
+            <button class="btn btn-sm" id="brd-sold-yes" onclick="brdSetSold('yes')" style="border-radius:0">✅ Проданные</button>
+            <button class="btn btn-sm" id="brd-sold-all" onclick="brdSetSold('all')" style="border-radius:0">Все</button>
+          </div>
+          <div style="display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden">
+            <button class="btn btn-sm" id="brd-tc-all" onclick="brdSetTc('all')" style="border-radius:0">Все</button>
+            <button class="btn btn-sm" id="brd-tc-yes" onclick="brdSetTc('yes')" style="border-radius:0">С техкартой</button>
+            <button class="btn btn-sm" id="brd-tc-no" onclick="brdSetTc('no')" style="border-radius:0">Без техкарты</button>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="brdGoOps()" title="Открыть вкладку «Производство» (таблица операций по товарам) с теми же видом деятельности и признаком продажи">📊 Операции по товарам →</button>
           <button class="btn btn-ghost btn-sm" onclick="initBoard()">🔄</button>
         </div>
         <div class="tabs" id="brd-acts" style="margin-bottom:10px"></div>
@@ -20720,7 +20730,19 @@ async function pwbAutoWriteOffForStage(stageName){
 }
 
 // ══════ Доска этапов: канбан и таблица; этап можно выполнять по частям разными исполнителями ══════
-let _brdView = 'kanban', _brdAct = '', _brdDrag = null, _brdDlg = null;
+let _brdView = 'kanban', _brdAct = '', _brdDrag = null, _brdDlg = null, _brdSold = 'no', _brdTc = 'all';
+function brdSetSold(v){ _brdSold=v; renderBoard(); }
+function brdSetTc(v){ _brdTc=v; renderBoard(); }
+function brdGoOps(){
+  try{
+    if(_brdSold==='yes') _opsView='done'; else if(_brdSold==='no') _opsView='open';
+    const cat=_brdAct||sfActiveCategory;
+    showMrpTab('shopfloor', document.getElementById('mrp-tab-shopfloor'));
+    const t=[...document.querySelectorAll('#sf-shop-tabs .tab')].find(x=>(x.getAttribute('onclick')||'').includes("showShopTab('"+cat+"'"));
+    if(t) showShopTab(cat,t); else opsRender();
+  }catch(e){ console.warn(e); }
+}
+function brdTcHas(item){ try{ return !!((item.techCard&&item.techCard.length)||sfResolveTc(item)); }catch(e){ return false; } }
 async function initBoard(){
   if(!realizationsData.length && typeof loadRealizationsFromDB==='function'){ try{ await loadRealizationsFromDB(); }catch(e){} }
   await initProdWorksheet();
@@ -20743,9 +20765,11 @@ function brdToast(msg){
 // Этапы позиции, сгруппированные по названию: несколько записей одного этапа = части (разные исполнители, разное количество)
 function brdGroups(r){
   const names=[], map={};
-  r.p.stages.forEach((s,i)=>{ const n=s.stage||'(без названия)'; if(!map[n]){ map[n]={name:n,idx:[],workshop:s.workshop||''}; names.push(n); } map[n].idx.push(i); });
-  return names.map(n=>{
-    const g=map[n], ss=g.idx.map(i=>r.p.stages[i]);
+  const get=(n,ws)=>{ const k=jmNorm(n)||n; if(!map[k]){ map[k]={name:n,idx:[],syn:[],workshop:ws||''}; names.push(k); } else if(ws && !map[k].workshop) map[k].workshop=ws; return map[k]; };
+  r.p.stages.forEach((s,i)=>{ get(s.stage||'(без названия)',s.workshop||'').idx.push(i); });
+  (r.syn||[]).forEach(s=>{ get(s.stage||'(без названия)','').syn.push(s); });   // операции из журналов выработки (только просмотр)
+  return names.map(k=>{
+    const g=map[k], ss=g.idx.map(i=>r.p.stages[i]).concat(g.syn);
     g.total = ss.reduce((t,s)=>t+(+s.qty||0),0) || (r.item.qty||1);
     g.done = ss.filter(s=>s.posted).reduce((t,s)=>t+(+s.qty||0),0);
     g.allDone = ss.every(s=>s.posted);
@@ -20756,25 +20780,35 @@ function brdGroups(r){
   });
 }
 function brdRowByKey(key){
-  const r=prodWbRows.find(x=>x.itemKey===key); if(!r) return null;
-  const order=ordersData.find(o=>o.num===r.orderNum); const item=order&&order.items?order.items[r.itemIdx]:null;
+  const i=String(key).lastIndexOf('|'); const orderNum=key.slice(0,i), itemIdx=+key.slice(i+1);
+  const order=ordersData.find(o=>o.num===orderNum); const item=order&&order.items?order.items[itemIdx]:null;
   if(!order||!item) return null;
-  return {...r, order, item, p: prodProgress[key]||{stages:[],materials:[]}};
+  const p=prodProgress[key]||{stages:[],materials:[]};
+  const marks=new Set((p.stages||[]).map(z=>z.journalMark).filter(Boolean));
+  const J=opsJournalOps();
+  const syn=(J.byKey[key]||[]).filter(o=>!marks.has(o.mark)).map(o=>({stage:o.stage,assignees:(o.who||[]).map(n=>({name:n,ktu:1})),brigade:o.brigade?1:null,brigadeName:o.brigade||'',qty:o.qty,posted:true,postedDate:o.date,syn:true}));
+  return {orderNum, itemIdx, itemKey:key, order, item, p, syn};
 }
 function brdRows(ignoreAct){
   const q=(document.getElementById('brd-search')?.value||'').toLowerCase().trim();
-  const showDone=document.getElementById('brd-done')?.checked;
   const wsF=document.getElementById('brd-ws')?.value||'';
   const noexecOnly=!!document.getElementById('brd-noexec')?.checked;
   const _mine = pwbViewMode()==='mine';
   if(!_pwbPicks || !window._pwbBrigMem){ Promise.all([pwbLoadPicks(), pwbLoadBrigadeMembers()]).then(()=>{ try{ renderBoard(); }catch(e){} }); }
   pwbRenderBar('brd-pick-bar', document.getElementById('brd-acts'), false);
-  return prodWbRows.map(r=>brdRowByKey(r.itemKey)).filter(r=>{
-    if(!r || !(r.p.stages||[]).length) return false;
-    if(_mine && !pwbIsMine(r.itemKey, r.p.stages)) return false;
+  if(!window._opsJ && typeof opsLoadJournals==='function'){ opsLoadJournals().then(()=>{ try{ renderBoard(); }catch(e){} }); }
+  const keys=new Set(prodWbRows.map(r=>r.itemKey)); try{ Object.keys(opsJournalOps().byKey).forEach(k=>keys.add(k)); }catch(e){}
+  const hid=opsHiddenSet();
+  return [...keys].map(k=>brdRowByKey(k)).filter(r=>{
+    if(!r) return false;
     const gs=brdGroups(r); r.groups=gs;
-    if(!showDone && gs.every(g=>g.allDone)) return false;
-    if(!showDone && orderClosedReason(r.order)) return false;
+    if(!gs.length) return false;
+    if(_mine && !pwbIsMine(r.itemKey, r.p.stages||[])) return false;
+    if(r.order.status==='cancelled' && _brdSold!=='yes') return false;
+    const sold=opsShipped(r.order,r.item); r.sold=sold;
+    if(_brdSold==='no'){ if(sold) return false; if(hid.has(r.itemKey)) return false; }
+    else if(_brdSold==='yes' && !sold) return false;
+    if(_brdTc!=='all'){ const h=brdTcHas(r.item); if((_brdTc==='yes')!==h) return false; }
     if(!ignoreAct && _brdAct && r.item.category!==_brdAct) return false;
     if(q && !(r.orderNum+' '+r.item.name).toLowerCase().includes(q)) return false;
     if(wsF && !gs.some(g=>g.workshop===wsF)) return false;
@@ -20790,10 +20824,12 @@ function brdPartChip(s){
   const ic=s.posted?'✅':s.started?'🔨':'○';
   const who=s.brigade?('👥 '+(s.brigadeName||'бригада')):((s.assignees||[]).map(a=>String(a.name).trim().split(/\s+/)[0]).join(', '));
   const warn=(!s.posted && !s.brigade && !who);
-  return `<div style="font-size:11px;${warn?'color:var(--amber)':'color:var(--text2)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${ic} ${warn?'⚠ без исполнителя':brdEsc(who)} · ${+s.qty||0} шт</div>`;
+  return `<div style="font-size:11px;${warn?'color:var(--amber)':'color:var(--text2)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis" ${s.syn?'title="Операция из журнала выработки (за месяц) — править в журнале"':''}>${ic} ${warn?'⚠ без исполнителя':brdEsc(who)} · ${+s.qty||0} шт${s.syn?' 📒':''}</div>`;
 }
 function renderBoard(){
   const body=document.getElementById('brd-body'); if(!body) return;
+  [['no','brd-sold-no'],['yes','brd-sold-yes'],['all','brd-sold-all']].forEach(([v,id])=>{ const b=document.getElementById(id); if(b) b.className='btn btn-sm '+(_brdSold===v?'btn-primary':'btn-ghost'); });
+  [['all','brd-tc-all'],['yes','brd-tc-yes'],['no','brd-tc-no']].forEach(([v,id])=>{ const b=document.getElementById(id); if(b) b.className='btn btn-sm '+(_brdTc===v?'btn-primary':'btn-ghost'); });
   const wsSel=document.getElementById('brd-ws');
   if(wsSel && wsSel.dataset.n!==String(PIECE_WORKSHOPS.length)){
     const cur=wsSel.value;
@@ -20909,6 +20945,7 @@ function brdMoveCard(key,col){
 // ── Окно этапа (части, исполнители, начать, завершить) ──
 function brdOpenStage(key, name, mode){
   const r=brdRowByKey(key); if(!r) return;
+  { r.groups=brdGroups(r); const g=r.groups.find(x=>x.name===name); if(g && !g.idx.length){ brdToast('Эта операция внесена через журнал выработки — править её нужно в журнале.'); return; } if(!r.groups.some(x=>x.idx.length)){ brdToast('У позиции нет этапов рабочего листа. Все операции внесены через журнал выработки.'); return; } }
   if(!name){ r.groups=brdGroups(r); const ci=brdCurGroup(r); name=(r.groups[Math.min(ci,r.groups.length-1)]||{}).name; }
   _brdDlg={key,name,mode:mode||'edit'}; _pwbCurrentItemKey=key;
   brdDlgRender(); showModal('brdStageModal');
