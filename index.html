@@ -2703,7 +2703,13 @@ window.onerror = function(msg, src, line, col){
                 <button class="btn btn-sm" id="ops-btn-done" onclick="opsSetView('done')" style="border-radius:0">✅ Завершённые</button>
                 <button class="btn btn-sm" id="ops-btn-open" onclick="opsSetView('open')" style="border-radius:0">🛠 Незавершённые</button>
               </div>
+              <div style="display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden">
+                <button class="btn btn-sm" id="ops-tc-all" onclick="opsSetTc('all')" style="border-radius:0">Все</button>
+                <button class="btn btn-sm" id="ops-tc-yes" onclick="opsSetTc('yes')" style="border-radius:0">С техкартой</button>
+                <button class="btn btn-sm" id="ops-tc-no" onclick="opsSetTc('no')" style="border-radius:0">Без техкарты</button>
+              </div>
               <input type="month" id="ops-month" onchange="opsRender()" style="font-size:13px;width:auto">
+              <label id="ops-hid-wrap" style="display:none;font-size:12px;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="ops-showhid" onchange="opsRender()"> показать убранные (<span id="ops-hid-n">0</span>)</label>
               <input type="search" id="ops-q" placeholder="🔍 Заказ или товар…" oninput="opsRender()" style="font-size:13px;width:170px">
               <button class="btn btn-ghost btn-sm" onclick="opsExport()">📥 Excel</button>
             </div>
@@ -43086,8 +43092,9 @@ function showShopTab(category, el){
 
 
 // ═══ Матрица «Товары × операции» (вкладка Производство) ═══
-let _opsView='done';
+let _opsView='done', _opsTc='all';
 function opsSetView(v){ _opsView=v; opsRender(); }
+function opsSetTc(v){ _opsTc=v; opsRender(); }
 function opsISO(d){ if(!d) return ''; d=String(d); if(/^\d{4}-\d{2}-\d{2}/.test(d)) return d.slice(0,10); const m=d.match(/^(\d{2})\.(\d{2})\.(\d{4})/); return m?(m[3]+'-'+m[2]+'-'+m[1]):''; }
 function opsDMY(iso){ return iso?iso.slice(8,10)+'.'+iso.slice(5,7):''; }
 function opsEsc(x){ return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -43121,57 +43128,137 @@ function opsShipped(order,item){
 function opsInit(){
   const m=document.getElementById('ops-month'); if(m && !m.value){ const d=new Date(); m.value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
 }
+// ── Факт из журналов: бригады (brigade_months) и сотрудники (emp_jobs) ──
+async function opsLoadJournals(force){
+  if(window._opsJ && !force) return window._opsJ;
+  if(window._opsJLoading) return window._opsJLoading;
+  window._opsJLoading=(async()=>{
+    try{
+      const [br,bm,ej]=await Promise.all([ sbFetchAllPages('brigades','select=id,name'), sbFetchAllPages('brigade_months','select=brigade_id,period,jobs'), sbFetchAllPages('emp_jobs','select=emp_name,period,operation,jobs,team') ]);
+      window._opsJ={br:br||[],bm:bm||[],ej:ej||[]}; await opsLoadHidden();
+    }catch(e){ console.warn('Журналы выработки для таблицы операций не загружены:',e.message); window._opsJ={br:[],bm:[],ej:[],err:true}; }
+    window._opsJLoading=null; try{ opsRender(); }catch(e){}
+    return window._opsJ;
+  })();
+  return window._opsJLoading;
+}
+// «Убранные» из списка незавершённых товары хранятся в app_settings (ключ ops_hidden) — общие для всех пользователей
+function opsHiddenSet(){ if(!window._opsHid){ let a=[]; try{ a=JSON.parse(localStorage.getItem('ops_hidden')||'[]'); }catch(e){} window._opsHid=new Set(a); } return window._opsHid; }
+async function opsLoadHidden(){
+  try{ const r=await sbFetch('app_settings','select=value&key=eq.ops_hidden'); if(r&&r[0]&&r[0].value&&Array.isArray(r[0].value.keys)){ window._opsHid=new Set(r[0].value.keys); } }catch(e){}
+  opsHiddenSet();
+}
+async function opsHide(enc,hide){
+  const k=decodeURIComponent(enc), S=opsHiddenSet(); if(hide) S.add(k); else S.delete(k);
+  try{ localStorage.setItem('ops_hidden',JSON.stringify([...S])); }catch(e){}
+  opsRender();
+  try{ await sbUpsert('app_settings',[{key:'ops_hidden',value:{keys:[...S]},updated_at:new Date().toISOString()}],'key'); }
+  catch(e){ console.warn('Список убранных товаров сохранён только на этом компьютере:',e.message); }
+}
+function opsRowKey(r){ return r.free?('free|'+r.order.num+'|'+r.item.name):(r.order.num+'|'+r.itemIdx); }
+function opsJournalOps(){
+  const J=window._opsJ, byKey={}, free=[]; if(!J) return {byKey,free};
+  const bn={}; (J.br||[]).forEach(b=>{ bn[b.id]=b.name; });
+  const add=(j,o)=>{
+    if(!(+j.qty>0)) return;
+    let ord=j.order||'', idx=(j.itemIdx!=null&&j.itemIdx!=='')?+j.itemIdx:null;
+    if(ord && idx==null){ const od=(ordersData||[]).find(x=>x.num===ord); const i=od?(od.items||[]).findIndex(it=>plNormProductName(it.name)===plNormProductName(j.item)):-1; if(i>=0) idx=i; }
+    if(ord && idx!=null && (ordersData||[]).find(x=>x.num===ord)){ (byKey[ord+'|'+idx]=byKey[ord+'|'+idx]||[]).push(o); }
+    else free.push(Object.assign({order:ord,name:j.item||'(без названия)'},o));
+  };
+  (J.bm||[]).forEach(m=>(m.jobs||[]).forEach(j=>add(j,{stage:j.stageName||bn[m.brigade_id]||'Бригада',who:[],brigade:bn[m.brigade_id]||'бригада',date:m.period,monthOnly:true,qty:+j.qty||0,posted:true,mark:m.brigade_id+'|'+m.period})));
+  (J.ej||[]).forEach(r=>(r.jobs||[]).forEach(j=>add(j,{stage:r.operation||'Операция',who:(r.team&&r.team.length?r.team.map(x=>x.name):[r.emp_name]).filter(Boolean),brigade:'',date:r.period,monthOnly:true,qty:+j.qty||0,posted:true,mark:'e|'+r.emp_name+'|'+r.period+'|'+r.operation})));
+  return {byKey,free};
+}
+function opsStrictCat(name){
+  const n=String(name||'').toLowerCase();
+  const c=(typeof catalogData!=='undefined'?catalogData:[]).find(x=>String(x.name||'').trim().toLowerCase()===n.trim()); if(c&&c.category) return c.category;
+  const cats=(typeof productCategories!=='undefined'&&productCategories)||[];
+  return cats.slice().sort((a,b)=>b.length-a.length).find(c=>n.includes(String(c).toLowerCase().replace(/ы$|и$|а$/,'')))||'';
+}
 function opsBuild(){
   opsInit();
   const month=document.getElementById('ops-month')?.value||'';
   const q=(document.getElementById('ops-q')?.value||'').trim();
-  const rows=sfCollectRows().filter(r=>r.item.category===sfActiveCategory && r.order.status!=='cancelled');
+  const rows=[];   // все позиции вида деятельности: с техкартой и без неё
+  (ordersData||[]).forEach(order=>{ if(order.status==='cancelled') return;
+    (order.items||[]).forEach((item,itemIdx)=>{
+      if(item.category!==sfActiveCategory) return;
+      sfApplyVirtualTc(order,item,itemIdx);
+      const has=!!(item.techCard&&item.techCard.length);
+      if(has){ if(item.shopFloorStage===undefined) item.shopFloorStage=0; if(!item.stageLog) item.stageLog={}; }
+      if(_opsTc==='yes' && !has) return; if(_opsTc==='no' && has) return;
+      rows.push({order,item,itemIdx,has});
+    }); });
   // колонки = объединение этапов техкарт (порядок по самой длинной)
   const cols=[]; const seen=new Set();
   const add=n=>{ const k=jmNorm(n); if(!k||seen.has(k)) return; seen.add(k); cols.push({key:k,name:n}); };
   rows.map(r=>(r.item.techCard||[]).map(t=>t.name)).sort((a,b)=>b.length-a.length).forEach(l=>l.forEach(add));
-  const list=[];
+  const list=[]; let hidN=0; const showHid=!!document.getElementById('ops-showhid')?.checked;
+  const J=opsJournalOps();
+  const inMonth=o=>o.date && o.date.slice(0,7)===month;
+  // + «свободные» строки журналов (без заказа/позиции) — по названию товара
+  if(_opsTc!=='yes'){
+    const g={};
+    J.free.forEach(f=>{ const cat=opsStrictCat(f.name); if(cat!==sfActiveCategory) return; const k=(f.order||'—')+'|'+f.name; (g[k]=g[k]||{order:f.order||'—',name:f.name,ops:[]}).ops.push(f); });
+    Object.values(g).forEach(x=>rows.push({order:{num:x.order,customer:'',status:'progress'},item:{name:x.name,category:sfActiveCategory,qty:x.ops.reduce((t,o)=>Math.max(t,o.qty),1),techCard:null},itemIdx:-1,has:false,free:true,fops:x.ops}));
+  }
   rows.forEach(r=>{
-    const ops=opsForItem(r.order,r.item,r.itemIdx); ops.forEach(o=>add(o.stage));
-    const shipped=opsShipped(r.order,r.item);
-    const inMonth=o=>o.date && o.date.slice(0,7)===month;
-    if(_opsView==='done'){ if(!shipped) return; if(!ops.some(o=>o.posted&&inMonth(o))) return; }
-    else { if(shipped) return; }
+    let ops;
+    if(r.free) ops=r.fops;
+    else {
+      ops=opsForItem(r.order,r.item,r.itemIdx);
+      const pr=(typeof prodProgress!=='undefined')?prodProgress[r.order.num+'|'+r.itemIdx]:null;
+      const marks=new Set(((pr&&pr.stages)||[]).map(z=>z.journalMark).filter(Boolean));
+      ops=ops.concat((J.byKey[r.order.num+'|'+r.itemIdx]||[]).filter(o=>!marks.has(o.mark)));
+    }
+    ops.forEach(o=>add(o.stage));
+    const shipped=r.free?true:opsShipped(r.order,r.item);
+    r._ops=ops; r._shipped=shipped;
+    r._key=opsRowKey(r);
+    if(_opsView==='done'){ if(!ops.some(o=>o.posted)) return; if(!shipped) return; if(!ops.some(o=>o.posted&&inMonth(o))) return; }   // завершённые: нужна фактическая операция в месяце
+    else {
+      if(shipped) return;
+      if(r.free && !ops.some(o=>o.posted)) return;
+      if(opsHiddenSet().has(r._key)){ hidN++; if(!showHid) return; }                              // незавершённые: все неотправленные, кроме убранных вручную
+    }
     if(q && !wordMatch((r.order.num||'')+' '+(r.order.customer||'')+' '+r.item.name,q)) return;
     list.push({r,ops,shipped});
   });
   list.sort((a,b)=>String(b.r.order.num).localeCompare(String(a.r.order.num),undefined,{numeric:true}));
   // диагностика: почему товары могли не попасть в таблицу
-  const dg={all:0,noTc:0,tc:rows.length,shipped:0,withOps:0,inMonth:0,shippedInMonth:0,realLoaded:(realizationsData||[]).length>0};
-  (ordersData||[]).forEach(o=>{ if(o.status==='cancelled') return; (o.items||[]).forEach(it=>{ if(it.category===sfActiveCategory) dg.all++; }); });
-  dg.noTc=dg.all-rows.length;
-  rows.forEach(r=>{ const ops=opsForItem(r.order,r.item,r.itemIdx), sh=opsShipped(r.order,r.item);
+  const dg={all:rows.length,noTc:rows.filter(r=>!r.has).length,tc:rows.filter(r=>r.has).length,shipped:0,withOps:0,inMonth:0,shippedInMonth:0,realLoaded:(realizationsData||[]).length>0};
+  rows.forEach(r=>{ const ops=r._ops||[], sh=!!r._shipped;
     if(sh) dg.shipped++; if(ops.some(o=>o.posted)) dg.withOps++;
     const im=ops.some(o=>o.posted&&o.date&&o.date.slice(0,7)===month); if(im){ dg.inMonth++; if(sh) dg.shippedInMonth++; } });
+  { const w=document.getElementById('ops-hid-wrap'), n=document.getElementById('ops-hid-n'); if(w){ w.style.display=(_opsView==='open'&&(hidN||showHid))?'inline-flex':'none'; } if(n) n.textContent=hidN; }
   return {cols,list,month,dg};
 }
 function opsCellText(ops,month,mode){
   return ops.map(o=>{
     const who=o.brigade?('👥 '+o.brigade):(o.who.length?o.who.map(opsShort).join(', '):'—');
-    return {txt:who+' · '+opsDMY(o.date)+(o.date&&o.date.slice(0,4)!==String(new Date().getFullYear())?'.'+o.date.slice(2,4):'')+' · '+o.qty+' шт'+(o.posted?'':' ⏳'), muted: mode==='done' && !(o.date&&o.date.slice(0,7)===month), pending:!o.posted};
+    const dl=o.monthOnly?('за '+o.date.slice(5)+'.'+o.date.slice(0,4)):(opsDMY(o.date)+(o.date&&o.date.slice(0,4)!==String(new Date().getFullYear())?'.'+o.date.slice(2,4):''));
+    return {txt:who+' · '+dl+' · '+o.qty+' шт'+(o.posted?'':' ⏳'), muted: mode==='done' && !(o.date&&o.date.slice(0,7)===month), pending:!o.posted};
   });
 }
 function opsRender(){
   const box=document.getElementById('ops-matrix'); if(!box) return;
+  if(!window._opsJ) opsLoadJournals();
   const nm=document.getElementById('ops-cat-name'); if(nm) nm.textContent=sfActiveCategory;
   const bd=document.getElementById('ops-btn-done'), bo=document.getElementById('ops-btn-open');
   if(bd) bd.className='btn btn-sm '+(_opsView==='done'?'btn-primary':'btn-ghost'); if(bo) bo.className='btn btn-sm '+(_opsView==='open'?'btn-primary':'btn-ghost');
+  [['all','ops-tc-all'],['yes','ops-tc-yes'],['no','ops-tc-no']].forEach(([v,id])=>{ const b=document.getElementById(id); if(b) b.className='btn btn-sm '+(_opsTc===v?'btn-primary':'btn-ghost'); });
   const mi=document.getElementById('ops-month'); if(mi) mi.style.display=_opsView==='done'?'':'none';
   const {cols,list,month,dg}=opsBuild();
   const hint=document.getElementById('ops-hint');
   if(hint) hint.innerHTML=_opsView==='done'
-    ? 'Товары, <b>уже отправленные покупателю</b>, у которых в выбранном месяце была хотя бы одна операция сотрудника. В ячейках — только операции этого месяца; операции других месяцев показаны бледно.'
-    : 'Товары, которые <b>ещё не ушли покупателю</b>. В ячейках — кто, когда и сколько сделал; <b>пустая ячейка</b> — товар эту операцию ещё не проходил. ⏳ — операция начата, но не закрыта.';
-  if(!cols.length||!list.length){
+    ? 'В «Завершённых» нужна <b>фактически сделанная операция</b> (рабочий лист, «Журнал выработки», бригады). Здесь — товары, <b>отправленные покупателю</b>, с операцией в выбранном месяце. Операции других месяцев показаны бледно. Строки журнала без заказа показываются по названию товара.'
+    : '<b>Все товары, которые ещё не ушли покупателю</b> (даже без операций). Ненужный товар (заказ отменён, давно висит) можно убрать кнопкой «🙈 Убрать из списка» — вернуть через «показать убранные». В ячейках — кто, когда и сколько сделал; <b>пустая ячейка</b> — товар эту операцию ещё не проходил. ⏳ — операция начата, но не закрыта.';
+  if(!list.length){
     const mm=month?month.slice(5)+'.'+month.slice(0,4):'';
     box.innerHTML='<div style="padding:20px;color:var(--text3);font-size:13px"><div style="text-align:center;margin-bottom:12px">'+(_opsView==='done'?'Нет отправленных товаров с операциями за выбранный месяц.':'Незавершённых товаров нет.')+'</div>'+
       '<div style="background:var(--bg3);border-radius:8px;padding:10px 14px;font-size:12px;line-height:1.7;max-width:640px;margin:0 auto"><b>Почему может быть пусто — «'+opsEsc(sfActiveCategory)+'»:</b><br>'+
-      '• позиций в заказах: <b>'+dg.all+'</b>'+(dg.noTc?', из них <b>без тех. карты: '+dg.noTc+'</b> (такие в таблицу не попадают — нажмите «🧩 Назначить тех. карты»)':'')+'<br>'+
+      '• позиций в заказах: <b>'+dg.all+'</b>'+(dg.noTc?', из них без тех. карты: <b>'+dg.noTc+'</b>':'')+'<br>'+
       '• с тех. картой: <b>'+dg.tc+'</b>, отправлено покупателю: <b>'+dg.shipped+'</b>'+(dg.realLoaded?'':' <span style="color:var(--amber)">(реализации ещё не загружены — откройте «Продажи → Реализация» и вернитесь)</span>')+'<br>'+
       '• с закрытыми операциями в рабочем листе: <b>'+dg.withOps+'</b>, из них в '+mm+': <b>'+dg.inMonth+'</b>'+(_opsView==='done'?' (отправленных: <b>'+dg.shippedInMonth+'</b>)':'')+'<br>'+
       '<span style="color:var(--text3)">Операции попадают сюда из рабочего листа (и из «Журнала выработки», если у строки указан заказ и позиция и включена отметка этапов). Если в журнале строки без заказа, товар определить нельзя.</span></div></div>'; return; }
@@ -43179,7 +43266,7 @@ function opsRender(){
   let h='<table class="data-table" style="font-size:12px;border-collapse:separate;border-spacing:0"><thead><tr><th style="'+th+';left:0;z-index:3;min-width:230px;text-align:left">Заказ · товар</th><th style="'+th+'">Кол-во</th>'+cols.map(c=>'<th style="'+th+';min-width:150px">'+opsEsc(c.name)+'</th>').join('')+'</tr></thead><tbody>';
   const tot=cols.map(()=>0);
   list.forEach(x=>{
-    h+='<tr><td style="position:sticky;left:0;background:var(--bg2);z-index:1;min-width:230px"><b>'+opsEsc(x.r.order.num)+'</b> · '+opsEsc(x.r.item.name)+'<div style="font-size:11px;color:var(--text3)">'+opsEsc(resolveCustomerName?resolveCustomerName(x.r.order):x.r.order.customer)+'</div></td><td style="text-align:right">'+(+x.r.item.qty||1)+'</td>';
+    h+='<tr><td style="position:sticky;left:0;background:var(--bg2);z-index:1;min-width:230px"><b>'+opsEsc(x.r.order.num)+'</b> · '+opsEsc(x.r.item.name)+'<div style="font-size:11px;color:var(--text3)">'+opsEsc(resolveCustomerName?resolveCustomerName(x.r.order):x.r.order.customer)+'</div>'+(_opsView==='open'?(opsHiddenSet().has(x.r._key)?'<button class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px;margin-top:3px" onclick="opsHide(\''+encodeURIComponent(x.r._key)+'\',false)">↩ Вернуть в список</button>':'<button class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px;margin-top:3px" title="Убрать из списка незавершённых (заказ отменён, товар не нужен и т.п.)" onclick="opsHide(\''+encodeURIComponent(x.r._key)+'\',true)">🙈 Убрать из списка</button>'):'')+'</td><td style="text-align:right">'+(+x.r.item.qty||1)+'</td>';
     cols.forEach((c,ci)=>{
       const ops=x.ops.filter(o=>jmNorm(o.stage)===c.key);
       const cells=opsCellText(ops,month,_opsView);
