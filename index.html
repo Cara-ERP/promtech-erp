@@ -862,7 +862,7 @@ const sbInsertMany = async (table, bodyArray)=>{
     headers: {...sbHeaders, 'Prefer': 'return=representation'},
     body: JSON.stringify(bodyArray)
   });
-  if(!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  if(!res.ok){ let t=''; try{ t=(await res.text()).slice(0,300); }catch(e){} throw new Error(`${res.status} ${res.statusText}${t?' — '+t:''}`); }
   return res.json();
 };
 
@@ -4393,6 +4393,7 @@ window.onerror = function(msg, src, line, col){
       <div class="section-header">
         <div><div class="section-title">Продажи</div><div class="section-sub">Заказы покупателей · журнал реализации · отчёты</div></div>
         <div style="display:flex;gap:8px">
+          <button class="btn btn-ghost btn-sm" id="btn-num-cfg" onclick="numOpen()" title="Нумерация заказов по дилерам и салонам">🔢 Нумерация</button>
           <button class="btn btn-ghost btn-sm" onclick="prjQuickRequest()" title="Нужен новый товар, размер или цена? Отправьте запрос на расчёт — его увидят расчётчики">📐 Запрос на расчёт</button>
           <button class="btn btn-primary btn-sm" onclick="openNewCustOrderModal()">+ Новый заказ</button>
         </div>
@@ -35459,6 +35460,7 @@ function getOrderSortValue(order, col){
 }
 
 function renderOrders(){
+  try{ const _nb=document.getElementById('btn-num-cfg'); if(_nb) _nb.style.display=(typeof orderRestricted==='function'&&orderRestricted())?'none':''; }catch(e){}
   const allBody=document.getElementById('orders-tbody');
   const queueBody=document.getElementById('orders-queue-tbody');
   const progressBody=document.getElementById('orders-progress-tbody');
@@ -36137,6 +36139,9 @@ async function swSaveDoc(){
     ...((l.line_kind&&l.line_kind!=='sale')?{line_kind:l.line_kind, restoration_id:l.restoration_id||null}:{}),
     ...(parseInt(l.item_no)>0?{item_no:parseInt(l.item_no)}:{}),
   }));
+  // Пакетная вставка требует одинаковый набор полей во всех строках: выравниваем (строки с заказом и ручные строки отличались)
+  const _un=(k,def)=>{ if(payload.some(x=>k in x)) payload.forEach(x=>{ if(!(k in x)) x[k]=def; }); };
+  _un('item_no',null); _un('line_kind','sale'); _un('restoration_id',null);
   try{
     if(_swEdit.docId) await sbDelete('sales_worksheet',`doc_id=eq.${docId}`);
     try{ await sbInsertMany('sales_worksheet',payload); }
@@ -44916,6 +44921,7 @@ function openNewOrderModalReset(){
 }
 
 function openNewCustOrderModal(){
+  try{ numLoad(); }catch(e){}
   try{ coLoadPriceRefs(); }catch(e){}
   try{ window._pkEdit=false; window._coPriceMode='auto'; const sl=document.getElementById('co-pm-slot'); if(sl){ sl.innerHTML=coPriceModeHtml('co'); coPriceRefresh(); } }catch(e){}
   try{ const a=document.getElementById('co-rs-on'); if(a){ a.checked=false; document.getElementById('co-rs-box').style.display='none'; document.getElementById('co-rs-src').value=''; document.getElementById('co-rs-src').disabled=false; document.getElementById('co-rs-unk').checked=false; document.getElementById('co-rs-def').value=''; var dl=document.getElementById('co-rs-dl'); if(dl){ dl.dataset.f=''; } } }catch(e){}
@@ -45060,11 +45066,72 @@ function onCoDesignerChange(){
 
 // Следующий свободный номер вида МО-N: больше всех существующих МО-номеров
 // и не занят ни одним заказом
-function nextAutoOrderNum(){
+// ── Нумерация заказов: буквы канала + сквозной номер (общий для всех каналов, 4 цифры): АС-0005, АР-0006, ШН-0007 ──
+const NUM_CHANNELS=[['office','🏢 Офис / другие'],['salon_armada','🏬 Салон Армада'],['salon_nazarbayeva','🏪 Салон Назарбаева'],['dealer_astana','🚚 Дилер Астана'],['dealer_aktau','🚚 Дилер Актау'],['dealer_atyrau','🚚 Дилер Атырау'],['dealer_shymkent','🚚 Дилер Шымкент'],['dealer_aktobe','🚚 Дилер Актобе']];
+const NUM_DEF_LETTERS={office:'ОФ',salon_armada:'АР',salon_nazarbayeva:'НА',dealer_astana:'АС',dealer_aktau:'АК',dealer_atyrau:'АТ',dealer_shymkent:'ШН',dealer_aktobe:'АБ'};
+window._numTaken=new Set();
+window._numCfg=(function(){ try{ return JSON.parse(localStorage.getItem('order_numbering')||'{}'); }catch(e){ return {}; } })();
+async function numLoad(){
+  try{ const r=await sbFetch('app_settings','select=value&key=eq.order_numbering'); if(r&&r[0]&&r[0].value&&r[0].value.cfg){ window._numCfg=r[0].value.cfg; try{ localStorage.setItem('order_numbering',JSON.stringify(window._numCfg)); }catch(e){} } }catch(e){}
+}
+setTimeout(()=>{ try{ numLoad(); }catch(e){} },4000);
+// Подтягиваем из базы все заказы с буквами каналов: сквозной номер должен учитывать заказы всех каналов, даже если у дилера они не загружены
+async function numRefreshTaken(){
+  const cfg=window._numCfg||{}; if(!cfg.on) return;
+  const or=NUM_CHANNELS.map(([id])=>'num.like.'+numLetters(id,cfg)+'-*').join(',');
+  const r=await sbFetch('orders','select=num&or=('+encodeURIComponent(or)+')&limit=5000');
+  (r||[]).forEach(x=>window._numTaken.add(x.num));
+}
+function numLetters(ch,cfg){ cfg=cfg||window._numCfg||{}; const l=(cfg.letters||{})[ch]; return (l!=null&&String(l).trim())?String(l).trim():(NUM_DEF_LETTERS[ch]||NUM_DEF_LETTERS.office); }
+// Код года = последняя цифра года; с декабря заказы идут уже на следующий год (декабрь 2026 → 7, декабрь 2027 → 8)
+function numYearDigit(dateIso){
+  const d=dateIso?new Date(dateIso):new Date(); const y=d.getFullYear()+(d.getMonth()===11?1:0); return y%10;
+}
+function numNext(ch, cfg, dateIso){
+  cfg=cfg||window._numCfg||{}; if(!cfg.on) return null;
+  const st=Math.max(1,parseInt(cfg.start)||1), yd=String(numYearDigit(dateIso));
+  const lets=NUM_CHANNELS.map(([id])=>numLetters(id,cfg).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  const re=new RegExp('^(?:'+lets.join('|')+')-?\\s?(\\d)(\\d{4})$');
+  let max=st-1; const all=(ordersData||[]).map(o=>o.num||'').concat([...(window._numTaken||[])]);
+  all.forEach(n=>{ const m=re.exec(n); if(m && m[1]===yd) max=Math.max(max,+m[2]); });
+  return numLetters(ch,cfg)+'-'+yd+String(Math.min(max+1,9999)).padStart(4,'0');
+}
+function numOpen(){
+  if(typeof orderRestricted==='function' && orderRestricted()){ alert('Настройка нумерации доступна только офису и директору.'); return; }
+  let ov=document.getElementById('num-overlay'); if(ov) ov.remove();
+  ov=document.createElement('div'); ov.id='num-overlay'; ov.className='modal-overlay open';
+  const cfg=window._numCfg||{};
+  const rows=NUM_CHANNELS.map(([id,lbl])=>`<tr data-ch="${id}"><td style="white-space:nowrap">${lbl}</td>
+    <td><input class="nm-let" value="${numLetters(id,cfg)}" maxlength="4" style="width:70px;text-transform:uppercase" oninput="numPreview()"></td>
+    <td class="nm-pv" style="font-family:'IBM Plex Mono',monospace;color:var(--accent);white-space:nowrap"></td></tr>`).join('');
+  ov.innerHTML=`<div class="modal" style="max-width:560px"><div class="modal-header"><div class="modal-title">🔢 Нумерация заказов</div><button class="modal-close" onclick="document.getElementById('num-overlay').remove()">✕</button></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="nm-on" ${cfg.on?'checked':''} onchange="numPreview()"> <b>Включить нумерацию по каналам</b></label>
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px;font-size:13px">Начать с № <input id="nm-st" type="number" min="1" value="${cfg.start||1}" style="width:90px" oninput="numPreview()"> <span style="color:var(--text3)">номер 5 цифр: первая — код года, дальше 0001…</span></div>
+    <div style="font-size:12px;color:var(--text3);margin-bottom:8px;line-height:1.5">Номер из 5 цифр: первая — код года (2027 → 7, 2028 → 8; с декабря заказы идут уже на следующий год), остальные 4 — сквозной номер с 0001 в начале каждого года. Цифры не повторяются между каналами (АС-70005, АР-70006, ШН-70007). Буквы показывают канал. Если заказы с этими буквами уже есть, нумерация продолжится после самого большого номера. Без флажка заказы нумеруются как раньше (МО-…).</div>
+    <table class="data-table"><thead><tr><th>Канал</th><th>Буквы</th><th>Следующий заказ получит</th></tr></thead><tbody>${rows}</tbody></table>
+    <div id="num-err" style="color:var(--red);font-size:12px;min-height:16px;margin-top:6px"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn btn-ghost" onclick="document.getElementById('num-overlay').remove()">Отмена</button><button class="btn btn-primary" onclick="numSave()">Сохранить</button></div></div>`;
+  document.body.appendChild(ov); numPreview();
+}
+function numReadCfg(){
+  const cfg={on:!!document.getElementById('nm-on')?.checked,start:parseInt(document.getElementById('nm-st')?.value)||1,width:4,letters:{}};
+  document.querySelectorAll('#num-overlay tbody tr').forEach(tr=>{ cfg.letters[tr.dataset.ch]=tr.querySelector('.nm-let').value.trim().toUpperCase(); }); return cfg;
+}
+function numPreview(){ const cfg=numReadCfg(); document.querySelectorAll('#num-overlay tbody tr').forEach(tr=>{ tr.querySelector('.nm-pv').textContent=cfg.on?numNext(tr.dataset.ch,cfg):'МО-…'; }); }
+async function numSave(){
+  const cfg=numReadCfg(), err=document.getElementById('num-err'); err.textContent='';
+  const seen={}; for(const [id,l] of Object.entries(cfg.letters)){ if(!l){ err.textContent='Укажите буквы для каждого канала'; return; } if(seen[l]){ err.textContent='Буквы «'+l+'» повторяются у двух каналов'; return; } seen[l]=1; }
+  window._numCfg=cfg; try{ localStorage.setItem('order_numbering',JSON.stringify(cfg)); }catch(e){}
+  try{ await sbUpsert('app_settings',[{key:'order_numbering',value:{cfg},updated_at:new Date().toISOString()}],'key'); }
+  catch(e){ err.textContent='Сохранено только на этом компьютере (нет таблицы app_settings): '+e.message; return; }
+  document.getElementById('num-overlay').remove(); alert('Нумерация сохранена.');
+}
+function nextAutoOrderNum(ch,dateIso){
+  const _cn=numNext(ch||'office',null,dateIso); if(_cn) return _cn;
   let max = orderSeqNum - 1;
   ordersData.forEach(o=>{ const m=/^МО-(\d+)$/.exec(o.num||''); if(m) max=Math.max(max,+m[1]); });
   let n = max+1;
-  while(ordersData.some(o=>o.num==='МО-'+n)) n++;
+  while(ordersData.some(o=>o.num==='МО-'+n) || (window._numTaken&&window._numTaken.has('МО-'+n))) n++;
   return 'МО-'+n;
 }
 
@@ -45124,7 +45191,10 @@ function coRsInfo(){
   if(src && !unk){ const m=src.split(' · ')[0].trim(); const o=(ordersData||[]).find(x=>x.num===m); if(o) baseNum=m; else baseDoc=m; }
   return {unk, src, def, baseNum, baseDoc};
 }
-function saveCustOrder(){
+async function saveCustOrder(){
+  if(window._coSaving) return; window._coSaving=true; try{ await _saveCustOrderInner(); } finally{ window._coSaving=false; }
+}
+async function _saveCustOrderInner(){
   const date=document.getElementById('co-date').value;
   const resp=document.getElementById('co-resp').value;
   const payment=Math.max(0,Math.min(100,parseInt(document.getElementById('co-payment').value)||0));
@@ -45203,7 +45273,17 @@ function saveCustOrder(){
     err.textContent='Заказ с номером '+typedNum+' уже существует — укажите другой номер или оставьте поле пустым';
     return;
   }
-  const num = typedNum || nextAutoOrderNum();
+  try{ await numRefreshTaken(); }catch(e){}
+  let num = typedNum || nextAutoOrderNum(channel,coToday());
+  // Проверка в самой базе: номер не должен уже существовать (заказ другого пользователя мог появиться только что)
+  try{
+    for(let k=0;k<50;k++){
+      const ex=await sbFetch('orders','select=num&num=eq.'+encodeURIComponent(num));
+      if(!(ex&&ex.length)) break;
+      if(typedNum){ err.textContent='Заказ с номером '+typedNum+' уже есть в базе — укажите другой номер или оставьте поле пустым'; return; }
+      window._numTaken.add(num); num=nextAutoOrderNum(channel,coToday());
+    }
+  }catch(e){ console.warn('Проверка номера в базе не выполнена:',e.message); }
   const dateStr=new Date(date).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'});
   const rawDate=date; // ISO yyyy-mm-dd for period filtering
   const createdIso=document.getElementById('co-created')?.value||'';
