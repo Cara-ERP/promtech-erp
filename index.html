@@ -5921,6 +5921,24 @@ window.onerror = function(msg, src, line, col){
         <!-- TAB: Редактировать -->
         <div id="omt-edit" class="omt-tab" style="display:none">
           <div style="font-size:12px;color:var(--text3);margin-bottom:12px" id="eo-customer-label"></div>
+          <div id="eo-cust-edit" style="margin-bottom:12px;padding:10px 12px;background:var(--bg3);border-radius:8px;border-left:3px solid var(--amber)">
+            <label class="label" style="margin-bottom:4px">👤 Покупатель и канал <span style="font-size:11px;color:var(--text3);font-weight:400">(для исправления ошибки)</span></label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              <select id="eo-channel" style="font-size:13px" onchange="eoChannelChanged()">
+                <option value="office">🏢 Офис / Прямой</option>
+                <option value="salon_armada">🏬 Салон Армада</option>
+                <option value="salon_nazarbayeva">🏪 Салон Назарбаева</option>
+                <option value="dealer_astana">🚚 Дилер Астана</option>
+                <option value="dealer_aktau">🚚 Дилер Актау</option>
+                <option value="dealer_atyrau">🚚 Дилер Атырау</option>
+                <option value="dealer_shymkent">🚚 Дилер Шымкент</option>
+                <option value="dealer_aktobe">🚚 Дилер Актобе</option>
+              </select>
+              <input id="eo-customer-name" type="text" list="eo-cust-list" placeholder="Имя покупателя (для «Офис / Прямой»)" style="font-size:13px">
+              <datalist id="eo-cust-list"></datalist>
+            </div>
+            <div style="font-size:11px;color:var(--text3);margin-top:4px">Для дилера и салона покупатель определяется каналом. После смены канала проверьте цены позиций: у дилеров оптовые, у салонов розничные.</div>
+          </div>
 
           <!-- Конечный клиент — только для салонов -->
           <div id="eo-end-client-row" style="display:none;margin-bottom:12px;
@@ -35300,6 +35318,10 @@ ordersData.forEach(o=>{
 
 // Always resolve the current display name for an order's customer from the live directory.
 // This is what makes renaming a client/dealer/salon in Покупатели propagate into Все заказы.
+function eoChannelChanged(){
+  const ch=document.getElementById('eo-channel')?.value||'office', cn=document.getElementById('eo-customer-name'); if(!cn) return;
+  cn.disabled = ch!=='office'; cn.style.opacity = ch!=='office'?.5:1;
+}
 function resolveCustomerName(order){
   if(order.customerType==='client'){
     const c=clientsData.find(x=>x.id===order.customerId);
@@ -45457,6 +45479,13 @@ function openEditOrderModal(orderNum, targetItemIdx){
   const firstTab = document.querySelector('#order-modal-tabs .tab');
   showOrderModalTab('info', firstTab);
 
+  try{
+    const _er=getCurrentRole(); const _box=document.getElementById('eo-cust-edit'); if(_box) _box.style.display=(_er&&_er.channel)?'none':'';
+    const _ch=document.getElementById('eo-channel'); if(_ch) _ch.value=order.channel||'office';
+    const _cn=document.getElementById('eo-customer-name'); if(_cn){ _cn.value=(order.channel&&order.channel!=='office')?'':resolveCustomerName(order); }
+    const _dl=document.getElementById('eo-cust-list'); if(_dl) _dl.innerHTML=(personsData||[]).slice(0,3000).map(x=>'<option value="'+String(x.name||'').replace(/"/g,'&quot;')+'">').join('');
+    eoChannelChanged();
+  }catch(e){ console.warn(e); }
   document.getElementById('eo-customer-label').textContent='Покупатель: '+resolveCustomerName(order)+(order.seller&&order.seller!=='—'?' · Продавец: '+order.seller:'');
 
   // Показываем поле "Конечный клиент" только для салонов
@@ -45910,6 +45939,19 @@ async function saveEditedOrder(){
   order.status=status;
   order.items=items;
   if(endClient !== undefined) order.salonClientName = endClient;
+  // Исправление покупателя / канала (директор, офис)
+  { const box=document.getElementById('eo-cust-edit'); const chSel=document.getElementById('eo-channel');
+    if(box && box.style.display!=='none' && chSel){
+      const ch=chSel.value||'office', nm=(document.getElementById('eo-customer-name')?.value||'').trim();
+      if(ch==='office' && !nm){ err.style.color='var(--red)'; err.textContent='Укажите имя покупателя'; return; }
+      if(ch!==(order.channel||'office') || (ch==='office' && nm!==resolveCustomerName(order))){
+        order.channel=ch;
+        order.customerType = ch.startsWith('salon_')?'salon':ch.startsWith('dealer_')?'dealer':'client';
+        order.salonName = ch.startsWith('salon_')?ch:null;
+        order.customerId=null; order._frozenLabel=null;
+        order.customer = ch==='office' ? nm : chSel.options[chSel.selectedIndex].text.replace(/^\S+\s/,'');
+      }
+    } }
 
   // Сохраняем изменения в Supabase и показываем настоящий результат
   err.style.color='var(--text3)'; err.textContent='Сохраняю…';
