@@ -18626,7 +18626,10 @@ async function brgRefreshSheetClick(){
   try{ await brgRecalcPool(false); }catch(e){ alert('Не удалось прочитать рабочий лист: '+e.message); }
 }
 // ── Пул из таблицы выполненных заказов: сумма заказов минус резерв (по умолчанию 20%) ──
-function brgJobsStep1(m){ return brgJobsTotal(m)*(1-(+m.reserve_pct||0)/100); }
+// % в пул по строке: если задан у изделия — берётся он (например 10 или 13), иначе общий (100 − «минус, %»)
+function brgJobShare(m,j){ const v=j&&j.pct; return (v!=null && v!=='' && isFinite(+v)) ? (+v)/100 : (1-(+m.reserve_pct||0)/100); }
+function brgJobPool(m,j){ return (+j.qty||0)*(+j.price||0)*brgJobShare(m,j); }
+function brgJobsStep1(m){ return (m.jobs||[]).reduce((t,j)=>t+brgJobPool(m,j),0); }
 function brgJobsTotal(m){ return (m.jobs||[]).reduce((t,j)=>t+(+j.qty||0)*(+j.price||0),0); }
 function brgSyncPool(){
   const m=_brg.month; if(!m || m.pool_source!=='orders' || _brgLocked(m)) return;
@@ -18706,6 +18709,13 @@ function brgJobItem(i,v){ const j=_brg.month.jobs[i]; if(v==='') { j.item=''; de
 function brgJobText(i,v){ _brg.month.jobs[i].item=v.trim(); brgMarkDirty(); }
 function brgJobStock(i,on){ _brg.month.jobs[i].stock=!!on; brgMarkDirty(); }
 function brgJobQty(i,v){ _brg.month.jobs[i].qty=_brgNum(v); brgSyncPool(); brgMarkDirty(); brgRefresh(); }
+function brgJobPct(i,v){
+  const jobs=_brg.month.jobs, j=jobs[i]; const t=String(v).trim();
+  j.pct = t===''?null:Math.max(0,Math.min(100,_brgNum(t)));
+  const k=_brgPK(j.item); let n=0;
+  if(k && j.pct!=null){ jobs.forEach((x,idx)=>{ if(idx!==i && _brgPK(x.item)===k && (x.pct==null||x.pct==='')){ x.pct=j.pct; n++; } }); }
+  brgSyncPool(); brgMarkDirty(); if(n) renderBrigades(); else brgRefresh();
+}
 function brgJobPrice(i,v){
   const jobs=_brg.month.jobs, j=jobs[i]; j.price=_brgNum(v);
   // та же цена — другим строкам с таким же изделием, где цена ещё не проставлена
@@ -18851,7 +18861,7 @@ function brgJobsHtml(){
     '<datalist id="brg-stage-list">'+brgStageNames().map(n=>'<option value="'+E(n)+'"></option>').join('')+'</datalist>'+
     '<datalist id="brg-ord-list">'+ords.map(o=>'<option value="'+E(o.num)+'">'+E(o.customer||'')+'</option>').join('')+'</datalist>'+
     '<label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:8px;padding:6px 10px;border:1px solid var(--border);border-radius:8px" title="При проведении расчёта изделия из журнала будут оприходованы на «Склад полуфабрикатов» и появятся в журнале выпуска. Для работ и операций снимите галочку в их строке."><input type="checkbox" style="width:auto;margin:0"'+(_brg.stockAll?' checked':'')+dis+' onchange="brgStockAll(this.checked)"> <b>Изделия этого журнала — на Склад полуфабрикатов</b> <span style="color:var(--text3)">(одна галочка на весь журнал; работы и операции отметьте в строке как «не на склад»)</span></label>'+
-    '<div style="overflow-x:auto"><table class="data-table" style="min-width:680px"><thead><tr><th>Заказ</th><th>Изделие</th><th style="text-align:right;width:80px">Кол-во</th><th style="text-align:right;width:120px" title="Цена для расчёта сдельной (не цена продажи)">Цена для ЗП, ₸</th><th style="text-align:right">Сумма, ₸</th><th title="Перенести строку в другой месяц">Месяц</th><th></th></tr></thead><tbody>';
+    '<div style="overflow-x:auto"><table class="data-table" style="min-width:680px"><thead><tr><th>Заказ</th><th>Изделие</th><th style="text-align:right;width:80px">Кол-во</th><th style="text-align:right;width:120px" title="Цена для расчёта сдельной (не цена продажи)">Цена для ЗП, ₸</th><th style="text-align:right">Сумма, ₸</th><th style="text-align:right;width:90px" title="Какая доля суммы изделия идёт в пул бригады. Пусто — общий процент (100 − «минус, %»). Например 10 или 13.">% в пул</th><th style="text-align:right">В пул, ₸</th><th title="Перенести строку в другой месяц">Месяц</th><th></th></tr></thead><tbody>';
   (m.jobs||[]).forEach((j,i)=>{
     const o=(ordersData||[]).find(x=>x.num===j.order);
     let itemCell;
@@ -18864,16 +18874,18 @@ function brgJobsHtml(){
       '<td style="text-align:right"><input type="text" inputmode="decimal" value="'+(j.qty||'')+'" style="width:60px;text-align:right"'+dis+' onchange="brgJobQty('+i+',this.value)"></td>'+
       '<td style="text-align:right"><input type="text" inputmode="decimal" value="'+(j.price||'')+'" placeholder="0" style="width:100px;text-align:right"'+dis+' onchange="brgJobPrice('+i+',this.value)"></td>'+
       '<td id="brg-js-'+i+'" style="text-align:right;font-family:monospace"></td>'+
+      '<td style="text-align:right"><input type="text" inputmode="decimal" value="'+(j.pct==null||j.pct===''?'':j.pct)+'" placeholder="'+(Math.round(brgJobShare(m,{})*1000)/10)+'" style="width:64px;text-align:right"'+dis+' onchange="brgJobPct('+i+',this.value)"></td>'+
+      '<td id="brg-jq-'+i+'" style="text-align:right;font-family:monospace"></td>'+
       '<td><input type="month" value="'+E(m.period)+'" title="Выберите другой месяц — строка переедет туда" style="font-size:12px;width:130px"'+dis+' onchange="brgJobMonth('+i+',this.value)"></td>'+
       '<td>'+(ed?'<span style="cursor:pointer;color:var(--red)" onclick="brgJobDel('+i+')">✕</span>':'')+'</td></tr>';
   });
- if(ed) h+='<tr><td colspan="7" style="background:var(--surface2,rgba(127,127,127,.06))"><input id="brg-new-order" list="brg-ord-list" type="text" placeholder="＋ Введите № заказа и нажмите Enter — добавятся все его изделия" style="width:100%;max-width:520px;font-size:12px" onchange="brgJobNewOrder(this.value)"> <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;white-space:nowrap" title="Для любого заказа показывать список изделий с галочками (в заказах больше '+PICK_LIMIT+' позиций список показывается всегда)"><input id="brg-pick-always" type="checkbox" style="width:auto;margin:0"'+(_brg.pickAlways?' checked':'')+' onchange="_brg.pickAlways=this.checked"> выбирать изделия вручную</label> <button class="btn btn-ghost btn-sm" onclick="brgJobAdd()">＋ Пустая строка</button></td></tr>';
-  if(!(m.jobs||[]).length) h+='<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:14px">Нажмите «＋ Заказ / изделие» и впишите номер заказа — подставятся все его изделия, лишние удалите кнопкой ✕. Проставьте цены для ЗП.</td></tr>';
-  h+='<tr style="font-weight:700;border-top:2px solid var(--border)"><td colspan="3">Итого сумма для расчёта ЗП <span id="brg-jw" style="font-weight:400;font-size:12px"></span></td><td></td><td id="brg-jt" style="text-align:right;font-family:monospace"></td><td></td><td></td></tr>';
-  if(!isOrd) h+='<tr><td colspan="7" style="font-size:12px;color:var(--text3)">Журнал сейчас не влияет на пул (выбран другой источник пула). '+(ed?'<button class="btn btn-ghost btn-sm" onclick="brgSetSource(\'orders\')">Взять пул из этой таблицы (− резерв)</button>':'')+'</td></tr>';
+ if(ed) h+='<tr><td colspan="9" style="background:var(--surface2,rgba(127,127,127,.06))"><input id="brg-new-order" list="brg-ord-list" type="text" placeholder="＋ Введите № заказа и нажмите Enter — добавятся все его изделия" style="width:100%;max-width:520px;font-size:12px" onchange="brgJobNewOrder(this.value)"> <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;white-space:nowrap" title="Для любого заказа показывать список изделий с галочками (в заказах больше '+PICK_LIMIT+' позиций список показывается всегда)"><input id="brg-pick-always" type="checkbox" style="width:auto;margin:0"'+(_brg.pickAlways?' checked':'')+' onchange="_brg.pickAlways=this.checked"> выбирать изделия вручную</label> <button class="btn btn-ghost btn-sm" onclick="brgJobAdd()">＋ Пустая строка</button></td></tr>';
+  if(!(m.jobs||[]).length) h+='<tr><td colspan="9" style="text-align:center;color:var(--text3);padding:14px">Нажмите «＋ Заказ / изделие» и впишите номер заказа — подставятся все его изделия, лишние удалите кнопкой ✕. Проставьте цены для ЗП.</td></tr>';
+  h+='<tr style="font-weight:700;border-top:2px solid var(--border)"><td colspan="3">Итого сумма для расчёта ЗП <span id="brg-jw" style="font-weight:400;font-size:12px"></span></td><td></td><td id="brg-jt" style="text-align:right;font-family:monospace"></td><td></td><td id="brg-jq-tot" style="text-align:right;font-family:monospace"></td><td></td><td></td></tr>';
+  if(!isOrd) h+='<tr><td colspan="9" style="font-size:12px;color:var(--text3)">Журнал сейчас не влияет на пул (выбран другой источник пула). '+(ed?'<button class="btn btn-ghost btn-sm" onclick="brgSetSource(\'orders\')">Взять пул из этой таблицы (− резерв)</button>':'')+'</td></tr>';
   else h+=
-    '<tr><td colspan="3" style="text-align:right"><b>Строка 1.</b> Итоговая сумма минус, %</td><td style="text-align:right"><input type="text" inputmode="decimal" value="'+(m.reserve_pct==null?20:m.reserve_pct)+'" style="width:60px;text-align:right"'+dis+' onchange="brgSetReserve(this.value)"></td><td style="text-align:right;font-family:monospace"><div id="brg-j1"></div><div id="brg-jr" style="font-size:11px;color:var(--text3)"></div></td><td></td><td></td></tr>'+
-    '<tr style="font-weight:700"><td colspan="3" style="text-align:right"><b>Строка 2.</b> Пул бригады = строка 1 × % бригады</td><td style="text-align:right"><input type="text" inputmode="decimal" value="'+(m.brigade_pct==null?100:m.brigade_pct)+'" style="width:60px;text-align:right"'+dis+' onchange="brgSetBrigPct(this.value)"></td><td id="brg-jp" style="text-align:right;font-family:monospace;color:var(--green)"></td><td></td><td></td></tr>'+
+    '<tr><td colspan="3" style="text-align:right"><b>Строка 1.</b> Итоговая сумма минус, %</td><td style="text-align:right"><input type="text" inputmode="decimal" value="'+(m.reserve_pct==null?20:m.reserve_pct)+'" style="width:60px;text-align:right"'+dis+' onchange="brgSetReserve(this.value)"></td><td style="text-align:right;font-family:monospace"><div id="brg-j1"></div><div id="brg-jr" style="font-size:11px;color:var(--text3)"></div></td><td></td><td></td><td></td><td></td></tr>'+
+    '<tr style="font-weight:700"><td colspan="3" style="text-align:right"><b>Строка 2.</b> Пул бригады = строка 1 × % бригады</td><td style="text-align:right"><input type="text" inputmode="decimal" value="'+(m.brigade_pct==null?100:m.brigade_pct)+'" style="width:60px;text-align:right"'+dis+' onchange="brgSetBrigPct(this.value)"></td><td id="brg-jp" style="text-align:right;font-family:monospace;color:var(--green)"></td><td></td><td></td><td></td><td></td></tr>'+
     '</tbody></table></div><div style="font-size:11px;color:var(--text3);margin-top:6px">Цены в заказах (дилерские, розничные, со скидками) для ЗП не подходят, поэтому здесь ставятся отдельные цены для расчёта сдельной. Программа запоминает цену по названию изделия: в следующий раз (и в других строках с таким же изделием) она подставится сама. Выберите заказ — подставятся все его изделия, удалите лишние строки. «Отметить в рабочем листе» (и «Провести начисления») добавляет изделия на рабочий лист производства и доску: датой реализации, если она в этом месяце, иначе последним днём месяца. Пул считается в две строки: 1) итоговая сумма минус % (удержание); 2) результат × % бригады = пул. Пул делится между сотрудниками по КТУ или по процентам (переключатель в блоке «Пул за месяц»).</div></div>';
   return h;
 }
@@ -19130,10 +19142,11 @@ function brgRefresh(){
   });
   set('brg-t-sal', c.lines.some(l=>l.salary)?money(c.lines.reduce((t,l)=>t+l.salary,0)):'—');
   { const tot=brgJobsTotal(m);
-    (m.jobs||[]).forEach((j,i)=>set('brg-js-'+i, money((+j.qty||0)*(+j.price||0))));
+    (m.jobs||[]).forEach((j,i)=>{ set('brg-js-'+i, money((+j.qty||0)*(+j.price||0))); set('brg-jq-'+i, money(brgJobPool(m,j))); });
+    set('brg-jq-tot', money(brgJobsStep1(m)));
     set('brg-jt', money(tot));
     { const nop=(m.jobs||[]).filter(j=>!(+j.price>0)).length; set('brg-jw', nop?'<span style="color:var(--amber,#f5a623)">⚠ без цены: '+nop+'</span>':''); }
-    if(m.pool_source==='orders'){ const a=brgJobsStep1(m); set('brg-j1', money(a)); set('brg-jr', 'удержано '+money(tot-a)); set('brg-jp', money(m.pool)); } }
+    if(m.pool_source==='orders'){ const a=brgJobsStep1(m); set('brg-j1', money(a)); set('brg-jr', 'не идёт в пул: '+money(tot-a)+(a&&tot?' · средний % в пул '+(Math.round(a/tot*1000)/10)+'%':'')); set('brg-jp', money(m.pool)); } }
   set('brg-t-days', String(Math.round(c.days*100)/100));
   set('brg-t-w', String(Math.round(c.totalW*100)/100));
   set('brg-t-s', money(c.totalShare));
@@ -19295,9 +19308,9 @@ function printBrigade(){
   const sheetHtml=sheet ? `<h3>Основание пула — выполненные работы за ${E(per)}</h3><table><thead><tr><th>Дата</th><th>Заказ</th><th>Изделие</th><th>Этап</th><th class="r">Сумма в пул</th></tr></thead><tbody>${
     sheet.map(x=>`<tr><td>${E(String(x.date||'').split('-').reverse().join('.'))}</td><td>${E(x.order)}</td><td>${E(x.item)}</td><td>${E(x.stage)}</td><td class="r">${f(x.share)}</td></tr>`).join('')
   }<tr class="tot"><td colspan="4">Итого</td><td class="r">${f(sheet.reduce((t,x)=>t+(+x.share||0),0))}</td></tr></tbody></table>` : '';
-  const jobsHtml=((m.jobs||[]).length) ? `<h3>${m.pool_source==='orders'?'Основание пула — выполненные':'Выполненные'} заказы за ${E(per)}</h3><table><thead><tr><th>Заказ</th><th>Изделие</th><th class="r">Кол-во</th><th class="r">Цена для ЗП, ₸</th><th class="r">Сумма, ₸</th></tr></thead><tbody>${
-    m.jobs.map(j=>`<tr><td>${E(j.order)}</td><td>${E(j.item)}</td><td class="r">${j.qty}</td><td class="r">${f(j.price)}</td><td class="r">${f((+j.qty||0)*(+j.price||0))}</td></tr>`).join('')
-  }<tr class="tot"><td colspan="4">Итого</td><td class="r">${f(brgJobsTotal(m))}</td></tr></tbody></table>` : '';
+  const jobsHtml=((m.jobs||[]).length) ? `<h3>${m.pool_source==='orders'?'Основание пула — выполненные':'Выполненные'} заказы за ${E(per)}</h3><table><thead><tr><th>Заказ</th><th>Изделие</th><th class="r">Кол-во</th><th class="r">Цена для ЗП, ₸</th><th class="r">Сумма, ₸</th>${m.pool_source==='orders'?'<th class="r">% в пул</th><th class="r">В пул, ₸</th>':''}</tr></thead><tbody>${
+    m.jobs.map(j=>`<tr><td>${E(j.order)}</td><td>${E(j.item)}</td><td class="r">${j.qty}</td><td class="r">${f(j.price)}</td><td class="r">${f((+j.qty||0)*(+j.price||0))}</td>${m.pool_source==='orders'?`<td class="r">${Math.round(brgJobShare(m,j)*1000)/10}%</td><td class="r">${f(brgJobPool(m,j))}</td>`:''}</tr>`).join('')
+  }<tr class="tot"><td colspan="4">Итого</td><td class="r">${f(brgJobsTotal(m))}</td>${m.pool_source==='orders'?`<td></td><td class="r">${f(brgJobsStep1(m))}</td>`:''}</tr></tbody></table>` : '';
   const html=`<!doctype html><html><head><meta charset="utf-8"><title>Расчёт бригады ${E(b.name)} — ${E(per)}</title><style>
   @page{size:A4;margin:14mm} body{font:12px/1.4 Arial,sans-serif;color:#000;margin:0}
   h2{margin:0 0 2px;font-size:16px} h3{margin:16px 0 6px;font-size:13px} .sub{color:#444;margin-bottom:10px}
@@ -19309,7 +19322,7 @@ function printBrigade(){
   <h2>Расчёт сдельной оплаты бригады</h2>
   <div class="sub"><b>${E(b.name)}</b> · ${E(per)} · ${m.status==='posted'?'начисления проведены':'черновик'}${m.foreman?' · бригадир: '+E(m.foreman):''}</div>
   <table class="sum"><tbody>
-   ${m.pool_source==='orders'?`<tr><td>Сумма выполненных заказов</td><td class="r">${f(brgJobsTotal(m))}</td></tr><tr><td>1) минус ${m.reserve_pct==null?20:m.reserve_pct}%</td><td class="r">${f(brgJobsStep1(m))}</td></tr><tr><td>2) × ${m.brigade_pct==null?100:m.brigade_pct}% бригады</td><td class="r">${f(m.pool)}</td></tr>`:''}
+   ${m.pool_source==='orders'?`<tr><td>Сумма выполненных заказов</td><td class="r">${f(brgJobsTotal(m))}</td></tr><tr><td>1) в пул по изделиям (общий ${100-(m.reserve_pct==null?20:m.reserve_pct)}%, у отдельных изделий свой %)</td><td class="r">${f(brgJobsStep1(m))}</td></tr><tr><td>2) × ${m.brigade_pct==null?100:m.brigade_pct}% бригады</td><td class="r">${f(m.pool)}</td></tr>`:''}
    <tr><td>Пул за месяц${m.pool_source==='worksheet'?' (из рабочего листа)':(m.pool_source==='orders'?' (сумма заказов − резерв)':'')}</td><td class="r">${f(m.pool)}</td></tr>
    ${(+m.extra)?`<tr><td>Прибавка к пулу</td><td class="r">+${f(m.extra)}</td></tr>`:''}
    ${dedRows}
