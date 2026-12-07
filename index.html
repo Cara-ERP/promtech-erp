@@ -8084,7 +8084,10 @@ window.onerror = function(msg, src, line, col){
       <div id="hr-tab-users" style="display:none">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
           <div style="font-size:13px;color:var(--text3)">Вход в систему (логин и пароль) и коды для личного кабинета (ЗП, задания)</div>
-          <button class="btn btn-primary btn-sm" onclick="openUserModal(null)">+ Новый пользователь</button>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost btn-sm" onclick="usrPrintAccess()" title="Листы с логином, паролем и ссылкой для дилеров и менеджеров салонов — по одной карточке на человека">🖨 Печать доступов (дилеры и салоны)</button>
+            <button class="btn btn-primary btn-sm" onclick="openUserModal(null)">+ Новый пользователь</button>
+          </div>
         </div>
         <div id="users-db-error" style="font-size:12px;color:var(--red);margin-bottom:8px"></div>
         <div class="card" style="padding:0;overflow-x:auto">
@@ -26354,6 +26357,27 @@ function usrPages(u){
 }
 function usrEmployeeByName(name){ return (employeesData||[]).find(e=>usrSameName(e.name,name))||null; }
 
+async function usrPrintAccess(){
+  if(!window._usrRows) await renderUsersTable();
+  const rows=(window._usrRows||[]).filter(r=>{ const ch=String((r.d&&r.d.channel)||(r.b&&r.b.channel)||''); return /^(dealer_|salon_)/.test(ch) && r.active; });
+  if(!rows.length){ alert('Не найдено активных пользователей с каналом «дилер» или «салон».'); return; }
+  const url='https://cara-erp.github.io/promtech-erp/';
+  const e=usrEsc;
+  const cards=rows.map(r=>`<div class="c"><div class="t">PromTech — доступ к программе заказов</div>
+    <div class="n">${e(r.name)}</div><div class="l">${e(r.label||'')}</div>
+    <table><tr><td>Ссылка</td><td>${e(url)}</td></tr><tr><td>Логин</td><td><b>${e(r.login)}</b></td></tr><tr><td>Пароль</td><td><b>${e(r.pwd||'— не задан —')}</b></td></tr></table>
+    <div class="h">Внутри программы кнопка «❓ Как работать» — пошаговая инструкция. Пароль никому не передавайте.</div></div>`).join('');
+  const w=window.open('','_blank'); if(!w){ alert('Браузер заблокировал окно печати. Разрешите всплывающие окна для этого сайта.'); return; }
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>Доступы дилеров и салонов</title><style>
+    body{font-family:Arial,sans-serif;margin:12mm}.g{display:grid;grid-template-columns:1fr 1fr;gap:8mm}
+    .c{border:1px dashed #666;border-radius:6px;padding:8mm;page-break-inside:avoid;font-size:12px}
+    .t{font-size:11px;color:#555;margin-bottom:4px}.n{font-size:16px;font-weight:bold}.l{color:#555;margin-bottom:6px}
+    table{border-collapse:collapse;width:100%}td{padding:3px 4px;border-bottom:1px solid #ddd;word-break:break-all}td:first-child{width:60px;color:#555}
+    .h{font-size:10px;color:#666;margin-top:6px}@media print{.no{display:none}}</style>
+    <div class="no" style="margin-bottom:8px"><button onclick="window.print()">🖨 Печать</button> Карточек: ${rows.length}. Вырежьте по пунктирной линии и передайте каждому лично.</div>
+    <div class="g">${cards}</div>`);
+  w.document.close();
+}
 async function renderUsersTable(){
   const tbody = document.getElementById('users-tbody'); if(!tbody) return;
   tbody.innerHTML='<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--text3)">Загрузка…</td></tr>';
