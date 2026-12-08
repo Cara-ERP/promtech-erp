@@ -5676,22 +5676,9 @@ window.onerror = function(msg, src, line, col){
           <input id="co-payment" type="number" min="0" max="100" placeholder="0" value="0">
         </div>
         <div id="co-pm-slot"></div>
-        <div class="form-row" style="margin-top:12px">
-          <label style="display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer"><input type="checkbox" id="co-rs-on" onchange="coRsToggle()"> <b>🔧 Это реставрация / ремонт изделия</b></label>
-          <div id="co-rs-box" style="display:none;margin-top:8px;padding:10px;border-radius:8px;background:var(--bg3);border:1px solid var(--border)">
-            <label class="label">Из какого заказа / документа реставрируем</label>
-            <input type="text" id="co-rs-src" list="co-rs-dl" autocomplete="off" placeholder="Номер заказа, покупатель или изделие…" style="width:100%">
-            <datalist id="co-rs-dl"></datalist>
-            <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:6px 0"><input type="checkbox" id="co-rs-unk" onchange="coRsUnk()"> Номер заказа неизвестен</label>
-            <label class="label">Что делаем / дефект *</label>
-            <input type="text" id="co-rs-def" oninput="coRsFillName()" style="width:100%" placeholder="Напр.: заменить фасад, переклеить кромку, устранить скол">
-            <div style="font-size:11px;color:var(--text3);margin-top:6px">Цену реставрации вводите вручную (в том числе дилеры и салоны). Заказ получит отметку «Реставрация», а во вкладке «Продажи → 🔧 Реставрации» автоматически появится карточка (платная).</div>
-          </div>
-        </div>
-
         <div style="display:flex;align-items:center;justify-content:space-between;margin:16px 0 8px">
           <span style="font-size:12px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Товарные позиции</span>
-          <span><button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 9px" onclick="coAddService()" title="Доставка, упаковка, подъём, сборка и т.п. — не уходит в производство">➕ Доп. услуга</button> <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 9px" onclick="showModal('attrCatalogModal')">⚙ Характеристики</button></span>
+          <span><button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 9px" onclick="coAddService()" title="Доставка, упаковка, подъём, сборка и т.п. — не уходит в производство">➕ Доп. услуга</button> <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 9px" onclick="coAddRestoration()" title="Реставрация изделия по тарифу: стул, стол, витрина, корпусная мебель — отдельной строкой">🔧 Реставрация</button> <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 9px" onclick="showModal('attrCatalogModal')">⚙ Характеристики</button></span>
         </div>
         <div id="co-promo-banner" style="display:none;margin-bottom:8px;padding:8px 12px;border-radius:8px;background:rgba(245,166,35,.12);border:1px solid var(--amber);font-size:12px"></div>
         <div id="co-items"></div>
@@ -19414,7 +19401,7 @@ sales: { title:'Продажи и заказы',
        '3) Добавьте товары: «+ Добавить товар» → выберите товар из каталога (виден только то, что открыто дилерам), либо «📐 Из проекта» (товары, по которым директор уже утвердил цену), либо «Произвольный товар».',
        '4) Укажите количество. Цена подставится сама (дилерам оптовая, салонам розничная). Поменять цену вручную нельзя: для этого есть расчёт.',
        '5) Доставка, упаковка и другие услуги: кнопка «➕ Доп. услуга» над товарами. Впишите название и сумму. В производство такая строка не идёт.',
-       '6) Платная реставрация: поставьте галочку «🔧 Это реставрация / ремонт изделия», укажите исходный заказ (или «Номер заказа неизвестен») и что делаем.',
+       '6) Платная реставрация: нажмите «🔧 Реставрация» над товарами — добавится отдельная строка. Укажите изделие (цена нового подставится из каталога), выберите тариф (процент от цены нового изделия: освежить стул 20%, замена ткани 20%, комплексная 35%, со сменой детали 40%, стол/витрина/корпус 30%), исходный заказ (или «Номер заказа неизвестен») и что делаем. Цена посчитается сама. В одном заказе можно иметь и обычные товары, и несколько реставраций.',
        '7) Нажмите «Создать заказ». Вы останетесь в журнале заказов, новый заказ будет в списке и в статусе «Очередь».',
        '━━ ЕСЛИ НУЖНОГО ТОВАРА ИЛИ ЦЕНЫ НЕТ ━━',
        'Клиент хочет нестандартное изделие или новый размер: нажмите «📐 Запрос на расчёт» вверху журнала заказов (рядом с «+ Новый заказ») или «📨 Запросить расчёт нового товара» в строке товара при создании заказа. Опишите изделие (размеры, материал, цвет, фурнитура), приложите эскиз или фото, укажите желаемый срок.',
@@ -45201,6 +45188,54 @@ function coRsFillName(){
   const row=document.getElementById('co-rs-row'); if(!row) return; const nm=row.querySelector('.oi-name'); if(!nm||nm.dataset.touched) return;
   const d=(document.getElementById('co-rs-def')?.value||'').trim(); nm.value=d?('Реставрация: '+d):'';
 }
+// ── Реставрация отдельной строкой заказа (тарифы — % от цены нового изделия) ──
+const CO_RS_TARIFFS=[['Освежить стул',20],['Полная замена ткани стула',20],['Комплексная реставрация стула (покраска + замена ткани)',35],['Замена поломанной детали + комплексная реставрация стула',40],['Реставрация стола, витрин и корпусной мебели',30]];
+function coAddRestoration(){
+  const box=document.getElementById('co-items'); if(!box) return;
+  const before=new Set([...box.children]);
+  addOrderItemRow('custom');
+  const row=[...box.children].find(c=>!before.has(c)); if(!row) return;
+  row.dataset.rs='1'; row.dataset.rsRow='1';
+  const nm=row.querySelector('.oi-name'); if(nm){ nm.placeholder='Заполнится само: Реставрация: изделие — тариф'; nm.addEventListener('input',()=>{ nm.dataset.touched='1'; }); }
+  const q=row.querySelector('.oi-qty'); if(q) q.value=1;
+  const pr=row.querySelector('.oi-price'); if(pr){ pr.removeAttribute('readonly'); pr.style.background=''; pr.title='Считается по тарифу от цены нового изделия; можно поправить вручную'; }
+  const pl=pr&&pr.parentElement&&pr.parentElement.querySelector('label'); if(pl) pl.textContent='Цена реставрации (₸)';
+  const cat=row.querySelector('.oi-category'); if(cat){ const o=[...cat.options].find(x=>/реставр|ремонт/i.test(x.value)); if(o) cat.value=o.value; }
+  if(!document.getElementById('co-rs-cat-dl')){ const d=document.createElement('datalist'); d.id='co-rs-cat-dl'; d.innerHTML=(catalogData||[]).slice(0,3000).map(p=>'<option value="'+String(p.name||'').replace(/"/g,'&quot;')+'">').join(''); document.body.appendChild(d); }
+  if(!document.getElementById('co-rs-dl2')){ const d=document.createElement('datalist'); d.id='co-rs-dl2'; const seen=new Set(), rows=[];
+    (ordersData||[]).slice(0,1500).forEach(o=>{ const l=(o.num||'')+' · '+(o.customer||'')+' · '+(((o.items||[])[0]||{}).name||''); if(!seen.has(l)){ seen.add(l); rows.push(l); } });
+    try{ if(typeof rsSourceList==='function') rsSourceList().forEach(x=>{ if(!seen.has(x.label)){ seen.add(x.label); rows.push(x.label); } }); }catch(e){}
+    d.innerHTML=rows.map(l=>'<option value="'+String(l).replace(/"/g,'&quot;')+'">').join(''); document.body.appendChild(d); }
+  const panel=document.createElement('div'); panel.className='co-rs-panel';
+  panel.style.cssText='margin-bottom:10px;padding:10px 12px;border-radius:8px;background:rgba(245,166,35,.10);border-left:3px solid var(--amber,#f5a623)';
+  panel.innerHTML='<div style="font-size:12px;font-weight:700;color:var(--amber,#f5a623);margin-bottom:8px">🔧 Реставрация изделия</div>'+
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+    '<div><label class="label">Что реставрируем (изделие)</label><input type="text" class="rsp-item" list="co-rs-cat-dl" autocomplete="off" placeholder="Начните вводить: Стул OLIVER…" oninput="coRsCalc(this)" onchange="coRsFromCatalog(this)"></div>'+
+    '<div><label class="label">Тариф</label><select class="rsp-tariff" onchange="coRsCalc(this)"><option value="">— выберите тариф —</option>'+CO_RS_TARIFFS.map((t,i)=>'<option value="'+i+'">'+t[0]+' — '+t[1]+'%</option>').join('')+'<option value="x">Другое (цену ввести вручную)</option></select></div>'+
+    '<div><label class="label">Цена нового изделия, ₸ <span style="font-weight:400;color:var(--text3)">(база для процента)</span></label><input type="number" min="0" class="rsp-base" placeholder="0" oninput="coRsCalc(this)"></div>'+
+    '<div><label class="label">Из какого заказа / документа</label><input type="text" class="rsp-src" list="co-rs-dl2" autocomplete="off" placeholder="Номер заказа, покупатель или изделие…"></div>'+
+    '</div>'+
+    '<label style="display:flex;gap:6px;align-items:center;font-size:12px;margin:6px 0"><input type="checkbox" class="rsp-unk" onchange="this.closest(\'.co-rs-panel\').querySelector(\'.rsp-src\').disabled=this.checked"> Номер заказа неизвестен</label>'+
+    '<label class="label">Что делаем / дефект *</label><input type="text" class="rsp-def" style="width:100%" placeholder="Напр.: заменить ткань сиденья, переклеить ножку, устранить скол">'+
+    '<div class="rsp-hint" style="font-size:11px;color:var(--text3);margin-top:6px">Цена = % тарифа × цена нового изделия. Её можно поправить в поле «Цена реставрации».</div>';
+  row.insertBefore(panel,row.firstChild);
+  row.scrollIntoView({block:'nearest'});
+}
+function coRsFromCatalog(inp){
+  const row=inp.closest('.item-card'); const nameV=(inp.value||'').trim(); if(!row||!nameV) return;
+  const p=(catalogData||[]).find(x=>String(x.name||'').trim().toLowerCase()===nameV.toLowerCase()); if(!p) return;
+  let kind='retail'; try{ kind=coPriceKind(); }catch(e){}
+  const v=+(p['price_'+(kind==='wholesale'?'wholesale':'retail')]||p.price_retail||0);
+  const b=row.querySelector('.rsp-base'); if(b && v){ b.value=v; }
+  coRsCalc(inp);
+}
+function coRsCalc(el){
+  const row=el.closest('.item-card'); if(!row) return;
+  const g=c=>row.querySelector(c); const t=g('.rsp-tariff').value, item=(g('.rsp-item').value||'').trim();
+  const nm=g('.oi-name');
+  if(nm && !nm.dataset.touched){ const tl=(t!==''&&t!=='x')?CO_RS_TARIFFS[+t][0]:''; nm.value='Реставрация: '+(item||'…')+(tl?' — '+tl:''); }
+  if(t!=='' && t!=='x'){ const base=parseFloat(g('.rsp-base').value)||0; const pr=g('.oi-price'); if(pr && base>0){ pr.value=Math.round(base*CO_RS_TARIFFS[+t][1]/100); pr.dispatchEvent(new Event('input',{bubbles:true})); } }
+}
 // Дополнительная услуга (доставка, упаковка…): вводится только название и сумма; в производство не попадает
 const CO_SERVICES=['Доставка','Упаковка','Подъём на этаж','Сборка / установка','Разгрузка','Замер','Прочая услуга'];
 function coAddService(){
@@ -45296,6 +45331,14 @@ async function _saveCustOrderInner(){
     if(Math.round(price)!==Math.round(basePrice)){ const fm=row.querySelector('[id^="formula-"]'); attributes['Цена по прайсу']=Math.round(basePrice).toLocaleString('ru-RU')+' ₸'+(fm&&fm.style.display!=='none'?' → '+fm.textContent.replace(/\s+/g,' ').trim():''); }
     const techCard = tcStore.has(row.id) ? JSON.parse(JSON.stringify(tcStore.get(row.id))) : null;
     if(row.dataset.svc){ attributes['Услуга']='да'; }
+    if(row.dataset.rsRow){
+      const g=c=>row.querySelector(c); const unk=g('.rsp-unk').checked, src=(g('.rsp-src').value||'').trim(), def=(g('.rsp-def').value||'').trim(), tv=g('.rsp-tariff').value, itm=(g('.rsp-item').value||'').trim();
+      if(!itm){ err.textContent='Реставрация: укажите, что реставрируем (изделие)'; return; }
+      if(!def){ err.textContent='Реставрация «'+itm+'»: опишите, что делаем / дефект'; return; }
+      if(!unk && !src){ err.textContent='Реставрация «'+itm+'»: укажите исходный заказ или отметьте «Номер заказа неизвестен»'; return; }
+      attributes['Реставрация']='да'+(unk?' (заказ неизвестен)':(' · основа: '+src)); attributes['Дефект / работы']=def; attributes['Изделие на реставрацию']=itm;
+      if(tv!=='' && tv!=='x'){ attributes['Тариф реставрации']=CO_RS_TARIFFS[+tv][0]+' — '+CO_RS_TARIFFS[+tv][1]+'%'; const bs=parseFloat(g('.rsp-base').value)||0; if(bs) attributes['Цена нового изделия']=Math.round(bs).toLocaleString('ru-RU')+' ₸'; }
+    }
     items.push({name,category,attributes,qty,unit:'шт',progress:row.dataset.svc?100:0,status:row.dataset.svc?'done':'queue',resp,date:dateStr,price,techCard});
   }
   err.textContent='';
@@ -45803,7 +45846,7 @@ function selectEditCatalogItem(rowId,k){
 // Плашка с пометкой «Реставрация» / «Доп. услуга» (основа, дефект) — чтобы позиция была узнаваема
 function itemKindBanner(attrs){
   attrs=attrs||{}; const E=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;');
-  if(attrs['Реставрация']) return `<div class="item-kind-banner" style="margin:0 0 8px;padding:7px 10px;border-radius:8px;background:rgba(245,166,35,.14);border-left:3px solid var(--amber,#f5a623);font-size:12px;line-height:1.5"><b>🔧 Реставрация</b> · ${E(String(attrs['Реставрация']).replace(/^да\s*·?\s*/i,'')||'исходный заказ не указан')}${attrs['Дефект / работы']?`<br><b>Что делаем / дефект:</b> ${E(attrs['Дефект / работы'])}`:''}</div>`;
+  if(attrs['Реставрация']) return `<div class="item-kind-banner" style="margin:0 0 8px;padding:7px 10px;border-radius:8px;background:rgba(245,166,35,.14);border-left:3px solid var(--amber,#f5a623);font-size:12px;line-height:1.5"><b>🔧 Реставрация</b> · ${E(String(attrs['Реставрация']).replace(/^да\s*·?\s*/i,'')||'исходный заказ не указан')}${attrs['Дефект / работы']?`<br><b>Что делаем / дефект:</b> ${E(attrs['Дефект / работы'])}`:''}${attrs['Тариф реставрации']?`<br><b>Тариф:</b> ${E(attrs['Тариф реставрации'])}${attrs['Цена нового изделия']?' от '+E(attrs['Цена нового изделия']):''}`:''}</div>`;
   if(attrs['Услуга']) return `<div class="item-kind-banner" style="margin:0 0 8px;padding:7px 10px;border-radius:8px;background:rgba(80,140,255,.12);border-left:3px solid var(--accent);font-size:12px"><b>➕ Дополнительная услуга</b> (не идёт в производство)</div>`;
   return '';
 }
