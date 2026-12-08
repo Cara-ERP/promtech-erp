@@ -5507,7 +5507,6 @@ window.onerror = function(msg, src, line, col){
           <div class="modal-title">Новый заказ покупателя</div>
           <button class="modal-close" onclick="closeModal('newCustOrderModal')">✕</button>
         </div>
-        <div id="custorder-form-error" style="color:var(--red);font-size:13px;margin-bottom:8px;min-height:18px"></div>
 
         <!-- Покупатель — всегда видно -->
         <div class="form-row" id="co-customer-row">
@@ -5703,6 +5702,7 @@ window.onerror = function(msg, src, line, col){
           <div style="font-size:24px;font-family:'IBM Plex Mono',monospace;font-weight:500;color:var(--accent)" id="co-total">₸0</div>
         </div>
 
+        <div id="custorder-form-error" style="color:var(--red);font-size:13px;font-weight:600;margin-bottom:8px;min-height:18px;text-align:right"></div>
         <div style="display:flex;gap:8px;justify-content:flex-end">
           <button class="btn btn-ghost" onclick="closeModal('newCustOrderModal')">Отмена</button>
           <button class="btn btn-primary" onclick="saveCustOrder()">Создать заказ</button>
@@ -45228,6 +45228,10 @@ function coRsInfo(){
   if(src && !unk){ const m=src.split(' · ')[0].trim(); const o=(ordersData||[]).find(x=>x.num===m); if(o) baseNum=m; else baseDoc=m; }
   return {unk, src, def, baseNum, baseDoc};
 }
+// Ошибку показываем рядом с кнопкой «Создать заказ» и прокручиваем к ней
+(function(){ const w=()=>{ const e=document.getElementById('custorder-form-error'); if(!e){ setTimeout(w,1500); return; }
+  new MutationObserver(()=>{ if(e.textContent.trim()){ e.style.background='rgba(220,50,50,.10)'; e.style.padding='8px 10px'; e.style.borderRadius='8px'; e.scrollIntoView({block:'center',behavior:'smooth'}); } else { e.style.background=''; e.style.padding=''; } }).observe(e,{childList:true,characterData:true,subtree:true}); };
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',w); else w(); })();
 async function saveCustOrder(){
   if(window._coSaving) return; window._coSaving=true; try{ await _saveCustOrderInner(); } finally{ window._coSaving=false; }
 }
