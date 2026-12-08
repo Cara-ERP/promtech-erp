@@ -36867,7 +36867,7 @@ async function prjCreateOrder(){
   if(use.some(i=>!(i.name||'').trim()||!(i.qty>0))){ err.textContent='У каждой позиции должны быть наименование и количество больше 0'; return; }
   const typed=(document.getElementById('pro-num').value||'').trim();
   if(typed && ordersData.some(o=>o.num===typed)){ err.textContent='Заказ '+typed+' уже существует'; return; }
-  const num=typed||nextAutoOrderNum();
+  const num=typed||nextAutoOrderNum('office',date);
   const resp=(document.getElementById('pro-resp').value||'').trim();
   const payment=Math.max(0,Math.min(100,parseInt(document.getElementById('pro-pay').value)||0));
   const ru=d=>new Date(d).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'});
@@ -45113,11 +45113,19 @@ async function numRefreshTaken(){
 }
 function numLetters(ch,cfg){ cfg=cfg||window._numCfg||{}; const l=(cfg.letters||{})[ch]; return (l!=null&&String(l).trim())?String(l).trim():(NUM_DEF_LETTERS[ch]||NUM_DEF_LETTERS.office); }
 // Код года = последняя цифра года; с декабря заказы идут уже на следующий год (декабрь 2026 → 7, декабрь 2027 → 8)
-function numYearDigit(dateIso){
-  const d=dateIso?new Date(dateIso):new Date(); const y=d.getFullYear()+(d.getMonth()===11?1:0); return y%10;
+// Новая нумерация — по ГОДУ СРОКА ИЗГОТОВЛЕНИЯ: срок 2027 → 7, 2028 → 8. Заказы со сроком 2026 и раньше остаются НФНФ-000ХХХ
+const NUM_NEW_FROM=2027;
+function numYear(dateIso){ const d=dateIso?new Date(dateIso):new Date(); const y=d.getFullYear(); return isNaN(y)?new Date().getFullYear():y; }
+function numIsNew(dateIso){ return numYear(dateIso)>=NUM_NEW_FROM; }
+function numYearDigit(dateIso){ return numYear(dateIso)%10; }
+function numLegacyNext(){
+  let max=0; const all=(ordersData||[]).map(o=>o.num||'').concat([...(window._numTaken||[])]);
+  all.forEach(n=>{ const m=/^НФНФ-(\d+)$/.exec(n); if(m) max=Math.max(max,+m[1]); });
+  return 'НФНФ-'+String(max+1).padStart(6,'0');
 }
 function numNext(ch, cfg, dateIso){
   cfg=cfg||window._numCfg||{}; if(!cfg.on) return null;
+  if(!numIsNew(dateIso)) return numLegacyNext();
   const st=Math.max(1,parseInt(cfg.start)||1), yd=String(numYearDigit(dateIso));
   const lets=NUM_CHANNELS.map(([id])=>numLetters(id,cfg).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
   const re=new RegExp('^(?:'+lets.join('|')+')-?\\s?(\\d)(\\d{4})$');
@@ -45135,18 +45143,18 @@ function numOpen(){
     <td class="nm-pv" style="font-family:'IBM Plex Mono',monospace;color:var(--accent);white-space:nowrap"></td></tr>`).join('');
   ov.innerHTML=`<div class="modal" style="max-width:560px"><div class="modal-header"><div class="modal-title">🔢 Нумерация заказов</div><button class="modal-close" onclick="document.getElementById('num-overlay').remove()">✕</button></div>
     <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="nm-on" ${cfg.on?'checked':''} onchange="numPreview()"> <b>Включить нумерацию по каналам</b></label>
-    <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px;font-size:13px">Начать с № <input id="nm-st" type="number" min="1" value="${cfg.start||1}" style="width:90px" oninput="numPreview()"> <span style="color:var(--text3)">номер 5 цифр: первая — код года, дальше 0001…</span></div>
-    <div style="font-size:12px;color:var(--text3);margin-bottom:8px;line-height:1.5">Номер из 5 цифр: первая — код года (2027 → 7, 2028 → 8; с декабря заказы идут уже на следующий год), остальные 4 — сквозной номер с 0001 в начале каждого года. Цифры не повторяются между каналами (АС-70005, АР-70006, ШН-70007). Буквы показывают канал. Если заказы с этими буквами уже есть, нумерация продолжится после самого большого номера. Без флажка заказы нумеруются как раньше (МО-…).</div>
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px;font-size:13px">Начать с № <input id="nm-st" type="number" min="1" value="${cfg.start||1}" style="width:90px" oninput="numPreview()"> <span style="color:var(--text3)">срок изготовления 2027 → АС-70001…; срок 2026 → НФНФ-000…</span></div>
+    <div style="font-size:12px;color:var(--text3);margin-bottom:8px;line-height:1.5">Номер зависит от <b>года срока изготовления</b> заказа: срок 2027 → 5 цифр, первая — код года (7), остальные 4 — сквозной номер с 0001 (АС-70001); срок 2028 → 8…; заказы со сроком 2026 и ранее продолжают нумерацию НФНФ-000ХХХ по порядку. Цифры не повторяются между каналами (АС-70005, АР-70006, ШН-70007). Буквы показывают канал. Если заказы с этими буквами уже есть, нумерация продолжится после самого большого номера. Без флажка заказы нумеруются как раньше (МО-…).</div>
     <table class="data-table"><thead><tr><th>Канал</th><th>Буквы</th><th>Следующий заказ получит</th></tr></thead><tbody>${rows}</tbody></table>
     <div id="num-err" style="color:var(--red);font-size:12px;min-height:16px;margin-top:6px"></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn btn-ghost" onclick="document.getElementById('num-overlay').remove()">Отмена</button><button class="btn btn-primary" onclick="numSave()">Сохранить</button></div></div>`;
+    <div style="display:flex;gap:8px;justify-content:space-between;margin-top:8px"><button class="btn btn-ghost" onclick="numRenumOpen()" title="Присвоить новые номера уже существующим заказам со сроком 2027 года и позже">🔁 Перенумеровать заказы 2027…</button><span style="display:flex;gap:8px"><button class="btn btn-ghost" onclick="document.getElementById('num-overlay').remove()">Отмена</button><button class="btn btn-primary" onclick="numSave()">Сохранить</button></span></div></div>`;
   document.body.appendChild(ov); numPreview();
 }
 function numReadCfg(){
   const cfg={on:!!document.getElementById('nm-on')?.checked,start:parseInt(document.getElementById('nm-st')?.value)||1,width:4,letters:{}};
   document.querySelectorAll('#num-overlay tbody tr').forEach(tr=>{ cfg.letters[tr.dataset.ch]=tr.querySelector('.nm-let').value.trim().toUpperCase(); }); return cfg;
 }
-function numPreview(){ const cfg=numReadCfg(); document.querySelectorAll('#num-overlay tbody tr').forEach(tr=>{ tr.querySelector('.nm-pv').textContent=cfg.on?numNext(tr.dataset.ch,cfg):'МО-…'; }); }
+function numPreview(){ const cfg=numReadCfg(); document.querySelectorAll('#num-overlay tbody tr').forEach(tr=>{ tr.querySelector('.nm-pv').textContent=cfg.on?('срок 2027: '+numNext(tr.dataset.ch,cfg,'2027-06-01')+' · срок 2026: '+numNext(tr.dataset.ch,cfg,'2026-12-31')):'МО-…'; }); }
 async function numSave(){
   const cfg=numReadCfg(), err=document.getElementById('num-err'); err.textContent='';
   const seen={}; for(const [id,l] of Object.entries(cfg.letters)){ if(!l){ err.textContent='Укажите буквы для каждого канала'; return; } if(seen[l]){ err.textContent='Буквы «'+l+'» повторяются у двух каналов'; return; } seen[l]=1; }
@@ -45154,6 +45162,49 @@ async function numSave(){
   try{ await sbUpsert('app_settings',[{key:'order_numbering',value:{cfg},updated_at:new Date().toISOString()}],'key'); }
   catch(e){ err.textContent='Сохранено только на этом компьютере (нет таблицы app_settings): '+e.message; return; }
   document.getElementById('num-overlay').remove(); alert('Нумерация сохранена.');
+}
+// ===== Перенумерация существующих заказов со сроком 2027+ (старый номер сохраняется в общем описании) =====
+function numDeadlineYear(o){ const m=/(\d{4})\s*$/.exec(o.date||'')||/^(\d{4})/.exec(o.date||''); return m?+m[1]:0; }
+function numRenumPlan(){
+  const cfg=window._numCfg||{}; const lets=NUM_CHANNELS.map(([id])=>numLetters(id,cfg).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  const re=new RegExp('^(?:'+lets.join('|')+')-?\\s?(\\d)(\\d{4})$');
+  const maxBy={}; (ordersData||[]).forEach(o=>{ const m=re.exec(o.num||''); if(m) maxBy[m[1]]=Math.max(maxBy[m[1]]||0,+m[2]); });
+  const dKey=o=>{ const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(o.date||''); return m?m[3]+m[2]+m[1]:'0'; };
+  const list=(ordersData||[]).filter(o=>numDeadlineYear(o)>=NUM_NEW_FROM && !re.test(o.num||'')).sort((a,b)=>dKey(a).localeCompare(dKey(b))||String(a.num).localeCompare(String(b.num),'ru',{numeric:true}));
+  return list.map(o=>{ const yd=String(numDeadlineYear(o)%10); maxBy[yd]=(maxBy[yd]||Math.max(0,(parseInt(cfg.start)||1)-1))+1; return {o,old:o.num,nw:numLetters(o.channel||'office',cfg)+'-'+yd+String(maxBy[yd]).padStart(4,'0')}; });
+}
+function numRenumOpen(){
+  const cfg=window._numCfg||{}; const er=document.getElementById('num-err');
+  if(!cfg.on){ if(er) er.textContent='Сначала включите нумерацию и нажмите «Сохранить», затем откройте перенумерацию'; return; }
+  const plan=numRenumPlan(); window._numPlan=plan;
+  let ov=document.getElementById('renum-overlay'); if(ov) ov.remove();
+  ov=document.createElement('div'); ov.id='renum-overlay'; ov.className='modal-overlay open';
+  ov.innerHTML=`<div class="modal" style="max-width:640px"><div class="modal-header"><div class="modal-title">🔁 Перенумерация заказов со сроком 2027+</div><button class="modal-close" onclick="document.getElementById('renum-overlay').remove()">✕</button></div>
+  <div style="font-size:13px;line-height:1.5;margin-bottom:8px">${plan.length?`Будет перенумеровано заказов: <b>${plan.length}</b>. Номера обновятся во всех связанных документах (позиции, платежи, реализация, рабочий лист производства, заявки на материал, прогресс производства). Прежний номер запишется в «Общее описание заказа» («Прежний номер: …»). Пропуски в нумерации НФНФ — это нормально. <b>Сделайте резервную копию базы перед запуском.</b>`:'Нет заказов для перенумерации — у всех заказов со сроком 2027+ уже новые номера.'}</div>
+  <div style="max-height:320px;overflow:auto"><table class="data-table"><thead><tr><th>Срок</th><th>Был</th><th>Станет</th><th>Покупатель</th></tr></thead><tbody>${plan.map(x=>`<tr><td>${x.o.date||''}</td><td>${x.old}</td><td><b>${x.nw}</b></td><td>${(x.o.customer||'').replace(/</g,'&lt;')}</td></tr>`).join('')}</tbody></table></div>
+  <div id="renum-st" style="font-size:12px;min-height:16px;margin-top:6px"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn btn-ghost" onclick="document.getElementById('renum-overlay').remove()">Закрыть</button>${plan.length?'<button class="btn btn-primary" id="renum-go" onclick="numRenumRun()">Перенумеровать</button>':''}</div></div>`;
+  document.body.appendChild(ov);
+}
+async function numRenumRun(){
+  const plan=window._numPlan||[]; if(!plan.length) return;
+  if(!confirm('Перенумеровать '+plan.length+' заказов? Действие нельзя отменить автоматически (прежние номера останутся в описании заказов).')) return;
+  const st=document.getElementById('renum-st'), btn=document.getElementById('renum-go'); if(btn) btn.disabled=true;
+  let done=0; const bad=[]; const log=[];
+  for(const x of plan){
+    st.style.color='var(--text3)'; st.textContent='Перенумерация '+(done+1)+' из '+plan.length+': '+x.old+' → '+x.nw+'…';
+    try{
+      const w=await renameOrderNumber(x.old,x.nw);
+      x.o.num=x.nw; const note='Прежний номер: '+x.old; x.o.comment=(x.o.comment?x.o.comment+'\n':'')+note;
+      try{ await sbPatch('orders','num=eq.'+encodeURIComponent(x.nw),{comment:x.o.comment}); }catch(e){ w.push('orders.comment'); }
+      if(w.length) bad.push(x.old+' → '+x.nw+' (не обновлено: '+w.join(', ')+')');
+      log.push(x.old+' → '+x.nw); done++;
+    }catch(e){ bad.push(x.old+': '+e.message); }
+  }
+  try{ await sbUpsert('app_settings',[{key:'order_renum_log_'+Date.now(),value:{log},updated_at:new Date().toISOString()}],'key'); }catch(e){}
+  st.style.color=bad.length?'var(--red)':'var(--green)';
+  st.innerHTML='Готово: '+done+' из '+plan.length+'.'+(bad.length?'<br>Проблемы:<br>'+bad.join('<br>'):'');
+  try{ if(typeof renderOrders==='function') renderOrders(); }catch(e){}
 }
 function nextAutoOrderNum(ch,dateIso){
   const _cn=numNext(ch||'office',null,dateIso); if(_cn) return _cn;
@@ -45363,14 +45414,14 @@ async function _saveCustOrderInner(){
     return;
   }
   try{ await numRefreshTaken(); }catch(e){}
-  let num = typedNum || nextAutoOrderNum(channel,coToday());
+  let num = typedNum || nextAutoOrderNum(channel,date);
   // Проверка в самой базе: номер не должен уже существовать (заказ другого пользователя мог появиться только что)
   try{
     for(let k=0;k<50;k++){
       const ex=await sbFetch('orders','select=num&num=eq.'+encodeURIComponent(num));
       if(!(ex&&ex.length)) break;
       if(typedNum){ err.textContent='Заказ с номером '+typedNum+' уже есть в базе — укажите другой номер или оставьте поле пустым'; return; }
-      window._numTaken.add(num); num=nextAutoOrderNum(channel,coToday());
+      window._numTaken.add(num); num=nextAutoOrderNum(channel,date);
     }
   }catch(e){ console.warn('Проверка номера в базе не выполнена:',e.message); }
   const dateStr=new Date(date).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'});
