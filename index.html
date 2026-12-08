@@ -44575,9 +44575,9 @@ function buildItemRow(id, mode){
       '<button class="remove-item-btn" onclick="removeOrderItemRow(\''+id+'\')" title="Удалить">✕</button>'+
     '</div>'+
     '<div style="background:var(--bg3);border-radius:8px;padding:10px 12px;margin-bottom:8px;font-size:12px">'+
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">'+
+      '<div style="display:flex;justify-content:flex-start;gap:10px;align-items:center;margin-bottom:6px">'+
         '<span style="font-weight:600;color:var(--text2)">Наценки / Скидки</span>'+
-        '<button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="addSurchargeRow(\''+id+'\')">+ Добавить</button>'+
+        '<button class="btn btn-primary btn-sm" style="font-size:11px" onclick="addSurchargeRow(\''+id+'\')" title="Добавить строку скидки или наценки к этому товару">+ Добавить скидку / наценку</button>'+
       '</div>'+
       '<div id="surcharges-'+id+'"></div>'+
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">'+
