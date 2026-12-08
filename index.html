@@ -45169,7 +45169,7 @@ function numRenumPlan(){
   const cfg=window._numCfg||{}; const lets=NUM_CHANNELS.map(([id])=>numLetters(id,cfg).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
   const re=new RegExp('^(?:'+lets.join('|')+')-?\\s?(\\d)(\\d{4})$');
   const maxBy={}; (ordersData||[]).forEach(o=>{ const m=re.exec(o.num||''); if(m) maxBy[m[1]]=Math.max(maxBy[m[1]]||0,+m[2]); });
-  const dKey=o=>{ const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(o.date||''); return m?m[3]+m[2]+m[1]:'0'; };
+  const dKey=o=>{ const m=/^(\d{2})\.(\d{2})\.(\d{4})$/.exec(o.createdDate||o.date||''); return m?m[3]+m[2]+m[1]:'0'; };
   const list=(ordersData||[]).filter(o=>numDeadlineYear(o)>=NUM_NEW_FROM && !re.test(o.num||'')).sort((a,b)=>dKey(a).localeCompare(dKey(b))||String(a.num).localeCompare(String(b.num),'ru',{numeric:true}));
   return list.map(o=>{ const yd=String(numDeadlineYear(o)%10); maxBy[yd]=(maxBy[yd]||Math.max(0,(parseInt(cfg.start)||1)-1))+1; return {o,old:o.num,nw:numLetters(o.channel||'office',cfg)+'-'+yd+String(maxBy[yd]).padStart(4,'0')}; });
 }
@@ -45180,8 +45180,8 @@ function numRenumOpen(){
   let ov=document.getElementById('renum-overlay'); if(ov) ov.remove();
   ov=document.createElement('div'); ov.id='renum-overlay'; ov.className='modal-overlay open';
   ov.innerHTML=`<div class="modal" style="max-width:640px"><div class="modal-header"><div class="modal-title">🔁 Перенумерация заказов со сроком 2027+</div><button class="modal-close" onclick="document.getElementById('renum-overlay').remove()">✕</button></div>
-  <div style="font-size:13px;line-height:1.5;margin-bottom:8px">${plan.length?`Будет перенумеровано заказов: <b>${plan.length}</b>. Номера обновятся во всех связанных документах (позиции, платежи, реализация, рабочий лист производства, заявки на материал, прогресс производства). Прежний номер запишется в «Общее описание заказа» («Прежний номер: …»). Пропуски в нумерации НФНФ — это нормально. <b>Сделайте резервную копию базы перед запуском.</b>`:'Нет заказов для перенумерации — у всех заказов со сроком 2027+ уже новые номера.'}</div>
-  <div style="max-height:320px;overflow:auto"><table class="data-table"><thead><tr><th>Срок</th><th>Был</th><th>Станет</th><th>Покупатель</th></tr></thead><tbody>${plan.map(x=>`<tr><td>${x.o.date||''}</td><td>${x.old}</td><td><b>${x.nw}</b></td><td>${(x.o.customer||'').replace(/</g,'&lt;')}</td></tr>`).join('')}</tbody></table></div>
+  <div style="font-size:13px;line-height:1.5;margin-bottom:8px">${plan.length?`Будет перенумеровано заказов: <b>${plan.length}</b>. Порядок — по дате поступления заказа (кто раньше принят, тот получает меньший номер); код года — по сроку изготовления. Номера обновятся во всех связанных документах (позиции, платежи, реализация, рабочий лист производства, заявки на материал, прогресс производства). Прежний номер запишется в «Общее описание заказа» («Прежний номер: …»). Пропуски в нумерации НФНФ — это нормально. <b>Сделайте резервную копию базы перед запуском.</b>`:'Нет заказов для перенумерации — у всех заказов со сроком 2027+ уже новые номера.'}</div>
+  <div style="max-height:320px;overflow:auto"><table class="data-table"><thead><tr><th>Принят / срок</th><th>Был</th><th>Станет</th><th>Покупатель</th></tr></thead><tbody>${plan.map(x=>`<tr><td>${x.o.createdDate||'—'} / ${x.o.date||''}</td><td>${x.old}</td><td><b>${x.nw}</b></td><td>${(x.o.customer||'').replace(/</g,'&lt;')}</td></tr>`).join('')}</tbody></table></div>
   <div id="renum-st" style="font-size:12px;min-height:16px;margin-top:6px"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn btn-ghost" onclick="document.getElementById('renum-overlay').remove()">Закрыть</button>${plan.length?'<button class="btn btn-primary" id="renum-go" onclick="numRenumRun()">Перенумеровать</button>':''}</div></div>`;
   document.body.appendChild(ov);
