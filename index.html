@@ -45466,7 +45466,7 @@ function renderOrderModalInfo(){
     const label = STATUS_LABELS[it.status]||it.status||'—';
     const prog  = it.progress||0;
     return `<tr>
-      <td style="font-weight:500">${posBadge(_ix+1)}${it.name||'—'}</td>
+      <td style="font-weight:500">${posBadge(_ix+1)}${it.name||'—'}${(it.attributes&&it.attributes['Реставрация'])?`<div style="font-size:11px;font-weight:400;color:var(--amber,#f5a623);margin-top:2px">🔧 Реставрация${String(it.attributes['Реставрация']).replace(/^да\s*/i,'')?' '+String(it.attributes['Реставрация']).replace(/^да\s*/i,'').replace(/</g,'&lt;'):''}${it.attributes['Дефект / работы']?' · '+String(it.attributes['Дефект / работы']).replace(/</g,'&lt;'):''}</div>`:((it.attributes&&it.attributes['Услуга'])?'<div style="font-size:11px;font-weight:400;color:var(--accent);margin-top:2px">➕ Доп. услуга</div>':'')}</td>
       <td style="text-align:right;font-family:monospace">${it.qty||1} ${it.unit||'шт'}</td>
       <td style="text-align:right;font-family:monospace">${fmt(it.price||0)}</td>
       <td style="text-align:right;font-family:monospace;font-weight:600">${fmt(itTotal)}</td>
@@ -45796,6 +45796,13 @@ function selectEditCatalogItem(rowId,k){
   if(cs && p.category){ let opt=[...cs.options].find(o=>o.value===p.category); if(!opt){ opt=document.createElement('option'); opt.value=p.category; opt.textContent=p.category; cs.appendChild(opt); } cs.value=p.category; onEditItemCategoryChange(rowId); }
   drop.style.display='none'; updateEditOrderTotal();
 }
+// Плашка с пометкой «Реставрация» / «Доп. услуга» (основа, дефект) — чтобы позиция была узнаваема
+function itemKindBanner(attrs){
+  attrs=attrs||{}; const E=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  if(attrs['Реставрация']) return `<div class="item-kind-banner" style="margin:0 0 8px;padding:7px 10px;border-radius:8px;background:rgba(245,166,35,.14);border-left:3px solid var(--amber,#f5a623);font-size:12px;line-height:1.5"><b>🔧 Реставрация</b> · ${E(String(attrs['Реставрация']).replace(/^да\s*·?\s*/i,'')||'исходный заказ не указан')}${attrs['Дефект / работы']?`<br><b>Что делаем / дефект:</b> ${E(attrs['Дефект / работы'])}`:''}</div>`;
+  if(attrs['Услуга']) return `<div class="item-kind-banner" style="margin:0 0 8px;padding:7px 10px;border-radius:8px;background:rgba(80,140,255,.12);border-left:3px solid var(--accent);font-size:12px"><b>➕ Дополнительная услуга</b> (не идёт в производство)</div>`;
+  return '';
+}
 function addEditOrderItemRow(item, idx){
   const container=document.getElementById('eo-items');
   const rowId='eo-item-'+(idx!==undefined?idx:Date.now()+Math.random());
@@ -45819,6 +45826,7 @@ function addEditOrderItemRow(item, idx){
   const categoryOptions='<option value="">—</option>'+_cats.map(c=>`<option value="${c}" ${category===c?'selected':''}>${c}</option>`).join('');
   const _free=!!(item&&(item._free||(item.attributes&&(item.attributes['Услуга']||item.attributes['Реставрация']))));
   div.innerHTML=`
+    ${itemKindBanner(attributes)}
     <div class="item-card-main edit-mode">
       <div style="position:relative"><label class="label">Товар <span style="font-weight:400;color:var(--text3)">(начните вводить — подскажет из каталога)</span></label><input type="text" placeholder="Наименование" class="eoi-name" autocomplete="off" value="${(name||'').replace(/"/g,'&quot;')}" oninput="onEditCatalogSearch(this,'${rowId}')">
         <div class="catalog-dropdown" id="edrop-${rowId}" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--bg2);border:1px solid var(--border);border-radius:8px;z-index:999;max-height:220px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.3)"></div></div>
