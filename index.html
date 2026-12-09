@@ -44640,7 +44640,7 @@ function addSurchargeRow(itemId, type2, pct, isDiscount, fixedAmt){
   row.appendChild(lbl2);
 
   // Type select
-  var sel=document.createElement('select'); sel.style.fontSize='12px';
+  var sel=document.createElement('select'); sel.style.cssText='font-size:12px;width:auto;max-width:230px;justify-self:start';
   sel.onchange=function(){onSurchargeTypeChange(sel,sid,itemId);};
   SURCHARGE_TYPES.forEach(function(s){
     var o=document.createElement('option'); o.value=s.id; o.dataset.pct=s.pct; o.dataset.kind=s.kind||'markup'; if(s.promoId) o.dataset.promo=s.promoId;
@@ -44740,7 +44740,7 @@ function calcItemPrice(itemId){
   if(ltEl) ltEl.textContent=fmt(finalPrice*qty);
   if(qdEl) qdEl.textContent=qty+' шт';
   if(fmlaEl && formulaParts.length>1){
-    fmlaEl.innerHTML = formulaParts.join(' → ') + ` = <b>${fmt(finalPrice)}</b>`;
+    fmlaEl.innerHTML = formulaParts.join(' → ') + ` = <b>${fmt(finalPrice)}</b>` + (qty>1?` × ${qty} шт = <b>${fmt(finalPrice*qty)}</b>`:'') + `<div style="margin-top:3px;color:var(--text2)">Итого по заказу (все товары): <b id="formula-ord-${itemId}"></b></div>`;
     fmlaEl.style.display='';
   } else if(fmlaEl){
     fmlaEl.style.display='none';
@@ -44768,6 +44768,7 @@ function updateOrderTotal(){
   });
   const el=document.getElementById('co-total');
   if(el) el.textContent=fmtCurrency(total);
+  document.querySelectorAll('[id^="formula-ord-"]').forEach(x=>{ x.textContent=fmtCurrency(total); });
 }
 
 // ===== ORDER FORM CASCADE LOGIC =====
@@ -45977,13 +45978,13 @@ async function editAdjToggle(rowId){
   row.dataset.cur=price;   // следующая скидка/наценка считается от текущей цены (накладывается поверх предыдущих)
   box.innerHTML='<div style="margin-bottom:6px">'+(row.dataset.adjNote?'Текущая цена (поверх уже применённых):':'База:')+' <b id="eadjb-'+rowId+'"></b></div>'+
     '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'+
-    '<select id="eadjt-'+rowId+'" onchange="editAdjType(\''+rowId+'\')" style="font-size:12px">'+opts+'</select>'+
+    '<select id="eadjt-'+rowId+'" onchange="editAdjType(\''+rowId+'\')" style="font-size:12px;width:auto;max-width:230px;flex:0 0 auto">'+opts+'</select>'+
     '<label><input type="radio" name="eadjk-'+rowId+'" value="discount" onchange="editAdjCalc(\''+rowId+'\')"> скидка</label>'+
     '<label><input type="radio" name="eadjk-'+rowId+'" value="markup" checked onchange="editAdjCalc(\''+rowId+'\')"> наценка</label>'+
     '% <input type="number" id="eadjp-'+rowId+'" min="0" max="100" step="0.5" value="0" style="width:70px" oninput="editAdjCalc(\''+rowId+'\')">'+
     'или ₸ <input type="number" id="eadjf-'+rowId+'" min="0" value="" style="width:100px" oninput="editAdjCalc(\''+rowId+'\')">'+
     '</div>'+(row.dataset.adjNote?'<label style="display:block;margin-top:6px"><input type="checkbox" id="eadjo-'+rowId+'" onchange="editAdjCalc(\''+rowId+'\')"> считать % от исходной цены (₸'+Math.round(parseFloat(row.dataset.base)||0).toLocaleString('ru-RU')+'), а не от текущей — иначе проценты идут последовательно</label>':'')+
-    '<div style="margin-top:6px">Итого за единицу: <b id="eadjr-'+rowId+'"></b></div>'+
+    '<div style="margin-top:6px">Итого за единицу: <b id="eadjr-'+rowId+'"></b><div id="eadjx-'+rowId+'" style="margin-top:3px"></div><div id="eadjw-'+rowId+'" style="display:none;margin-top:4px;color:var(--amber);font-weight:600">⚠ Расчёт ещё не применён к цене — нажмите «Применить»</div></div>'+
     '<div style="margin-top:6px;display:flex;gap:6px"><button class="btn btn-primary btn-sm" onclick="editAdjApply(\''+rowId+'\')">Применить</button><button class="btn btn-ghost btn-sm" onclick="editAdjReset(\''+rowId+'\')">Вернуть базовую цену</button></div>';
   box.style.display='';
   editAdjType(rowId);
@@ -46002,6 +46003,9 @@ function editAdjCalc(rowId){
   const delta=fx>0?fx:pbase*pct/100, fin=Math.max(0,Math.round(base+(disc?-delta:delta)));
   const f=n=>'₸'+Math.round(n).toLocaleString('ru-RU');
   document.getElementById('eadjb-'+rowId).textContent=f(base); document.getElementById('eadjr-'+rowId).textContent=f(fin);
+  const q=parseFloat(row.querySelector('.eoi-qty').value)||0; let oth=0; document.querySelectorAll('#eo-items .item-card').forEach(r=>{ if(r!==row) oth+=(parseFloat(r.querySelector('.eoi-qty').value)||0)*(parseFloat(r.querySelector('.eoi-price').value)||0); });
+  const ex=document.getElementById('eadjx-'+rowId); if(ex) ex.innerHTML=(q>1?'Сумма позиции ('+q+' шт): <b>'+f(fin*q)+'</b> · ':'')+'Итого по заказу (все товары): <b>'+f(oth+fin*q)+'</b>';
+  const pend=(pct>0||fx>0)&&fin!==Math.round(parseFloat(row.querySelector('.eoi-price').value)||0); const wn=document.getElementById('eadjw-'+rowId); if(wn) wn.style.display=pend?'':'none';
   row.dataset.adjTmp=JSON.stringify({fin,desc:(disc?'−':'+')+(fx>0?f(fx):pct+'%'+(orig?' от исходной':''))+(disc?' скидка':' наценка')+' ('+(document.getElementById('eadjt-'+rowId).selectedOptions[0]||{}).text+')'});
 }
 function editAdjApply(rowId){
@@ -46013,7 +46017,8 @@ function editAdjApply(rowId){
 function editAdjNote(rowId){
   const row=document.getElementById(rowId), n=document.getElementById('eadjn-'+rowId); if(!row||!n) return;
   const price=parseFloat(row.querySelector('.eoi-price').value)||0;
-  if(row.dataset.adjNote){ n.textContent='💲 '+row.dataset.adjNote+' = ₸'+Math.round(price).toLocaleString('ru-RU'); n.style.display=''; }
+  if(row.dataset.adjNote){ const q=parseFloat(row.querySelector('.eoi-qty').value)||0; let tot=0; document.querySelectorAll('#eo-items .item-card').forEach(r=>{ tot+=(parseFloat(r.querySelector('.eoi-qty').value)||0)*(parseFloat(r.querySelector('.eoi-price').value)||0); });
+    n.textContent='💲 '+row.dataset.adjNote+' = ₸'+Math.round(price).toLocaleString('ru-RU')+(q>1?' × '+q+' шт = ₸'+Math.round(price*q).toLocaleString('ru-RU'):'')+' · итого по заказу: ₸'+Math.round(tot).toLocaleString('ru-RU'); n.style.display=''; }
   else { n.textContent=''; n.style.display='none'; }
 }
 function editAdjReset(rowId){
@@ -46138,10 +46143,28 @@ async function renameOrderNumber(oldNum, newNum){
   return warnings;
 }
 
+// Позиции, где скидку/наценку рассчитали, но не нажали «Применить»
+function editAdjPending(){
+  const out=[];
+  document.querySelectorAll('#eo-items .item-card').forEach(row=>{
+    const box=row.querySelector('.eoi-adj'); if(!box||box.style.display==='none'||!row.dataset.adjTmp) return;
+    let t; try{ t=JSON.parse(row.dataset.adjTmp); }catch(e){ return; }
+    const cur=Math.round(parseFloat(row.querySelector('.eoi-price').value)||0);
+    const pct=parseFloat((row.querySelector('[id^="eadjp-"]')||{}).value)||0, fx=parseFloat((row.querySelector('[id^="eadjf-"]')||{}).value)||0;
+    if((pct>0||fx>0) && t.fin!==cur) out.push({row,t,name:(row.querySelector('.eoi-name')||{}).value||'позиция'});
+  });
+  return out;
+}
 async function saveEditedOrder(){
   const order=ordersData.find(o=>o.num===editingOrderNum);
   if(!order) return;
   const err=document.getElementById('editorder-form-error');
+  const _pend=editAdjPending();
+  if(_pend.length){
+    const lst=_pend.map(x=>'• '+x.name+' → ₸'+x.t.fin.toLocaleString('ru-RU')+' за ед.').join('\n');
+    if(confirm('Вы рассчитали скидку/наценку, но не нажали «Применить»:\n'+lst+'\n\nОК — применить расчёт и сохранить заказ.\nОтмена — вернуться к заказу (цена пока прежняя).')){ _pend.forEach(x=>editAdjApply(x.row.id)); }
+    else return;
+  }
 
   // Смена номера заказа
   const newNumVal=(document.getElementById('eo-num')?.value||'').trim();
