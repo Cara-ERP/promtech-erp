@@ -9190,7 +9190,7 @@ window.onerror = function(msg, src, line, col){
     <div style="display:flex;gap:8px;margin:14px 0 6px;flex-wrap:wrap;align-items:center">
       <span style="font-weight:600;font-size:13px">Позиции накладной</span>
       <button class="btn btn-ghost btn-sm" onclick="swOpenOrderPicker()">+ Из заказа</button>
-      <button class="btn btn-ghost btn-sm" onclick="swAddFreeLine()">+ Строка без заказа</button>
+      <button class="btn btn-ghost btn-sm" onclick="swAddFreeLine()" title="Товар из каталога со скидкой/наценкой или произвольный товар / услуга">+ Строка без заказа (каталог / произвольный)</button>
       <label style="font-size:12px;color:var(--text3);display:flex;gap:4px;align-items:center;margin-left:auto"><input type="checkbox" id="sw-all-short" onchange="swSetAllShort(this.checked)"> сократить все характеристики</label>
     </div>
 
@@ -36137,23 +36137,64 @@ function swAddPickedItems(){
 }
 function swSyncHeaderFromInputs(){}
 function swAddFreeLine(){
-  _swEdit.lines.push({order_num:'',item_no:'',item_name:'',attrs:'',attrs_short:false,unit:'шт',qty:1,price:0,line_kind:'sale'});
+  _swEdit.lines.push({order_num:'',item_no:'',item_name:'',attrs:'',attrs_short:false,unit:'шт',qty:1,price:0,line_kind:'sale',_mode:'catalog'});
   swRenderLines();
+}
+// ── Строка без заказа: товар из каталога + скидка/наценка, либо произвольный товар / услуга ──
+function swCatMode(l){ return !(l.order_num||'').trim() && l._mode==='catalog'; }
+function swCatDatalist(){
+  let dl=document.getElementById('sw-cat-dl'); if(!dl){ dl=document.createElement('datalist'); dl.id='sw-cat-dl'; document.body.appendChild(dl); }
+  if(dl.dataset.n!==String((catalogData||[]).length)){ dl.dataset.n=String((catalogData||[]).length); dl.innerHTML=(catalogData||[]).map(c=>'<option value="'+swEsc(c.name||'')+'">').join(''); }
+}
+function swCatPick(i,v){
+  const l=_swEdit.lines[i]; if(!l) return; l.item_name=String(v||'').trim();
+  const c=(catalogData||[]).find(x=>String(x.name||'').trim()===l.item_name);
+  if(c){
+    const k=(typeof coPriceKind==='function')?coPriceKind():'retail';
+    const pr=+c.price_retail||0, pw=+c.price_wholesale||0; l._base=(k==='wholesale'&&pw>0)?pw:pr;
+    l.unit=c.unit||l.unit||'шт'; l._adjP=0; l._adjK='discount'; l._adjT=''; l.price=l._base;
+  } else { l._base=0; }
+  swRenderLines();
+}
+function swAdjHtml(i,l){
+  try{ if(typeof coRefreshSurcharges==='function') coRefreshSurcharges(); }catch(e){}
+  const opts=(typeof SURCHARGE_TYPES!=='undefined'?SURCHARGE_TYPES:[]).map(t=>`<option value="${t.id}" ${l._adjT===t.id?'selected':''}>${swEsc(t.label)}</option>`).join('');
+  return `<div style="margin-top:4px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:11px;display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+    <span>По каталогу: <b>${swFmt(l._base)}</b></span>
+    <select style="font-size:11px;width:auto;max-width:170px" onchange="swAdjType(${i},this.value)"><option value="">скидка / наценка…</option>${opts}</select>
+    <select style="font-size:11px;width:auto" onchange="swAdjSet(${i},'_adjK',this.value)"><option value="discount" ${l._adjK!=='markup'?'selected':''}>скидка</option><option value="markup" ${l._adjK==='markup'?'selected':''}>наценка</option></select>
+    <input type="number" min="0" max="100" step="0.5" value="${l._adjP||0}" style="width:56px;font-size:11px" oninput="swAdjSet(${i},'_adjP',this.value,true)">%
+    ${(+l._adjP>0)?`<span style="color:var(--text3)">= ${swFmt(l.price)}</span>`:''}</div>`;
+}
+function swAdjType(i,id){
+  const l=_swEdit.lines[i]; if(!l) return; const t=(typeof SURCHARGE_TYPES!=='undefined'?SURCHARGE_TYPES:[]).find(x=>String(x.id)===String(id)); l._adjT=id||'';
+  if(t){ l._adjP=+t.pct||0; l._adjK=(t.kind==='discount')?'discount':'markup'; }
+  swAdjApply(i); swRenderLines();
+}
+function swAdjSet(i,f,v,noRender){
+  const l=_swEdit.lines[i]; if(!l) return; l[f]=(f==='_adjP')?(parseFloat(v)||0):v; swAdjApply(i); if(!noRender) swRenderLines(); else { const c=document.getElementById('sw-amt-'+i); if(c) c.textContent=swFmt(l.qty*l.price); swUpdateTotal(); }
+}
+function swAdjApply(i){
+  const l=_swEdit.lines[i]; if(!l||!(l._base>0)) return; const p=(+l._adjP||0)/100;
+  l.price=Math.max(0,Math.round(l._base*(l._adjK==='markup'?1+p:1-p)));
 }
 function swSetAllShort(on){ _swEdit.lines.forEach(l=>l.attrs_short=on); swRenderLines(); }
 function swRenderLines(){
+  swCatDatalist();
   const tb=document.getElementById('sw-lines');
   tb.innerHTML=_swEdit.lines.map((l,i)=>`<tr>
-    <td><input value="${swEsc(l.order_num)}" style="width:100%;font-size:12px" placeholder="без заказа" oninput="swLineSet(${i},'order_num',this.value)">
+    <td><input value="${swEsc(l.order_num)}" style="width:100%;font-size:12px" placeholder="без заказа" oninput="swLineSet(${i},'order_num',this.value)" onchange="swRenderLines()">
+        ${!(l.order_num||'').trim()?`<select style="width:100%;font-size:11px;margin-top:3px" title="Откуда берётся товар в строке без заказа" onchange="swLineSet(${i},'_mode',this.value);swRenderLines()"><option value="catalog" ${(l._mode||'custom')==='catalog'?'selected':''}>📚 Из каталога</option><option value="custom" ${(l._mode||'custom')!=='catalog'?'selected':''}>✍ Произвольный товар / услуга</option></select>`:''}
         <div style="display:flex;align-items:center;gap:4px;margin-top:3px;font-size:11px;color:var(--text3)">поз. №<input type="number" min="1" step="1" value="${swEsc(l.item_no||'')}" style="width:52px;font-size:12px" title="Порядковый номер товара в заказе" oninput="swLineSet(${i},'item_no',this.value)"></div></td>
-    <td><input value="${swEsc(l.item_name)}" style="width:100%;font-size:13px" oninput="swLineSet(${i},'item_name',this.value)">
+    <td>${swCatMode(l)?`<input value="${swEsc(l.item_name)}" list="sw-cat-dl" placeholder="Начните вводить — подскажет из каталога" style="width:100%;font-size:13px" oninput="swLineSet(${i},'item_name',this.value)" onchange="swCatPick(${i},this.value)">`:`<input value="${swEsc(l.item_name)}" style="width:100%;font-size:13px" oninput="swLineSet(${i},'item_name',this.value)">`}
+        ${swCatMode(l)&&l._base>0?swAdjHtml(i,l):''}
         <select style="width:100%;font-size:11px;margin-top:3px;${(l.line_kind||'sale')!=='sale'?'color:var(--amber)':'color:var(--text3)'}" onchange="swLineSet(${i},'line_kind',this.value);swRenderLines()">${Object.entries(SW_LINE_KINDS).map(([k,v])=>`<option value="${k}" ${(l.line_kind||'sale')===k?'selected':''}>${v}</option>`).join('')}</select></td>
     <td><input value="${swEsc(l.attrs)}" style="width:100%;font-size:12px" oninput="swLineSet(${i},'attrs',this.value)">
         ${l.attrs_short?`<div style="font-size:11px;color:var(--text3)">в печати: ${swEsc(swAttrsShort(l.attrs))}</div>`:''}</td>
     <td style="text-align:center"><input type="checkbox" ${l.attrs_short?'checked':''} onchange="swLineSet(${i},'attrs_short',this.checked);swRenderLines()"></td>
     <td><input value="${swEsc(l.unit)}" style="width:100%;font-size:13px" oninput="swLineSet(${i},'unit',this.value)"></td>
     <td><input type="number" value="${l.qty}" min="0" step="any" style="width:100%;font-size:13px" oninput="swLineSet(${i},'qty',this.value)"></td>
-    <td><input type="number" value="${l.price}" min="0" step="any" style="width:100%;font-size:13px" oninput="swLineSet(${i},'price',this.value)"></td>
+    <td><input type="number" value="${l.price}" min="0" step="any" style="width:100%;font-size:13px" ${swCatMode(l)&&l._base>0&&typeof orderRestricted==='function'&&orderRestricted()?'readonly title="Цену меняйте скидкой / наценкой"':''} oninput="swLineSet(${i},'price',this.value)"></td>
     <td style="text-align:right;font-family:monospace" id="sw-amt-${i}">${swFmt(l.qty*l.price)}</td>
     <td><button class="btn btn-ghost btn-sm" onclick="swRemoveLine(${i})">✕</button></td></tr>`).join('')
     || '<tr><td colspan="9" style="text-align:center;padding:14px;color:var(--text3)">Добавьте позиции из заказа или строку без заказа</td></tr>';
