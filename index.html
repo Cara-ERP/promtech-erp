@@ -5683,6 +5683,8 @@ window.onerror = function(msg, src, line, col){
         <div id="co-promo-banner" style="display:none;margin-bottom:8px;padding:8px 12px;border-radius:8px;background:rgba(245,166,35,.12);border:1px solid var(--amber);font-size:12px"></div>
         <div id="co-items"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;padding:10px;border:1px dashed var(--border);border-radius:8px">
+          <div style="width:100%;font-size:12px;color:var(--text3);line-height:1.5">Нужно ещё что-то в этот заказ? Нажмите кнопку — под последней позицией появится новая:<br>
+            <b>+ Товар</b> — ещё одно изделие (после нажатия выберите: из проекта / из каталога). <b>➕ Доп. услуга</b> — доставка, сборка, подъём (в производство не идёт). <b>🔧 Реставрация</b> — ремонт или перетяжка готовой мебели по тарифу.</div>
           <span style="font-size:12px;color:var(--text3)">Добавить в заказ:</span>
           <button class="btn btn-primary btn-sm" onclick="addOrderItemRow()">+ Товар</button>
           <button class="btn btn-ghost btn-sm" onclick="coAddService()" title="Доставка, упаковка, подъём, сборка и т.п. — не уходит в производство">➕ Доп. услуга</button>
@@ -18630,7 +18632,21 @@ function brgSyncPool(){
 }
 // Цены для ЗП запоминаются по названию изделия: новая строка берёт последнюю цену, которую ставили этой бригаде
 const _brgPK = n => String(n||'').trim().toLowerCase().replace(/\s+/g,' ');
+// Розничная цена изделия, если для этой бригады цену ещё не ставили: 1) каталог (прайс) → 2) утверждённый расчёт в «Проекты и расчёты» → 3) цена позиции в заказе → иначе пусто
+function brgAutoPrice(it){
+  if(!it) return 0; const k=_brgPK(it.name);
+  const c=(catalogData||[]).find(x=>_brgPK(x.name)===k); if(c && +c.price_retail>0) return Math.round(+c.price_retail);
+  const pn=String((it.attributes||{})['Проект']||'').trim();
+  if(pn){
+    const ent=(window._prjShared||[]).find(x=>String(x.p.num||('#'+x.p.id))===pn);
+    if(ent){ const ci=(ent.calc.items||[]); const m=ci.find(i=>_brgPK(i.name)===k)||ci.find(i=>{ const n=_brgPK(i.name); return n&&k&&(n.includes(k)||k.includes(n)); });
+      if(m && +m.price>0) return Math.round(+m.price); }
+  }
+  return +it.price>0?Math.round(+it.price):0;
+}
 async function brgLoadPriceMemo(){
+  try{ if(!catalogLoaded || !(catalogData||[]).length) await loadCatalogFromDB(); }catch(e){}
+  try{ await prjLoadShared(); }catch(e){}
   _brg.priceMemo = {}; const b=_brgBrigade(); if(!b) return;
   try{
     const rows=await sbFetch('brigade_months','select=period,jobs&brigade_id=eq.'+b.id+'&order=period.desc&limit=12')||[];
@@ -18646,7 +18662,7 @@ function brgJobAdd(){ _brg.month.jobs.push({order:'',item:'',qty:1,price:0}); br
 function brgJobDel(i){ _brg.month.jobs.splice(i,1); brgSyncPool(); brgMarkDirty(); renderBrigades(); }
 function brgJobPick(j,idx){
   const o=(ordersData||[]).find(x=>x.num===j.order); const it=o&&o.items?o.items[idx]:null;
-  if(!it) return; j.itemIdx=idx; j.item=it.name||''; j.qty=+it.qty||1; j.price=(_brg.priceMemo||{})[_brgPK(it.name)]||0;
+  if(!it) return; j.itemIdx=idx; j.item=it.name||''; j.qty=+it.qty||1; j.price=(_brg.priceMemo||{})[_brgPK(it.name)]||brgAutoPrice(it);
 }
 function brgJobOrder(i,v){
   const jobs=_brg.month.jobs, j=jobs[i]; const num=String(v||'').trim();
@@ -18655,7 +18671,7 @@ function brgJobOrder(i,v){
   // как в рабочем листе: выбор заказа добавляет все его изделия, лишние строки удаляются кнопкой ✕
   const have=new Set(jobs.filter((x,k)=>k!==i && x.order===o.num && x.itemIdx!=null).map(x=>x.itemIdx));
   const memo=_brg.priceMemo||{};
-  const add=[]; (o.items||[]).forEach((it,k)=>{ if(have.has(k)) return; add.push({order:o.num, itemIdx:k, item:it.name||'', qty:+it.qty||1, price:memo[_brgPK(it.name)]||0}); });
+  const add=[]; (o.items||[]).forEach((it,k)=>{ if(have.has(k)) return; add.push({order:o.num, itemIdx:k, item:it.name||'', qty:+it.qty||1, price:memo[_brgPK(it.name)]||brgAutoPrice(it)}); });
   if(!add.length){ alert('Все изделия заказа '+o.num+' уже в таблице.'); jobs.splice(i,1); }
   else if(add.length>PICK_LIMIT || (document.getElementById('brg-pick-always')||{}).checked){
     // в заказе много позиций (или включён ручной выбор) — предлагаем отметить только нужные
@@ -21457,12 +21473,15 @@ document.addEventListener('keydown',e=>{
   if(!open.length) return;
   let top=open[0], tz=-1;
   open.forEach(m=>{ const z=parseInt(getComputedStyle(m).zIndex)||0; if(z>=tz){ tz=z; top=m; } });
+  if(BRG_NOCLOSE.has(top.id) && !confirm('Закрыть окно? Введённые данные заказа будут потеряны.')){ e.preventDefault(); return; }
   top.classList.remove('open');
   e.preventDefault();
 });
+// Окна ввода заказа: случайный клик мимо окна не закрывает его (раньше терялось всё введённое)
+const BRG_NOCLOSE=new Set(['newCustOrderModal','editOrderModal']);
 function closeModal(id){document.getElementById(id).classList.remove('open')}
 window.addEventListener('click',e=>{
-  if(e.target.classList.contains('modal-overlay') && e.target.id!=='moneyTxModal')
+  if(e.target.classList.contains('modal-overlay') && e.target.id!=='moneyTxModal' && !BRG_NOCLOSE.has(e.target.id))
     e.target.classList.remove('open');
 });
 
@@ -36029,7 +36048,20 @@ function swFillLists(){
   (employeesData||[]).forEach(e=>{ if(/водител/i.test(e.pos||'')) drivers.add(e.name); });
   document.getElementById('sw-drivers-dl').innerHTML=[...drivers].sort().map(c=>`<option value="${swEsc(c)}">`).join('');
 }
+// Каталог и справочник скидок/наценок грузятся сами, без захода в раздел «Каталог»
+let _swRefsBusy=null;
+function swEnsureRefs(){
+  if(_swRefsBusy) return _swRefsBusy;
+  _swRefsBusy=(async()=>{
+    try{ if(!catalogLoaded || !(catalogData||[]).length) await loadCatalogFromDB(); }catch(e){}
+    try{ if(_adjRows===null || _promoRows===null) await coLoadPriceRefs(); else coRefreshSurcharges(); }catch(e){}
+    _swRefsBusy=null;
+    try{ if(document.getElementById('sw-lines') && _swEdit) swRenderLines(); }catch(e){}
+  })();
+  return _swRefsBusy;
+}
 function swOpenDoc(docId){
+  swEnsureRefs();
   document.getElementById('sw-doc-error').textContent='';
   document.getElementById('sw-picker').style.display='none';
   document.getElementById('sw-all-short').checked=false;
@@ -36137,6 +36169,7 @@ function swAddPickedItems(){
 }
 function swSyncHeaderFromInputs(){}
 function swAddFreeLine(){
+  swEnsureRefs();
   _swEdit.lines.push({order_num:'',item_no:'',item_name:'',attrs:'',attrs_short:false,unit:'шт',qty:1,price:0,line_kind:'sale',_mode:'catalog'});
   swRenderLines();
 }
@@ -44469,7 +44502,12 @@ function addOrderItemRow(mode){
     div.id=id;
     div.style.cssText='padding:12px;border:2px dashed var(--border);border-radius:10px;margin-bottom:8px;text-align:center';
     div.innerHTML=
-      '<div style="font-size:12px;color:var(--text3);margin-bottom:10px">Выберите тип товара:</div>'+
+      '<div style="font-size:13px;font-weight:600;margin-bottom:4px">Откуда взять этот товар? Нажмите одну кнопку:</div>'+
+      '<div style="font-size:11.5px;color:var(--text3);margin-bottom:10px;text-align:left;line-height:1.5;max-width:520px;margin-left:auto;margin-right:auto">'+
+        '📐 <b>Из проекта</b> — нестандартное изделие (по размерам клиента): название и цена берутся из утверждённого расчёта.<br>'+
+        '📦 <b>Из каталога</b> — стандартный товар: цена по прайсу.'+
+        (orderRestricted()?'<br>📨 <b>Запросить расчёт</b> — нужного товара нет в каталоге: отправьте запрос на расчёт цены, после утверждения он появится в «Из проекта».':'<br>✏️ <b>Произвольный товар</b> — любое название и любая цена (если нет ни в каталоге, ни в проектах).')+
+      '</div>'+
       '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">'+
         '<button class="btn btn-primary btn-sm" onclick="convertItemRow(\''+id+'\',\'project\')" title="Наименование и цена подставятся из утверждённого проекта">'+
           '📐 Из проекта</button>'+
@@ -44732,7 +44770,13 @@ function addSurchargeRow(itemId, type2, pct, isDiscount, fixedAmt){
   fixInp.value=fixedAmt; fixInp.min=0;
   fixInp.style.cssText='font-size:12px;text-align:right';
   fixInp.oninput=function(){calcItemPrice(itemId);};
-  row.appendChild(fixInp);
+  var fixWrap=document.createElement('div'); fixWrap.style.cssText='display:flex;flex-direction:column;gap:2px';
+  var fmode=document.createElement('select'); fmode.className='sc-fmode'; fmode.style.cssText='font-size:10px;width:auto;padding:1px';
+  fmode.title='Сумма в ₸: на всю позицию (все штуки вместе) или на каждую единицу';
+  fmode.innerHTML='<option value="total">на всю позицию</option><option value="unit">на 1 шт</option>';
+  fmode.onchange=function(){calcItemPrice(itemId);};
+  fixWrap.appendChild(fixInp); fixWrap.appendChild(fmode);
+  row.appendChild(fixWrap);
 
   // Режим расчёта %: от исходной цены (галочка) или последовательно — от текущей
   var lblO=document.createElement('label');
@@ -44783,19 +44827,21 @@ function calcItemPrice(itemId){
     const fixed = parseFloat(sc.querySelector('.sc-fixed')?.value)||0;
     const typeLabel = sc.querySelector('select')?.options[sc.querySelector('select')?.selectedIndex]?.text||'';
     const fromOrig = sc.querySelector('.sc-orig') ? sc.querySelector('.sc-orig').checked : true;
-    const delta = fixed>0 ? fixed : (fromOrig?basePrice:finalPrice)*pct/100;
+    const fTotal = (sc.querySelector('.sc-fmode')||{}).value!=='unit' && qty>1;
+    const delta = fixed>0 ? (fTotal?fixed/qty:fixed) : (fromOrig?basePrice:finalPrice)*pct/100;
+    const fNote = qty>1 ? (fTotal?' на всю позицию':' на 1 шт') : '';
     if(isDiscount){
       finalPrice -= delta;
-      const desc = fixed>0 ? `−₸${Math.round(fixed).toLocaleString('ru-RU')}` : `−${pct}%${fromOrig?'':' посл.'}`;
+      const desc = fixed>0 ? `−₸${Math.round(fixed).toLocaleString('ru-RU')}${fNote}` : `−${pct}%${fromOrig?'':' посл.'}`;
       formulaParts.push(`<span style="color:var(--red)">${desc} скидка${typeLabel?' ('+typeLabel+')':''}</span>`);
     } else {
       finalPrice += delta;
-      const desc = fixed>0 ? `+₸${Math.round(fixed).toLocaleString('ru-RU')}` : `+${pct}%${fromOrig?'':' посл.'}`;
+      const desc = fixed>0 ? `+₸${Math.round(fixed).toLocaleString('ru-RU')}${fNote}` : `+${pct}%${fromOrig?'':' посл.'}`;
       formulaParts.push(`<span style="color:var(--green)">${desc} наценка${typeLabel?' ('+typeLabel+')':''}</span>`);
     }
   });
 
-  finalPrice = Math.max(0, Math.round(finalPrice));
+  finalPrice = Math.max(0, Math.round(finalPrice*100)/100);
   const fmt = n=>'₸'+Math.round(n).toLocaleString('ru-RU');
 
   const fpEl=document.getElementById('final-price-'+itemId);
@@ -46049,7 +46095,7 @@ async function editAdjToggle(rowId){
     '<label><input type="radio" name="eadjk-'+rowId+'" value="discount" onchange="editAdjCalc(\''+rowId+'\')"> скидка</label>'+
     '<label><input type="radio" name="eadjk-'+rowId+'" value="markup" checked onchange="editAdjCalc(\''+rowId+'\')"> наценка</label>'+
     '% <input type="number" id="eadjp-'+rowId+'" min="0" max="100" step="0.5" value="0" style="width:70px" oninput="editAdjCalc(\''+rowId+'\')">'+
-    'или ₸ <input type="number" id="eadjf-'+rowId+'" min="0" value="" style="width:100px" oninput="editAdjCalc(\''+rowId+'\')">'+
+    'или ₸ <input type="number" id="eadjf-'+rowId+'" min="0" value="" style="width:100px" oninput="editAdjCalc(\''+rowId+'\')"> <select id="eadjm-'+rowId+'" style="font-size:11px;width:auto" title="Сумма в ₸: на всю позицию (все штуки вместе) или на 1 шт" onchange="editAdjCalc(\''+rowId+'\')"><option value="total">на всю позицию</option><option value="unit">на 1 шт</option></select>'+
     '</div>'+(row.dataset.adjNote?'<label style="display:block;margin-top:6px"><input type="checkbox" id="eadjo-'+rowId+'" onchange="editAdjCalc(\''+rowId+'\')"> считать % от исходной цены (₸'+Math.round(parseFloat(row.dataset.base)||0).toLocaleString('ru-RU')+'), а не от текущей — иначе проценты идут последовательно</label>':'')+
     '<div style="margin-top:6px">Итого за единицу: <b id="eadjr-'+rowId+'"></b><div id="eadjx-'+rowId+'" style="margin-top:3px"></div><div id="eadjw-'+rowId+'" style="display:none;margin-top:4px;color:var(--amber);font-weight:600">⚠ Расчёт ещё не применён к цене — нажмите «Применить»</div></div>'+
     '<div style="margin-top:6px;display:flex;gap:6px"><button class="btn btn-primary btn-sm" onclick="editAdjApply(\''+rowId+'\')">Применить</button><button class="btn btn-ghost btn-sm" onclick="editAdjReset(\''+rowId+'\')">Вернуть базовую цену</button></div>';
@@ -46067,13 +46113,14 @@ function editAdjCalc(rowId){
   const base=parseFloat(row.dataset.cur!=null&&row.dataset.cur!==''?row.dataset.cur:row.dataset.base)||0, pct=parseFloat(document.getElementById('eadjp-'+rowId).value)||0, fx=parseFloat(document.getElementById('eadjf-'+rowId).value)||0;
   const disc=(document.querySelector('input[name="eadjk-'+rowId+'"]:checked')||{}).value==='discount';
   const orig=!!(document.getElementById('eadjo-'+rowId)||{}).checked, pbase=orig?(parseFloat(row.dataset.base)||base):base;
-  const delta=fx>0?fx:pbase*pct/100, fin=Math.max(0,Math.round(base+(disc?-delta:delta)));
+  const qq=parseFloat(row.querySelector('.eoi-qty').value)||1, fTot=((document.getElementById('eadjm-'+rowId)||{}).value!=='unit')&&qq>1;
+  const delta=fx>0?(fTot?fx/qq:fx):pbase*pct/100, fin=Math.max(0,Math.round((base+(disc?-delta:delta))*100)/100);
   const f=n=>'₸'+Math.round(n).toLocaleString('ru-RU');
   document.getElementById('eadjb-'+rowId).textContent=f(base); document.getElementById('eadjr-'+rowId).textContent=f(fin);
   const q=parseFloat(row.querySelector('.eoi-qty').value)||0; let oth=0; document.querySelectorAll('#eo-items .item-card').forEach(r=>{ if(r!==row) oth+=(parseFloat(r.querySelector('.eoi-qty').value)||0)*(parseFloat(r.querySelector('.eoi-price').value)||0); });
   const ex=document.getElementById('eadjx-'+rowId); if(ex) ex.innerHTML=(q>1?'Сумма позиции ('+q+' шт): <b>'+f(fin*q)+'</b> · ':'')+'Итого по заказу (все товары): <b>'+f(oth+fin*q)+'</b>';
-  const pend=(pct>0||fx>0)&&fin!==Math.round(parseFloat(row.querySelector('.eoi-price').value)||0); const wn=document.getElementById('eadjw-'+rowId); if(wn) wn.style.display=pend?'':'none';
-  row.dataset.adjTmp=JSON.stringify({fin,desc:(disc?'−':'+')+(fx>0?f(fx):pct+'%'+(orig?' от исходной':''))+(disc?' скидка':' наценка')+' ('+(document.getElementById('eadjt-'+rowId).selectedOptions[0]||{}).text+')'});
+  const pend=(pct>0||fx>0)&&Math.abs(fin-(parseFloat(row.querySelector('.eoi-price').value)||0))>0.004; const wn=document.getElementById('eadjw-'+rowId); if(wn) wn.style.display=pend?'':'none';
+  row.dataset.adjTmp=JSON.stringify({fin,desc:(disc?'−':'+')+(fx>0?f(fx)+(qq>1?(fTot?' на всю позицию':' на 1 шт'):''):pct+'%'+(orig?' от исходной':''))+(disc?' скидка':' наценка')+' ('+(document.getElementById('eadjt-'+rowId).selectedOptions[0]||{}).text+')'});
 }
 function editAdjApply(rowId){
   const row=document.getElementById(rowId); if(!row||!row.dataset.adjTmp) return;
@@ -46216,9 +46263,9 @@ function editAdjPending(){
   document.querySelectorAll('#eo-items .item-card').forEach(row=>{
     const box=row.querySelector('.eoi-adj'); if(!box||box.style.display==='none'||!row.dataset.adjTmp) return;
     let t; try{ t=JSON.parse(row.dataset.adjTmp); }catch(e){ return; }
-    const cur=Math.round(parseFloat(row.querySelector('.eoi-price').value)||0);
+    const cur=parseFloat(row.querySelector('.eoi-price').value)||0;
     const pct=parseFloat((row.querySelector('[id^="eadjp-"]')||{}).value)||0, fx=parseFloat((row.querySelector('[id^="eadjf-"]')||{}).value)||0;
-    if((pct>0||fx>0) && t.fin!==cur) out.push({row,t,name:(row.querySelector('.eoi-name')||{}).value||'позиция'});
+    if((pct>0||fx>0) && Math.abs(t.fin-cur)>0.004) out.push({row,t,name:(row.querySelector('.eoi-name')||{}).value||'позиция'});
   });
   return out;
 }
