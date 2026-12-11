@@ -17184,27 +17184,14 @@ const CH_GROUPS = [
 
 // Прямые расходы по каналам (аренда салонов, ФОТ продавцов и т.д.)
 let chDirectCostSeq = 1;
-let chDirectCosts = [
-  {id:chDirectCostSeq++, channel:'salon_armada',     name:'Аренда салона Армада',     amount:180000},
-  {id:chDirectCostSeq++, channel:'salon_armada',     name:'ФОТ продавца Армада',       amount:150000},
-  {id:chDirectCostSeq++, channel:'salon_nazarbayeva',name:'Аренда салона Назарбаева',  amount:120000},
-  {id:chDirectCostSeq++, channel:'salon_nazarbayeva',name:'ФОТ продавца Назарбаева',   amount:130000},
-  {id:chDirectCostSeq++, channel:'office',           name:'ФОТ менеджеров офиса',      amount:280000},
-  {id:chDirectCostSeq++, channel:'office',           name:'Аренда офиса (доля)',        amount:60000},
-  {id:chDirectCostSeq++, channel:'dealer_astana',    name:'Комиссия дилера Астана 10%', amount:0},// рассчитывается
-  {id:chDirectCostSeq++, channel:'dealer_aktau',     name:'Комиссия дилера Актау 10%',  amount:0},
-  {id:chDirectCostSeq++, channel:'dealer_shymkent',  name:'Комиссия дилера Шымкент 10%',amount:0},
-  {id:chDirectCostSeq++, channel:'dealer_atyrau',    name:'Комиссия дилера Атырау 10%', amount:0},
-  {id:chDirectCostSeq++, channel:'dealer_aktobe',    name:'Комиссия дилера Актобе 10%', amount:0},
-];
+// Прямые расходы каналов вводятся вручную на странице (пока не сохраняются в базу).
+// Встроенные примерные суммы (аренда и ФОТ салонов, комиссии дилеров) убраны.
+// Строка с «Комиссия» в названии считается как 10% от выручки канала.
+let chDirectCosts = [];
 
 // ОПЗ распределяемые по каналам
 let chOPZSeq = 1;
-let chOPZData = [
-  {id:chOPZSeq++, name:'Маркетинг и реклама',    base:'revenue', amount:120000},
-  {id:chOPZSeq++, name:'Логистика и доставка',   base:'revenue', amount:85000},
-  {id:chOPZSeq++, name:'Общехозяйственные',      base:'equal',   amount:60000},
-];
+let chOPZData = []; // вводятся вручную на странице; встроенные примерные суммы убраны
 
 const CH_OPZ_BASES = [
   {id:'revenue', label:'% от выручки'},
@@ -17644,9 +17631,17 @@ function buildChannelPL(){
   const totalRevenue = chIds.reduce((s,k)=>s+revenue[k],0)||1;
   const totalOrders  = chIds.reduce((s,k)=>s+orderCount[k],0)||1;
 
-  // 2. Себестоимость (прямые производственные затраты) — распределяем пропорционально выручке
-  const totalProdCost = wageEmployees.reduce((s,e)=>
-    s+((e.items||[]).reduce((s2,it)=>s2+it.qty*it.rate,0)||e.earned),0);
+  // 2. Себестоимость (прямые производственные затраты) — распределяем пропорционально выручке.
+  // Берём из P&L за тот же период: прямые материалы + сдельная + ОПР (раньше
+  // здесь всегда стояла примерная сумма из раздела «Сдельная оплата»)
+  const _savedFP = financePeriod;
+  let totalProdCost = 0;
+  try{
+    financePeriod = {from:new Date(dateFrom+'T00:00:00Z'), to:new Date(dateTo+'T00:00:00Z'), mode:'custom'};
+    const _pl = buildPL();
+    totalProdCost = (_pl.materialCost||0) + (_pl.wageCost||0) + (_pl.oprCost||0);
+  }catch(e){ console.warn('⚠️ Центры прибыли: себестоимость не посчитана:', e.message); }
+  finally{ financePeriod = _savedFP; }
   const prodCost = {};
   chIds.forEach(k=>{ prodCost[k] = totalProdCost * (revenue[k]/totalRevenue); });
 
@@ -17766,7 +17761,7 @@ function renderChannelPL(){
       ${row('Выручка от продаж', pl.revenue, 'var(--green)', true, 'ddPLRevenue()')}
       ${row('Количество заказов (шт)', pl.orderCount, 'var(--text3)')}
       ${sep('② ПРОИЗВОДСТВЕННАЯ СЕБЕСТОИМОСТЬ')}
-      ${row('Произв. себестоимость (расп. по выручке)', pl.prodCost, 'var(--amber)', false, "ddPLExpense('production','Производственная себестоимость')")}
+      ${row('Произв. себестоимость (из P&L, расп. по выручке)', pl.prodCost, 'var(--amber)', false, "ddPLExpense('production','Производственная себестоимость')")}
       ${marginRow('Валовая прибыль', pl.margin1)}
       ${sep('③ ПРЯМЫЕ РАСХОДЫ КАНАЛА')}
       ${SALES_CHANNELS.map(ch=>{
@@ -17777,6 +17772,7 @@ function renderChannelPL(){
           return row(c.name, obj, 'var(--red)', false, `ddPLExpense('other_out','${c.name}')`);
         }).join('');
       }).join('')}
+      ${chDirectCosts.length?'':`<tr><td colspan="${SALES_CHANNELS.length+2}" style="padding:7px 24px;font-size:11px;color:var(--text3)">нет данных — прямые расходы каналов можно добавить в таблице ниже</td></tr>`}
       ${marginRow('Прибыль после прямых расходов', pl.margin2)}
       ${sep('④ РАСПРЕДЕЛЯЕМЫЕ РАСХОДЫ')}
       ${chOPZData.map(opz=>{
@@ -17797,6 +17793,7 @@ function renderChannelPL(){
         const cells=SALES_CHANNELS.map(c=>`<td style="${td};color:var(--amber)">${obj[c.id]>0.5?fmt(obj[c.id]):'—'}</td>`).join('');
         return `<tr><td style="padding:7px 12px 7px 24px;color:var(--text2)">${opz.name}<br><span style="font-size:10px;color:var(--text3)">${base}</span></td>${cells}<td style="${td};color:var(--amber)">${fmt(opz.amount)}</td></tr>`;
       }).join('')}
+      ${chOPZData.length?'':`<tr><td colspan="${SALES_CHANNELS.length+2}" style="padding:7px 24px;font-size:11px;color:var(--text3)">нет данных — распределяемые расходы можно добавить в таблице ниже</td></tr>`}
       <tr style="background:var(--accent);color:#fff;font-weight:700">
         <td style="padding:10px 12px">ЧИСТАЯ ПРИБЫЛЬ</td>
         ${SALES_CHANNELS.map(c=>{
@@ -17861,7 +17858,7 @@ function renderChDirectTable(){
       }
     </td>
     <td><button class="btn btn-ghost btn-sm" style="font-size:11px"
-      onclick="chDirectCosts=chDirectCosts.filter(x=>x.id!=='${c.id}');renderChannelPL()">✕</button></td>
+      onclick="chDirectCosts=chDirectCosts.filter(x=>x.id!==${c.id});renderChannelPL()">✕</button></td>
   </tr>`).join('');
 }
 
@@ -17886,7 +17883,7 @@ function renderChOPZTable(){
         onchange="chOPZData.find(o=>o.id===${opz.id}).amount=parseFloat(this.value)||0;renderChannelPL()">
     </td>
     <td><button class="btn btn-ghost btn-sm" style="font-size:11px"
-      onclick="chOPZData=chOPZData.filter(o=>o.id!=='${opz.id}');renderChannelPL()">✕</button></td>
+      onclick="chOPZData=chOPZData.filter(o=>o.id!==${opz.id});renderChannelPL()">✕</button></td>
   </tr>`).join('');
 }
 
@@ -21281,6 +21278,22 @@ function showPage(id, el){
     // вкладка «Производственные заказы» скрыта — при первом входе открываем «Производство»
     if(!window._mrpEntered){ window._mrpEntered=true; try{ showMrpTab('shopfloor', document.getElementById('mrp-tab-shopfloor')); }catch(e){} }
   }
+  if(id==='channels'){
+    // «Центры прибыли»: себестоимость берётся из P&L за тот же период — грузим
+    // те же данные, что и раздел Финансы, затем строим отчёт
+    const chDeps=[];
+    if(!_cacheLoaded.money) chDeps.push(loadMoneyFromDB());
+    if(!realizationsData.length && typeof loadRealizationsFromDB==='function') chDeps.push(loadRealizationsFromDB());
+    if(!_expenseCatsLoaded || !_expenseCats.length) chDeps.push(loadExpenseCategories());
+    if(!ordersData.length && typeof loadOrdersFromDB==='function') chDeps.push(loadOrdersFromDB());
+    if(!advanceReports.length && typeof loadAdvancesFromDB==='function') chDeps.push(loadAdvancesFromDB());
+    if(!warehouseData.length && typeof loadWarehouseFromDB==='function') chDeps.push(loadWarehouseFromDB());
+    if(!esfReconInvoices.length) chDeps.push(sbFetchAllPages('incoming_invoices','select=*&order=date.desc').then(data=>{ esfReconInvoices=data||[]; _osvEsfLoaded=true; }));
+    if(!_esfData?.items?.length && typeof initEsfPage==='function') chDeps.push(initEsfPage());
+    if(!_payrollData && typeof initSalaryLedgerPage==='function') chDeps.push(initSalaryLedgerPage());
+    if(_plFcPlans===null) chDeps.push(loadPLFixedCostPlans());
+    Promise.all(chDeps.map(p=>Promise.resolve(p).catch(()=>{}))).then(()=>renderChannelPL());
+  }
   if(id==='finance'){
     initFinancePeriod();
     const financeDeps = [];
@@ -21299,6 +21312,7 @@ function showPage(id, el){
     }
     if(!_esfData?.items?.length && typeof initEsfPage==='function') financeDeps.push(initEsfPage());
     if(!_payrollData && typeof initSalaryLedgerPage==='function') financeDeps.push(initSalaryLedgerPage());
+    if(_plFcPlans===null) financeDeps.push(loadPLFixedCostPlans());
     if(financeDeps.length){
       Promise.all(financeDeps).then(()=>{ renderPL(); renderMoneyKPIs(); });
     } else {
@@ -27702,41 +27716,40 @@ const OPZ_BASES = [
 
 // Статьи ОПЗ (общепроизводственных затрат)
 let opzSeq = 1;
-let opzData = [
-  {id:opzSeq++, name:'Аренда производства',    base:'revenue', amount:250000},
-  {id:opzSeq++, name:'Коммунальные услуги',    base:'labor',   amount:80000},
-  {id:opzSeq++, name:'ФОТ АУП (доля на пр-во)',base:'revenue', amount:350000},
-  {id:opzSeq++, name:'Амортизация оборудования',base:'equal',  amount:120000},
-  {id:opzSeq++, name:'Прочие общецеховые',      base:'revenue', amount:60000},
-];
+// Статьи ОПЗ вводятся вручную ниже отчёта (пока не сохраняются в базу).
+// Встроенные примерные суммы (860 000 ₸ в месяц) убраны.
+let opzData = [];
 
 // Распределение затрат цехов по видам деятельности (%, сумма = 100)
+// Проценты распределения вводятся вручную ниже отчёта (пока не сохраняются в базу).
+// Встроенные примерные проценты убраны.
 let wsAllocData = [
   {ws:'paint',      name:'🎨 Малярка',
-   chair:40, table:15, sofa:20, bed:15, cabinet:10},
+   chair:0, table:0, sofa:0, bed:0, cabinet:0},
   {ws:'cut',        name:'✂️ Столярка/Раскройный',
-   chair:30, table:20, sofa:10, bed:15, cabinet:25},
+   chair:0, table:0, sofa:0, bed:0, cabinet:0},
   {ws:'grind',      name:'🔧 Шлифовка',
-   chair:25, table:20, sofa:15, bed:15, cabinet:25},
+   chair:0, table:0, sofa:0, bed:0, cabinet:0},
   {ws:'assemble',   name:'🔩 Сборка',
-   chair:25, table:20, sofa:15, bed:20, cabinet:20},
+   chair:0, table:0, sofa:0, bed:0, cabinet:0},
   {ws:'upholstery', name:'🧵 Обивочный',
-   chair:50, table:0,  sofa:30, bed:20, cabinet:0},
+   chair:0, table:0,  sofa:0, bed:0, cabinet:0},
   {ws:'veneer',     name:'🪵 Шпонирование',
-   chair:0,  table:25, sofa:25, bed:25, cabinet:25},
+   chair:0,  table:0, sofa:0, bed:0, cabinet:0},
   {ws:'pack',       name:'📦 Упаковка',
-   chair:35, table:20, sofa:15, bed:15, cabinet:15},
+   chair:0, table:0, sofa:0, bed:0, cabinet:0},
 ];
 
 const ACT_KEYS = ['chair','table','sofa','bed','cabinet'];
 
 function buildActivityPL(){
+  // Период «Всё время» — без ограничения (раньше жёстко подставлялся 2026 год)
   const dateFrom = financePeriod.from
     ? financePeriod.from.toISOString().slice(0,10)
-    : '2026-01-01';
+    : '0000-01-01';
   const dateTo   = financePeriod.to
     ? financePeriod.to.toISOString().slice(0,10)
-    : '2026-12-31';
+    : '9999-12-31';
 
   // 1. Выручка по виду деятельности (из заказов за период)
   const revenue = {};
@@ -27769,14 +27782,10 @@ function buildActivityPL(){
   });
 
   // 3. Прямые трудозатраты (сдельная оплата по виду деятельности)
+  // Пока 0: в базе нет сдельной с разбивкой по видам изделий. Раньше здесь
+  // стояли примерные суммы раздела «Сдельная оплата» (не из базы)
   const laborCost = {};
   ACT_KEYS.forEach(k=>{ laborCost[k]=0; });
-  wageEmployees.forEach(emp=>{
-    const act = emp.activity;
-    if(!act || !ACT_KEYS.includes(act)) return;
-    const earned = (emp.items||[]).reduce((s,it)=>s+it.qty*it.rate, 0) || emp.earned;
-    laborCost[act] += earned;
-  });
 
   // 4. Распределение ОПЗ по базам
   const totalRevenue = ACT_KEYS.reduce((s,k)=>s+revenue[k], 0)||1;
@@ -27809,14 +27818,10 @@ function buildActivityPL(){
   ACT_KEYS.forEach(k=>{ wsCostByAct[k]=0; });
 
   // Затраты по каждому цеху = сумма ФОТ сдельщиков этого цеха
+  // Пока 0: затраты цехов в базе не собираются (раньше — примерные суммы
+  // раздела «Сдельная оплата», к тому же дублировавшие строку «Прямой труд»)
   const wsCost = {};
   PIECE_WORKSHOPS.forEach(w=>{ wsCost[w.id]=0; });
-  wageEmployees.forEach(emp=>{
-    const ws = emp.workshop;
-    if(wsCost[ws]!==undefined){
-      wsCost[ws] += (emp.items||[]).reduce((s,it)=>s+it.qty*it.rate,0)||emp.earned;
-    }
-  });
 
   // Распределяем по wsAllocData
   wsAllocData.forEach(alloc=>{
@@ -27841,7 +27846,7 @@ function buildActivityPL(){
 
   return {
     revenue, units, matCost, laborCost,
-    opzByAct, wsCostByAct,
+    opzByAct, wsCostByAct, wsCost,
     margin1, margin2, margin3,
     totalRevenue, totalLabor, totalOPZ,
     dateFrom, dateTo
@@ -27894,7 +27899,12 @@ function renderActivityPL(){
   const margin2Color = k=>pl.margin2[k]>=0?'var(--green)':'var(--red)';
   const margin3Color = k=>pl.margin3[k]>=0?'var(--green)':'var(--red)';
 
-  let html = `<div class="card" style="padding:0;overflow-x:auto;margin-bottom:16px">
+  let html = `<div style="font-size:11.5px;color:var(--text3);margin-bottom:10px;padding:8px 12px;background:var(--bg3);border-radius:6px;line-height:1.6">
+    Выручка и прямые материалы — из заказов за период (материалы — план по техкартам × цены склада).
+    Прямой труд и затраты цехов по видам деятельности пока не считаются: в базе нет сдельной с разбивкой по видам изделий.
+    ОПЗ и проценты по цехам — только то, что введено в таблицах ниже (пока не сохраняется).
+  </div>
+  <div class="card" style="padding:0;overflow-x:auto;margin-bottom:16px">
   <table style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:900px">
     <thead>
       <tr style="background:var(--bg3)">
@@ -27949,7 +27959,7 @@ function renderActivityPL(){
       ${wsAllocData.map(alloc=>{
         const wsCost={};
         const total=ACT_KEYS.reduce((s,k)=>s+(alloc[k]||0),0)||100;
-        const base=wageEmployees.filter(e=>e.workshop===alloc.ws).reduce((s,e)=>s+((e.items||[]).reduce((s2,it)=>s2+it.qty*it.rate,0)||e.earned),0);
+        const base=(pl.wsCost||{})[alloc.ws]||0;
         ACT_KEYS.forEach(k=>{ wsCost[k]=base*((alloc[k]||0)/total); });
         const hasData=ACT_KEYS.some(k=>alloc[k]>0);
         if(!hasData) return '';
@@ -27992,7 +28002,7 @@ function renderOPZTable(){
         onchange="opzData.find(o=>o.id===${opz.id}).amount=parseFloat(this.value)||0;renderActivityPL()">
     </td>
     <td><button class="btn btn-ghost btn-sm" style="font-size:11px"
-      onclick="opzData=opzData.filter(o=>o.id!=='${opz.id}');renderActivityPL()">✕</button></td>
+      onclick="opzData=opzData.filter(o=>o.id!==${opz.id});renderActivityPL()">✕</button></td>
   </tr>`).join('');
 }
 
@@ -30737,6 +30747,26 @@ function plFilteredTx(flow){
   return txs;
 }
 
+// План постоянных затрат по месяцам (таблица fixed_costs) — для P&L, когда за
+// период нет операций. Берём только проведённые строки (approved) за месяцы,
+// попадающие в период P&L. Не загрузилось/нет плана — 0.
+let _plFcPlans = null;
+async function loadPLFixedCostPlans(){
+  try{ _plFcPlans = await sbFetchAllPages('fixed_costs','select=*') || []; }
+  catch(e){ console.warn('⚠️ План постоянных затрат для P&L не загружен:', e.message); _plFcPlans = []; }
+}
+function plFcPlanSum(fromStr, toStr, payroll){
+  const fromYM = (fromStr||'').slice(0,7), toYM = (toStr||'').slice(0,7);
+  return (_plFcPlans||[]).filter(f=>{
+    if(!f.approved || !(f.plan>0)) return false;
+    if((f.category==='payroll') !== !!payroll) return false;
+    const ym = String(f.period||'').slice(0,7);
+    if(fromYM && ym < fromYM) return false;
+    if(toYM && ym > toYM) return false;
+    return true;
+  }).reduce((s,f)=>s+(+f.plan||0), 0);
+}
+
 // Build the full P&L data object
 function buildPL(){
   const orders = plFilteredOrders();
@@ -30754,11 +30784,13 @@ function buildPL(){
   const paidRevenue = orders.reduce((s,o)=>s+orderTotal(o)*(o.payment/100), 0);
 
   // ── ПРЯМЫЕ МАТЕРИАЛЫ ─────────────────────────────────────────────
-  // 1) Из whDocuments (фактические списания на заказы)
+  // 1) Из whDocuments (фактические списания на заказы) — только документы из
+  // базы (sbId) и за период: встроенные примерные документы в отчёт не идут
   const whMaterialCost = whDocuments
-    .filter(d=>d.type==='writeoff'&&d.writeoffType==='order'&&d.status==='done')
-    .flatMap(d=>d.items)
-    .reduce((s,it)=>s+it.qty*it.price, 0);
+    .filter(d=>d.sbId&&d.type==='writeoff'&&d.writeoffType==='order'&&d.status==='done'
+      &&!(fromStr&&(d.date||'')<fromStr)&&!(toStr&&d.date&&d.date>toStr))
+    .flatMap(d=>d.items||[])
+    .reduce((s,it)=>s+(it.qty||0)*(it.price||0), 0);
 
   // 2) Из calcItemMargin (плановые, если фактических нет)
   let materialCostPlan=0, wageCostPlan=0;
@@ -30880,10 +30912,12 @@ function buildPL(){
 
   // ── ПРЯМАЯ ЗАРПЛАТА (сдельные производственники) ─────────────────
   // Временно: колонка "Сдельная" из Зарплатной ведомости — в первую очередь
+  // Только колонка "Сдельная" из Зарплатной ведомости (salary_accruals). Нет
+  // начислений за период — 0 (раньше подставлялись примерные суммы раздела
+  // «Сдельная оплата» и план по встроенной тарифной сетке)
   const payrollLedgerSums = sumPayrollLedgerColumns(fromStr, toStr);
-  const wageActual = wageEmployees.reduce((s,e)=>s+(e.earned||0), 0);
-  const wageCost   = payrollLedgerSums.sdelnaya > 0 ? payrollLedgerSums.sdelnaya
-    : (wageActual > 0 ? wageActual : wageCostPlan);
+  const wageActual = 0;
+  const wageCost   = payrollLedgerSums.sdelnaya;
 
   // ── ОПР (общепроизводственные) ────────────────────────────────────
   // Факт со склада (списания ОПР) — временно НЕ используется (см. ниже,
@@ -30895,16 +30929,17 @@ function buildPL(){
   const payrollLedgerAup = payrollLedgerSums.oklad + payrollLedgerSums.premiya
     + payrollLedgerSums.otpusk + payrollLedgerSums.zaim_nach + payrollLedgerSums.bolnichn;
   const salaryTxs = plFilteredTx('expense').filter(t=>t.category==='salary');
-  const aupSalary = payrollLedgerAup > 0 ? payrollLedgerAup
-    : (salaryTxs.length > 0
-      ? salaryTxs.reduce((s,t)=>s+t.amount, 0)
-      : (fcPlanData.filter(f=>f.category==='payroll').reduce((s,f)=>s+(f.plan||0),0)
-         || payrollStaff.filter(s=>s.salary>0).reduce((s,emp)=>s+buildPayrollRow(emp).totalEmployer, 0)));
+  const aupPlan   = plFcPlanSum(fromStr, toStr, true);
+  const aupSource = payrollLedgerAup > 0 ? 'ledger' : (salaryTxs.length > 0 ? 'tx' : (aupPlan > 0 ? 'plan' : 'none'));
+  const aupSalary = aupSource==='ledger' ? payrollLedgerAup
+    : aupSource==='tx' ? salaryTxs.reduce((s,t)=>s+t.amount, 0)
+    : aupPlan; // нет данных — 0 (раньше брались встроенные оклады из кода)
 
   // 2) Налоги на сдельщиков
-  const prodTaxes = payrollStaff
-    .filter(s=>s.salary===0)
-    .reduce((s,emp)=>{ const row=buildPayrollRow(emp); return s+row.so+row.sn; }, 0);
+  // Считаем от колонки "Сдельная" Зарплатной ведомости по ставкам SO_RATE/SN_RATE
+  // (раньше — от примерных сумм раздела «Сдельная оплата»)
+  const prodTaxSo = Math.round(payrollLedgerSums.sdelnaya * SO_RATE);
+  const prodTaxes = prodTaxSo + Math.max(0, Math.round(payrollLedgerSums.sdelnaya * SN_RATE - prodTaxSo));
 
   // 3) Коммерческие и прочие (Хозяйственные, Налоги и сборы и т.п.) — по
   // реальному справочнику статей расходов, разбитые по верхнеуровневой
@@ -30944,9 +30979,12 @@ function buildPL(){
       .reduce((s,t)=>s+t.amount, 0);
   }
   const anyFixedTx = (commercialFromTx+otherFromTx) > 0;
-  const otherFixedBase = anyFixedTx ? otherFromTx
-    : (fcPlanData.filter(f=>f.category!=='payroll').reduce((s,f)=>s+(f.plan||0),0)
-       || fixedCostsData.filter(f=>!['payroll'].includes(f.category)).reduce((s,f)=>s+fcToMonthly(f), 0));
+  // Нет операций за период — проведённый план постоянных затрат за месяцы
+  // периода (таблица fixed_costs); нет и плана — 0. Встроенные примерные
+  // постоянные затраты из кода больше не подставляются
+  const otherFixedPlan = anyFixedTx ? 0 : plFcPlanSum(fromStr, toStr, false);
+  const otherFixedSource = anyFixedTx ? 'tx' : (otherFixedPlan > 0 ? 'plan' : 'none');
+  const otherFixedBase = anyFixedTx ? otherFromTx : otherFixedPlan;
   const otherFixed      = otherFixedBase + advOtherExpense;
   const commercialCost  = commercialFromTx + advCommercialCost;
 
@@ -31000,7 +31038,7 @@ function buildPL(){
     aupSalary, prodTaxes, commercialCost, otherFixed, fixedTotal, purchCost,
     ebit, ebitPct, ar, byCat, advMaterialCost, advOprCost, advCommercialCost, advOtherExpense, advUndetermined,
     prodToMaterials, prodToOpr, prodUnclassified,
-    payrollLedgerSdelnaya: payrollLedgerSums.sdelnaya, payrollLedgerAup,
+    payrollLedgerSdelnaya: payrollLedgerSums.sdelnaya, payrollLedgerAup, aupSource, otherFixedSource,
     unmatchedItems:0, totalItems: orders.reduce((s,o)=>s+(o.items?.length||0),0)
   };
 }
@@ -32225,14 +32263,14 @@ function renderPL(){
   // ── P&L таблица ──────────────────────────────────────────────────
   const plRows=[
     {label:'📦 Выручка от продаж',             value:pl.revenue,       bold:true, note:'из реализации (Продажи)'},
-    {label:'  − Прямые материалы',             value:-pl.materialCost, note:(pl.esfMaterialEstimate>0?'🟡 оценка по ЭСФ (нет техкарт)':pl.whMaterialCost>0?'✅ факт (склад)':'⚠️ план (номенклатура)')+(pl.prodToMaterials>0?` + ${fmt(pl.prodToMaterials)} из статей "Производственные" (Бук/лес/дуб/карагач/сосна/ясень, Стекло, Краска и т.п.)`:'')+(pl.advUndetermined>0?` · ⚠️ ${fmt(pl.advUndetermined)} из авансовых отчётов не определены (нет ни ЭСФ, ни статьи у поставщика) — не учтены никуда`:'')},
-    {label:'  − Зарплата сдельная',            value:-pl.wageCost,     note:pl.payrollLedgerSdelnaya>0?'🟡 временно: колонка "Сдельная" из Зарплатной ведомости':'✅ факт (выработка)'},
+    {label:'  − Прямые материалы',             value:-pl.materialCost, note:(pl.esfMaterialEstimate>0?'🟡 оценка по ЭСФ (нет техкарт)':pl.whMaterialCost>0?'✅ факт (склад)':pl.materialCostPlan>0?'⚠️ план (техкарты × цены склада)':'нет данных за период')+(pl.prodToMaterials>0?` + ${fmt(pl.prodToMaterials)} из статей "Производственные" (Бук/лес/дуб/карагач/сосна/ясень, Стекло, Краска и т.п.)`:'')+(pl.advUndetermined>0?` · ⚠️ ${fmt(pl.advUndetermined)} из авансовых отчётов не определены (нет ни ЭСФ, ни статьи у поставщика) — не учтены никуда`:'')},
+    {label:'  − Зарплата сдельная',            value:-pl.wageCost,     note:pl.payrollLedgerSdelnaya>0?'🟡 временно: колонка "Сдельная" из Зарплатной ведомости':'нет данных: в Зарплатной ведомости нет начислений «Сдельная» за период'},
     {label:'  − ОПР (Производственные расходы)', value:-pl.oprCost,    note:(pl.oprCost>0?'🟡 временно: только по статьям "Производственные" (Станок, Полировка, Ремонт и т.п.)':'—')+(pl.prodUnclassified>0?` · ⚠️ ${fmt(pl.prodUnclassified)} статей "Производственные" не входят ни в этот список, ни в список материалов — не учтены никуда`:'')},
     {label:'= Маржинальная прибыль',           value:pl.grossMargin,   bold:true, sep:true},
-    {label:'  − Оклады АУП (с налогами)',      value:-pl.aupSalary,    note:pl.payrollLedgerAup>0?'🟡 временно: Оклад+Премия+Отпускные+Займ нач.+Больничные из Зарплатной ведомости':'✅ факт (payroll)'},
-    {label:'  − Налоги на сдельщиков (СО+СН)',  value:-pl.prodTaxes,   note:'✅ факт (payroll)'},
+    {label:'  − Оклады АУП (с налогами)',      value:-pl.aupSalary,    note:{ledger:'🟡 временно: Оклад+Премия+Отпускные+Займ нач.+Больничные из Зарплатной ведомости', tx:'выплаты по статье «Зарплата» (Деньги)', plan:'проведённый план постоянных затрат (ФОТ)', none:'нет данных за период'}[pl.aupSource]||''},
+    {label:'  − Налоги на сдельщиков (СО+СН)',  value:-pl.prodTaxes,   note:pl.prodTaxes>0?`расчёт от колонки "Сдельная": СО ${+(SO_RATE*100).toFixed(1)}% + СН ${+(SN_RATE*100).toFixed(1)}% (за вычетом СО)`:'нет данных за период'},
     {label:'  − Коммерческие расходы',         value:-pl.commercialCost, note:pl.commercialCost>0?'статья "Коммерческие"'+(pl.advCommercialCost>0?` (+ ${fmt(pl.advCommercialCost)} из авансовых отчётов)`:''):'—'},
-    {label:'  − Аренда, ком. услуги, прочее', value:-pl.otherFixed,   note:'из постоянных затрат'+(pl.advOtherExpense>0?` + ${fmt(pl.advOtherExpense)} из авансовых отчётов`:'')},
+    {label:'  − Аренда, ком. услуги, прочее', value:-pl.otherFixed,   note:({tx:'операции по статье «Хозяйственные»', plan:'проведённый план постоянных затрат за месяцы периода', none:'нет данных за период'}[pl.otherFixedSource]||'')+(pl.advOtherExpense>0?` + ${fmt(pl.advOtherExpense)} из авансовых отчётов`:'')},
     {label:'= EBIT (операционная прибыль)',    value:pl.ebit,          bold:true, sep:true, big:true},
   ];
   const stEl=document.getElementById('pl-statement');
@@ -32416,35 +32454,30 @@ function renderPLFixedSummary(pl){
 function exportPLtoExcel(){
   if(typeof XLSX==='undefined'){alert('Библиотека Excel ещё загружается. Подождите пару секунд и попробуйте снова.');return;}
   const pl = buildPL();
+  // Те же строки, что на экране (раньше в файл шли встроенные примерные
+  // постоянные затраты, а выгрузка падала на списке дебиторов)
+  const pctR = v => pl.revenue>0 ? Math.round(v/pl.revenue*100)+'%' : '';
   const rows=[
     ['ОТЧЁТ О ПРИБЫЛЯХ И УБЫТКАХ — PromTech'],
+    ['Период: '+(financePeriod.from?financePeriod.from.toISOString().slice(0,10):'всё время')+(financePeriod.to?' — '+financePeriod.to.toISOString().slice(0,10):'')],
     [],
-    ['ВЫРУЧКА'],
-    ['Выручка от реализации', pl.revenue],
-    ['  Оплачено клиентами', pl.paidRevenue],
-    ['  Дебиторка (к получению)', pl.totalAR],
+    ['Статья','Сумма (₸)','% выручки'],
+    ['Выручка от продаж', Math.round(pl.revenue), pctR(pl.revenue)],
+    ['  − Прямые материалы', -Math.round(pl.materialCost), pctR(pl.materialCost)],
+    ['  − Зарплата сдельная', -Math.round(pl.wageCost), pctR(pl.wageCost)],
+    ['  − ОПР (Производственные расходы)', -Math.round(pl.oprCost), pctR(pl.oprCost)],
+    ['= Маржинальная прибыль', Math.round(pl.grossMargin), pctR(pl.grossMargin)],
+    ['  − Оклады АУП (с налогами)', -Math.round(pl.aupSalary), pctR(pl.aupSalary)],
+    ['  − Налоги на сдельщиков (СО+СН)', -Math.round(pl.prodTaxes), pctR(pl.prodTaxes)],
+    ['  − Коммерческие расходы', -Math.round(pl.commercialCost), pctR(pl.commercialCost)],
+    ['  − Аренда, ком. услуги, прочее', -Math.round(pl.otherFixed), pctR(pl.otherFixed)],
+    ['= EBIT (операционная прибыль)', Math.round(pl.ebit), pctR(pl.ebit)],
     [],
-    ['ПЕРЕМЕННЫЕ ЗАТРАТЫ'],
-    ['Материалы (план)', -pl.materialCost],
-    ['Сдельная оплата (план)', -pl.wageCostPlan],
-    ['Итого переменных затрат', -(pl.materialCost+pl.wageCostPlan)],
-    [],
-    ['МАРЖИНАЛЬНАЯ ПРИБЫЛЬ', pl.grossMargin, Math.round(pl.grossMarginPct*100)+'%'],
-    [],
-    ['ПОСТОЯННЫЕ ЗАТРАТЫ (мес)'],
-    ...fixedCostsData.map(fc=>[fc.name, -fcToMonthly(fc), FC_CATEGORIES[fc.category]?.label||'']),
-    ['Итого постоянных затрат', -pl.fixedTotal],
-    [],
-    ['ОПЕРАЦИОННАЯ ПРИБЫЛЬ (EBIT)', pl.ebit, Math.round(pl.ebitPct*100)+'%'],
-    [],
-    ['ДЕБИТОРСКАЯ ЗАДОЛЖЕННОСТЬ'],
-    ['Клиент','Заказ','Оплачено %','Долг (₸)'],
-    ...pl.arOrders.map(r=>[r.customer, r.num, r.payment+'%', r.debt]),
-    ['Итого дебиторка','','', pl.totalAR],
+    ['Дебиторская задолженность (заказы в работе)', Math.round(pl.ar||0)],
   ];
 
   const ws=XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols']=[{wch:40},{wch:18},{wch:14}];
+  ws['!cols']=[{wch:44},{wch:18},{wch:12}];
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'P&L');
   XLSX.writeFile(wb,'PromTech_PL_'+new Date().toISOString().slice(0,10)+'.xlsx');
