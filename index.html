@@ -1923,16 +1923,8 @@ async function updateOrderInDB(num, fields){
     channel:'dealer_aktobe',  pages:['catalog','sales','crm','reconcile'],
     canCreateOrders:true, canCashIn:false, canViewRS:false},
  };
-var _PWD={
-  director:'qqsb4fze', manager:'d4nsq94p', storekeeper:'dhbbn77h',
-  foreman:'hcdqm7fx', accountant:'8kny78h8', hr:'d59b8zzg', buyer:'a6tbmbjj',
-  // Салоны
-  salon_armada:'brvuytfz', salon_nazarbayeva:'mmpqtcf4',
-  salon_armada_mgr:'yqemhuza',
-  // Дилеры
-  dealer_astana:'ran83j7h', dealer_aktau:'t9asn5xj', dealer_shymkent:'8xcztqcu',
-  dealer_atyrau:'p2mka4eb', dealer_aktobe:'7f44fedh',
-};
+// Пароли в коде страницы больше не хранятся: вход проверяет база (функция erp_login).
+var _PWD={};
 
 // Глобальная функция — доступна сразу из onclick в HTML
 // ── Переключение вкладок входа ────────────────────────────────
@@ -2053,11 +2045,10 @@ async function checkLoginPin(){
 function dbUsersApply(rows){
   if(!window._BUILTIN_USERS){
     window._BUILTIN_USERS=JSON.parse(JSON.stringify(_USERS));
-    window._BUILTIN_PWD=Object.assign({},_PWD);
   }
   // сброс к встроенным, затем наложение
   Object.keys(_USERS).forEach(function(k){ if(!window._BUILTIN_USERS[k]) delete _USERS[k]; });
-  Object.keys(window._BUILTIN_USERS).forEach(function(k){ _USERS[k]=JSON.parse(JSON.stringify(window._BUILTIN_USERS[k])); _PWD[k]=window._BUILTIN_PWD[k]; });
+  Object.keys(window._BUILTIN_USERS).forEach(function(k){ _USERS[k]=JSON.parse(JSON.stringify(window._BUILTIN_USERS[k])); });
   (rows||[]).forEach(function(d){
     var l=String(d.login||'').trim().toLowerCase(); if(!l) return;
     var pages=d.pages; if(typeof pages==='string'){ try{pages=JSON.parse(pages);}catch(e){pages=[];} }
@@ -2070,12 +2061,32 @@ function dbUsersApply(rows){
       color:d.color||base.color||'#4f8ef7', disabled:d.active===false, canPrice:(d.can_price===true)
     });
     if(d.channel) _USERS[l].channel=d.channel;
-    if(d.password) _PWD[l]=d.password;
     if(l==='director'){ // директора нельзя ни заблокировать, ни лишить разделов
       _USERS[l].disabled=false; _USERS[l].canPrice=true;
       _USERS[l].pages=Array.from(new Set(((window._BUILTIN_USERS[l]||{}).pages||[]).concat(pages)));
     }
   });
+}
+// ── Вызов закрытых функций базы (вход, пароли) ──
+window._erpToken=null;
+function erpRpc(fn,body){
+  return fetch(SUPABASE_URL+'/rest/v1/rpc/'+fn,{method:'POST',
+    headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Content-Type':'application/json'},
+    body:JSON.stringify(body||{})})
+  .then(function(r){ return r.json().catch(function(){return {};}).then(function(j){
+    if(!r.ok) throw new Error((j&&j.message)||('Ошибка '+r.status)); return j; }); });
+}
+function erpPwdErr(j){
+  var e=j&&j.error;
+  if(e==='denied') return 'Сеанс истёк или нет прав. Выйдите и войдите заново.';
+  if(e==='short')  return 'Пароль должен быть не короче 8 символов.';
+  return 'Ошибка: '+(e||'неизвестно');
+}
+function erpGenPassword(len){
+  var abc='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', a=new Uint8Array(len||10), s='';
+  (window.crypto||window.msCrypto).getRandomValues(a);
+  for(var i=0;i<a.length;i++) s+=abc[a[i]%abc.length];
+  return s;
 }
 function dbUsersRefresh(){
   if(typeof sbFetch!=='function') return Promise.resolve();
@@ -2095,21 +2106,41 @@ function doLogin(){
     dbUsersRefresh().then(function(){ window._dbUsersFresh=true; doLogin(); });
     return;
   }
-  // Короткий вход владельца: логин «e» + цифровой пароль (открывает учётную запись director)
-  if(u==='e' && p==='71359'){ u='director'; p=_PWD['director']; }
+  // Короткий вход владельца «e» теперь настраивается в базе (псевдоним учётной записи director)
   // Короткие логины-псевдонимы: вход идёт в ту же учётную запись, пароль прежний
   var _LOGIN_ALIAS={sam:'salon_armada_mgr','salon-mgr':'salon_armada_mgr'};
   if(_LOGIN_ALIAS[u]) u=_LOGIN_ALIAS[u];
-  var role=_USERS[u];
-  if(role && role.disabled && _PWD[u]===p){ if(err)err.textContent='Пользователь заблокирован'; return; }
-  if(!role||_PWD[u]!==p){
-    if(err)err.textContent='Неверный логин или пароль';
-    diagLog('Неверный пароль для: '+u, true);
+  if(window._loginBusy) return;
+  window._loginBusy=true;
+  if(err) err.textContent='Проверяю…';
+  erpRpc('erp_login',{p_login:u,p_password:p}).then(function(j){
+    window._loginBusy=false;
+    if(j && j.ok){
+      var real=String(j.login||u).toLowerCase(), role=_USERS[real];
+      if(!role){ if(err) err.textContent='Для этого логина не настроены разделы. Обратитесь к директору.'; return; }
+      if(role.disabled && real!=='director'){ if(err) err.textContent='Пользователь заблокирован'; return; }
+      window._erpToken=j.token||null;
+      document.getElementById('login-password').value='';
+      doLoginOk(real, role, _typedLogin);
+      return;
+    }
+    var msg='Неверный логин или пароль';
+    if(j && j.error==='locked')   msg='Слишком много неверных попыток. Повторите через '+(j.minutes||15)+' мин.';
+    if(j && j.error==='disabled') msg='Пользователь заблокирован';
+    if(err) err.textContent=msg;
+    diagLog('Вход отклонён для: '+u+' ('+((j&&j.error)||'?')+')', true);
     document.getElementById('login-password').value='';
     var box=document.querySelector('.login-box');
     if(box){box.style.animation='none';void box.offsetHeight;box.style.animation='loginShake .4s ease';}
-    return;
-  }
+  }).catch(function(e){
+    window._loginBusy=false;
+    if(err) err.textContent='Нет связи с базой: '+e.message;
+    diagLog('Ошибка входа: '+e.message, true);
+  });
+}
+
+function doLoginOk(u, role, _typedLogin){
+  var err=document.getElementById('login-error');
   diagLog('Пароль верный, роль: '+role.label);
   try{ if(typeof loginRemember==='function') loginRemember(_typedLogin); }catch(e){}
   if(err)err.textContent='';
@@ -2202,6 +2233,7 @@ function fillLogin(u,p){
 }
 
 function doLogout(){
+  if(window._erpToken){ erpRpc('erp_logout',{p_token:window._erpToken}).catch(function(){}); window._erpToken=null; }
   window._currentRole=null;
   window._currentUsername=null;
   var ls=document.getElementById('login-screen');
@@ -8128,8 +8160,8 @@ window.onerror = function(msg, src, line, col){
             <div class="form-row">
               <label class="label">Пароль</label>
               <div style="display:flex;gap:6px">
-                <input id="u-password" type="text" placeholder="минимум 6 символов" style="flex:1">
-                <button class="btn btn-ghost btn-sm" onclick="document.getElementById('u-password').value=Math.random().toString(36).slice(2,10)">🎲</button>
+                <input id="u-password" type="text" placeholder="минимум 8 символов" style="flex:1">
+                <button class="btn btn-ghost btn-sm" onclick="document.getElementById('u-password').value=erpGenPassword(10)">🎲</button>
               </div>
             </div>
             <div class="form-row">
@@ -26416,6 +26448,13 @@ async function usrPrintAccess(){
   if(!window._usrRows) await renderUsersTable();
   const rows=(window._usrRows||[]).filter(r=>{ const ch=String((r.d&&r.d.channel)||(r.b&&r.b.channel)||''); return /^(dealer_|salon_)/.test(ch) && r.active; });
   if(!rows.length){ alert('Не найдено активных пользователей с каналом «дилер» или «салон».'); return; }
+  if(!confirm(`Будут выданы НОВЫЕ пароли: ${rows.length} чел. (дилеры и салоны).\nСтарые пароли этих пользователей сразу перестанут работать.\n\nПароли хранятся в базе только в зашифрованном виде, поэтому распечатайте карточки сейчас.\nПродолжить?`)) return;
+  let _rp;
+  try{ _rp=await erpRpc('erp_user_reset_passwords',{p_token:window._erpToken,p_logins:rows.map(r=>r.login)}); }
+  catch(e){ alert('Не удалось выдать пароли: '+e.message); return; }
+  if(!_rp||!_rp.ok){ alert(erpPwdErr(_rp)); return; }
+  const _np={}; (_rp.items||[]).forEach(x=>{ _np[x.login]=x.password; });
+  rows.forEach(r=>{ r.pwd=_np[r.login]||''; });
   const url='https://cara-erp.github.io/promtech-erp/';
   const e=usrEsc;
   const cards=rows.map(r=>`<div class="c"><div class="t">PromTech — доступ к программе заказов</div>
@@ -26440,7 +26479,9 @@ async function renderUsersTable(){
   try{ _appUsers = (await sbFetch('app_users','select=*&order=created_at'))||[]; }
   catch(e){ dbErr=e.message; _appUsers=[]; }
   if(!(employeesData||[]).length && typeof loadStaffFromDB==='function'){ try{ await loadStaffFromDB(); }catch(e){} }
-  const BU = window._BUILTIN_USERS || _USERS, BP = window._BUILTIN_PWD || _PWD;
+  const BU = window._BUILTIN_USERS || _USERS;
+  let pwSet=null;   // логины, у которых пароль задан в базе (сами пароли не возвращаются)
+  try{ const _pl=await erpRpc('erp_user_list',{p_token:window._erpToken}); if(_pl&&_pl.ok) pwSet=new Set(_pl.logins||[]); else if(!dbErr) dbErr=erpPwdErr(_pl); }catch(e){ if(!dbErr) dbErr=e.message; }
   const logins = [...new Set([...Object.keys(BU), ..._appUsers.map(u=>String(u.login||'').toLowerCase())])];
   const rows = logins.map(login=>{
     const b=BU[login]||null, d=_appUsers.find(u=>String(u.login||'').toLowerCase()===login)||null;
@@ -26448,7 +26489,7 @@ async function renderUsersTable(){
     const pages=d?usrPages(d):((b&&b.pages)||[]);
     const emp=usrEmployeeByName(name);
     return {login,b,d,name,label:(d&&(d.label||d.role))||(b&&b.label)||'',pages,
-      active:d?d.active!==false:true, pwd:(d&&d.password)||BP[login]||'', emp,
+      active:d?d.active!==false:true, hasPwd:pwSet?pwSet.has(login):null, emp,
       src:d&&b?'код + база':d?'база':'встроенный'};
   });
   const pageLabels=r=>{ const l=r.pages.slice(0,4).map(p=>(ALL_PAGES.find(x=>x.id===p)||{}).label||p).join(', '); return l+(r.pages.length>4?` +${r.pages.length-4}`:''); };
@@ -26457,14 +26498,14 @@ async function renderUsersTable(){
       <td>${usrEsc(r.name)}</td>
       <td style="font-size:12px;color:var(--text3)">${usrEsc(r.label||'—')}</td>
       <td style="font-size:11px;color:var(--text3)">${usrEsc(pageLabels(r))}</td>
-      <td style="font-family:monospace;font-size:12px">${r.pwd?`<span style="cursor:pointer" title="Нажмите, чтобы показать" data-pw="${usrEsc(r.pwd)}" onclick="this.textContent=this.textContent==='••••••'?this.dataset.pw:'••••••'">••••••</span>`:'—'}</td>
+      <td style="font-size:12px">${r.hasPwd==null?'<span style="color:var(--text3)">?</span>':(r.hasPwd?'задан':'<span style="color:var(--red)">не задан</span>')}</td>
       <td style="font-family:monospace;font-size:12px">${r.emp?cabPinCell(r.emp.pin):'<span style="color:var(--text3)">—</span>'}</td>
       <td><span class="badge ${r.active?'badge-green':'badge-red'}">${r.active?'Активен':'Заблокирован'}</span><div style="font-size:10px;color:var(--text3);margin-top:2px">${r.src}</div></td>
       <td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="openUserModal('login:${usrEsc(r.login)}')">✏️</button>
         <button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="toggleUserActive('login:${usrEsc(r.login)}',${!r.active})">${r.active?'🔒':'🔓'}</button></td>
     </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--text3)">Нет пользователей</td></tr>';
   const errEl=document.getElementById('users-db-error');
-  if(errEl) errEl.innerHTML = dbErr ? `⚠️ Таблица пользователей в базе не загрузилась: ${usrEsc(dbErr)}. Показаны только встроенные пользователи.` : '';
+  if(errEl) errEl.innerHTML = dbErr ? `⚠️ Данные пользователей загрузились не полностью: ${usrEsc(dbErr)}` : '';
   window._usrRows = rows;
   renderUsersStaffBlock();
 }
@@ -26618,7 +26659,7 @@ function usrCreateFor(empId){
   let login=usrTranslit(t[0]||'')+(t[1]?usrTranslit(t[1])[0]:''); 
   const taken=new Set((window._usrRows||[]).map(r=>r.login)); let base=login, n=2; while(taken.has(login)) login=base+(n++);
   document.getElementById('u-login').value=login;
-  document.getElementById('u-password').value=Math.random().toString(36).slice(2,10);
+  document.getElementById('u-password').value=erpGenPassword(10);
   document.getElementById('u-name').value=e.name;
   document.getElementById('u-label').value=e.pos||'';
   document.querySelectorAll('#u-pages-grid input[type="checkbox"]').forEach(cb=>{ cb.checked = cb.dataset.page==='mycabinet'; });
@@ -26629,15 +26670,15 @@ function openUserModal(userId){
   if(typeof userId==='string' && userId.startsWith('login:')){
     const login=userId.slice(6);
     u=_appUsers.find(x=>String(x.login||'').toLowerCase()===login)||null;
-    const BU=window._BUILTIN_USERS||_USERS, BP=window._BUILTIN_PWD||_PWD;
-    if(!u && BU[login]) builtin={login, ...BU[login], password:BP[login]||''};
+    const BU=window._BUILTIN_USERS||_USERS;
+    if(!u && BU[login]) builtin={login, ...BU[login]};
   } else if(userId){ u=_appUsers.find(x=>x.id===userId)||null; }
   const src = u || builtin;
   document.getElementById('user-modal-title').textContent = src?'Редактировать пользователя':'Новый пользователь';
   document.getElementById('u-login').value    = src?.login||'';
   document.getElementById('u-login').disabled = !!src;
   document.getElementById('u-password').value = '';
-  document.getElementById('u-password').placeholder = src ? 'пусто — не менять' : 'минимум 4 символа';
+  document.getElementById('u-password').placeholder = src ? 'пусто — не менять' : 'минимум 8 символов';
   document.getElementById('u-name').value     = src?.name||'';
   document.getElementById('u-label').value    = src?.label||'';
   document.getElementById('u-channel').value  = src?.channel||'';
@@ -26668,12 +26709,11 @@ async function saveAppUser(){
   const errEl    = document.getElementById('u-error');
   if(!login){ errEl.textContent='Введите логин'; return; }
   if(!editId && !builtin && !password){ errEl.textContent='Введите пароль'; return; }
-  if(password && password.length<4){ errEl.textContent='Пароль минимум 4 символа'; return; }
+  if(password && password.length<8){ errEl.textContent='Пароль минимум 8 символов'; return; }
+  if(login==='director' && password && window._currentUser!=='director'){ errEl.textContent='Пароль директора меняет только директор'; return; }
   const pages = [...document.querySelectorAll('#u-pages-grid input:checked')].map(cb=>cb.dataset.page);
   const initials = (name.split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase())||'??';
   const obj = { login, name, label, channel, pages, initials, active: true, can_price: (login==='director') || !!document.getElementById('u-canprice')?.checked };
-  if(password) obj.password = password;
-  else if(builtin && builtin.password) obj.password = builtin.password;
   try{
     if(editId){
       delete obj.active;
@@ -26683,6 +26723,11 @@ async function saveAppUser(){
       if(!builtin && (window._BUILTIN_USERS||_USERS)[login]){ errEl.textContent='Логин уже занят встроенным пользователем'; return; }
       obj.color = (builtin&&builtin.color)||'#4f8ef7';
       await sbInsert('app_users', obj);
+    }
+    // пароль сохраняется только в базе, в виде хеша
+    if(password){
+      const _sp=await erpRpc('erp_user_set_password',{p_token:window._erpToken,p_login:login,p_password:password});
+      if(!_sp||!_sp.ok){ errEl.textContent='Профиль сохранён, но пароль не изменён. '+erpPwdErr(_sp); await renderUsersTable(); return; }
     }
     if(typeof dbUsersApply==='function') await dbUsersRefresh();
     closeModal('userModal');
@@ -26700,10 +26745,10 @@ async function toggleUserActive(userId, active){
       const login=userId.slice(6);
       let d=_appUsers.find(x=>String(x.login||'').toLowerCase()===login);
       if(!d){
-        const BU=window._BUILTIN_USERS||_USERS, BP=window._BUILTIN_PWD||_PWD, b=BU[login];
+        const BU=window._BUILTIN_USERS||_USERS, b=BU[login];
         if(!b) return;
         if(!active && login===window._currentUser){ alert('Нельзя заблокировать самого себя'); return; }
-        d=await sbInsert('app_users',{login,name:b.name,label:b.label||'',channel:b.channel||'',pages:b.pages||[],password:BP[login]||'',initials:b.initials||'',color:b.color||'',active});
+        d=await sbInsert('app_users',{login,name:b.name,label:b.label||'',channel:b.channel||'',pages:b.pages||[],initials:b.initials||'',color:b.color||'',active});
       } else {
         if(!active && login===window._currentUser){ alert('Нельзя заблокировать самого себя'); return; }
         await sbPatch('app_users',`id=eq.${d.id}`,{active});
