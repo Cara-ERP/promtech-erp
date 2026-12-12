@@ -992,6 +992,8 @@ async function loadWarehouseFromDB(){
       });
       console.log('✅ Склад загружен из Supabase: '+allData.length+' позиций');
     }
+    if(typeof whProbeTag==='function') whProbeTag();
+    if(typeof whEnsureDocs==='function') whEnsureDocs().catch(()=>{});
     return true;
   } catch(e){
     console.warn('⚠️ Ошибка загрузки склада:', e.message);
@@ -2986,6 +2988,7 @@ window.onerror = function(msg, src, line, col){
         <div class="tab" onclick="showWhTab('stocks',this)">📂 По категориям</div>
         <div class="tab" onclick="showWhTab('workshops',this)">🔧 Цехи</div>
         <div class="tab" onclick="showWhTab('docs',this)">📄 Документы</div>
+        <div class="tab" onclick="showWhTab('journal',this)">📒 Журнал движений</div>
         <div class="tab" onclick="showWhTab('release',this)">🪵 Выпуск полуфабрикатов</div>
         <div class="tab" onclick="showWhTab('issues',this)">🧾 Расход без заказа</div>
         <div class="tab" onclick="showWhTab('remains',this)">📦 Все остатки</div>
@@ -3017,6 +3020,7 @@ window.onerror = function(msg, src, line, col){
             <option value="receipt">📥 Приход</option>
             <option value="transfer">↔️ Перемещение</option>
             <option value="writeoff">📤 Списание</option>
+            <option value="inventory">📋 Инвентаризация</option>
           </select>
           <select id="wh-doc-ws-filter" onchange="renderWhDocs()" style="font-size:13px;width:auto">
             <option value="all">Все цехи</option>
@@ -3036,6 +3040,36 @@ window.onerror = function(msg, src, line, col){
           </tr></thead>
           <tbody id="wh-docs-tbody"></tbody>
         </table>
+      </div>
+
+      <!-- ЖУРНАЛ ДВИЖЕНИЙ -->
+      <div id="wh-tab-journal" style="display:none">
+        <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;align-items:center">
+          <span style="font-size:12px;color:var(--text3)">с</span>
+          <input type="date" id="wh-j-from" style="font-size:13px;width:auto" onchange="renderWhJournal()">
+          <span style="font-size:12px;color:var(--text3)">по</span>
+          <input type="date" id="wh-j-to" style="font-size:13px;width:auto" onchange="renderWhJournal()">
+          <select id="wh-j-kind" onchange="renderWhJournal()" style="font-size:13px;width:auto">
+            <option value="all">Все движения</option>
+            <option value="doc">Документы склада</option>
+            <option value="auto">Другие разделы (ЭСФ, выпуск, рабочий лист…)</option>
+            <option value="workshop">Только цехи</option>
+            <option value="opening">Начальные остатки</option>
+          </select>
+          <input type="text" id="wh-j-search" placeholder="🔍 Материал..." style="flex:1;max-width:260px;font-size:13px" onchange="renderWhJournal()">
+          <button class="btn btn-ghost btn-sm" onclick="renderWhJournal()">🔄 Обновить</button>
+          <span id="wh-j-count" style="font-size:12px;color:var(--text3)"></span>
+        </div>
+        <div class="card" style="padding:0">
+          <table class="data-table">
+            <thead><tr>
+              <th>Дата</th><th>Материал</th><th>Склад / цех</th>
+              <th style="text-align:right">Было</th><th style="text-align:right">Движение</th><th style="text-align:right">Стало</th>
+              <th>Документ</th><th>Основание</th><th>Кто</th>
+            </tr></thead>
+            <tbody id="wh-journal-tbody"></tbody>
+          </table>
+        </div>
       </div>
 
       <!-- ВСЕ ОСТАТКИ -->
@@ -3098,14 +3132,18 @@ window.onerror = function(msg, src, line, col){
       <!-- ИНВЕНТАРИЗАЦИЯ -->
       <div id="wh-tab-inventory" style="display:none">
         <div style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <select id="wh-inv-wh" style="font-size:13px;width:auto">
+          <select id="wh-inv-wh" style="font-size:13px;width:auto" onchange="renderWhInventory()">
             <option value="all">Все склады</option>
           </select>
-          <button class="btn btn-ghost btn-sm" onclick="startInventory()">🔄 Начать</button>
-          <button class="btn btn-primary btn-sm" onclick="applyInventory()">✅ Применить расхождения</button>
+          <input type="text" id="wh-inv-search" placeholder="🔍 Поиск..." style="max-width:220px;font-size:13px" onchange="renderWhInventory()">
+          <label style="font-size:12px;display:flex;gap:4px;align-items:center;white-space:nowrap"><input type="checkbox" id="wh-inv-only" style="width:auto" onchange="renderWhInventory()"> только введённые</label>
+          <button class="btn btn-ghost btn-sm" onclick="startInventory()">🔄 Начать заново</button>
+          <button class="btn btn-ghost btn-sm" onclick="saveInventoryDraft()">💾 Сохранить черновик</button>
+          <button class="btn btn-primary btn-sm" onclick="applyInventory()">✅ Провести инвентаризацию</button>
           <div style="flex:1"></div>
           <span id="wh-inv-diff-sum" style="font-size:13px;color:var(--red);font-weight:600"></span>
         </div>
+        <div id="wh-inv-info" style="font-size:12px;color:var(--text3);margin-bottom:8px"></div>
         <div class="card" style="padding:0">
           <table class="data-table">
             <thead><tr>
@@ -3378,6 +3416,13 @@ window.onerror = function(msg, src, line, col){
             <select id="whdoc-wotype" onchange="toggleWhDocOrder()" style="font-size:13px">
               <option value="order">На заказ (прямые материалы)</option>
               <option value="opr">На ОПР (общепроизводственные)</option>
+            </select>
+          </div>
+          <div class="form-row" id="whdoc-wosrc-row" style="display:none">
+            <label class="label">Откуда списать</label>
+            <select id="whdoc-wosrc" style="font-size:13px">
+              <option value="workshop">Из цеха (переданное перемещением)</option>
+              <option value="warehouse">Прямо со склада</option>
             </select>
           </div>
           <div class="form-row" id="whdoc-order-row" style="display:none">
@@ -13987,7 +14032,7 @@ async function acceptItemToWarehouse(itemId, invId, existingMatId){
     const newQty = (mat?.qty||0) + item.qty;
     if(!confirm(`Добавить ${item.qty} ед. к "${mat?.name||'материал'}" (${ws.icon} ${ws.name})?\nБудет: ${newQty} ед.`)) return;
     try{
-      await sbPatch('warehouse', `id=eq.${existingMatId}`, {qty: newQty, warehouse_id: wsId});
+      await sbPatch('warehouse', `id=eq.${existingMatId}`, {qty: newQty, warehouse_id: wsId, ...whTag(`Приход по ЭСФ №${inv.num}`)});
       if(mat){ mat.qty = newQty; mat.warehouse_id = wsId; }
       alert(`✅ Остаток обновлён: ${mat?.name} → ${newQty} ед.`);
     } catch(e){ alert('Ошибка: '+e.message); }
@@ -14003,6 +14048,7 @@ async function acceptItemToWarehouse(itemId, invId, existingMatId){
         date: inv.date,
         warehouse_id: wsId,
         comment: `ЭСФ №${inv.num}`,
+        ...whTag(`Приход по ЭСФ №${inv.num}`),
       });
       if(res) warehouseData.push(res);
       if(name !== item.description){
@@ -19067,16 +19113,16 @@ async function brgReceiveSemi(name, qty, price){
       || (warehouseData||[]).find(w=>w.name===name && ['Полуфабрикаты','Заготовки','НЗП'].includes(w.category));
   if(it){
     const nq=Math.round(((+it.qty||0)+qty)*100)/100;
-    await sbPatch('warehouse',`id=eq.${it.sbId||it.id}`,{qty:nq}); it.qty=nq; return it.sbId||it.id;
+    await sbPatch('warehouse',`id=eq.${it.sbId||it.id}`,{qty:nq, ...whTag('Приход полуфабриката по расчёту бригады')}); it.qty=nq; return it.sbId||it.id;
   }
-  const res=await sbInsert('warehouse',{name,category:'Полуфабрикаты',unit:'шт',qty,price:price||0,warehouse_id:'wh_semi'});
+  const res=await sbInsert('warehouse',{name,category:'Полуфабрикаты',unit:'шт',qty,price:price||0,warehouse_id:'wh_semi', ...whTag('Приход полуфабриката по расчёту бригады')});
   warehouseData.push({id:res.id,sbId:res.id,name:res.name,category:'Полуфабрикаты',unit:res.unit||'шт',qty:res.qty,price:res.price||0,warehouse_id:'wh_semi',minQty:0,supplier:'',sku:''});
   return res.id;
 }
 async function brgUnreceiveSemi(whId, qty){
   const it=(warehouseData||[]).find(w=>(w.sbId||w.id)===whId);
   if(!it) return;
-  it.qty=Math.max(0,Math.round((it.qty-qty)*100)/100); await sbPatch('warehouse',`id=eq.${whId}`,{qty:it.qty});
+  it.qty=Math.max(0,Math.round((it.qty-qty)*100)/100); await sbPatch('warehouse',`id=eq.${whId}`,{qty:it.qty, ...whTag('Отмена расчёта бригады')});
 }
 async function brgPost(){
   const m = _brg.month, b = _brgBrigade(); if(!m||!b||m.status==='posted') return;
@@ -20369,10 +20415,10 @@ async function srPost(id, rows, rec){
           || (warehouseData||[]).find(w=>w.name===r.name && ['Полуфабрикаты','Заготовки','НЗП'].includes(w.category));
       if(it){
         const nq=Math.round(((+it.qty||0)+r.qty)*100)/100;
-        await sbPatch('warehouse',`id=eq.${it.sbId||it.id}`,{qty:nq});
+        await sbPatch('warehouse',`id=eq.${it.sbId||it.id}`,{qty:nq, ...whTag(`Выпуск полуфабрикатов ${rec.num||''}`)});
         it.qty=nq; r.whItemId=it.sbId||it.id;
       } else {
-        const res=await sbInsert('warehouse',{name:r.name,category:cat,unit:r.unit||'шт',qty:r.qty,price:r.rate||0,warehouse_id:'wh_semi'});
+        const res=await sbInsert('warehouse',{name:r.name,category:cat,unit:r.unit||'шт',qty:r.qty,price:r.rate||0,warehouse_id:'wh_semi', ...whTag(`Выпуск полуфабрикатов ${rec.num||''}`)});
         warehouseData.push({id:res.id,sbId:res.id,name:res.name,category:cat,unit:res.unit||'шт',qty:res.qty,price:res.price||0,warehouse_id:'wh_semi',minQty:0,supplier:'',sku:''});
         r.whItemId=res.id;
       }
@@ -20397,7 +20443,7 @@ async function srPost(id, rows, rec){
     for(const r of rows){
       if(r.accrualId){ try{ await sbDelete('salary_accruals',`id=eq.${r.accrualId}`); }catch(_){} }
     }
-    for(const r of done){ const it=warehouseData.find(w=>(w.sbId||w.id)===r.whItemId); if(it){ it.qty=Math.round((it.qty-r.qty)*100)/100; try{ await sbPatch('warehouse',`id=eq.${r.whItemId}`,{qty:it.qty}); }catch(_){} } }
+    for(const r of done){ const it=warehouseData.find(w=>(w.sbId||w.id)===r.whItemId); if(it){ it.qty=Math.round((it.qty-r.qty)*100)/100; try{ await sbPatch('warehouse',`id=eq.${r.whItemId}`,{qty:it.qty, ...whTag(`Откат выпуска ${rec.num||''} после ошибки`)}); }catch(_){} } }
     throw e;
   }
 }
@@ -20409,7 +20455,7 @@ async function srUnpost(){
     for(const r of (d.rows||[])){
       if(r.accrualId){ await sbDelete('salary_accruals',`id=eq.${r.accrualId}`); if(typeof _payrollData!=='undefined'&&_payrollData) _payrollData.accruals=_payrollData.accruals.filter(a=>a.id!==r.accrualId); }
       const it=(warehouseData||[]).find(w=>(w.sbId||w.id)===r.whItemId);
-      if(it){ it.qty=Math.max(0,Math.round((it.qty-r.qty)*100)/100); await sbPatch('warehouse',`id=eq.${r.whItemId}`,{qty:it.qty}); }
+      if(it){ it.qty=Math.max(0,Math.round((it.qty-r.qty)*100)/100); await sbPatch('warehouse',`id=eq.${r.whItemId}`,{qty:it.qty, ...whTag(`Отмена выпуска ${d.num||''}`)}); }
     }
     const rows=(d.rows||[]).map(r=>{ const c={...r}; delete c.accrualId; delete c.whItemId; return c; });
     await sbPatch('semi_releases',`id=eq.${d.id}`,{rows,status:'draft',posted_at:null});
@@ -32600,74 +32646,86 @@ function getStockByWs(wsId){
     });
   });
   // Минус списанное
-  whDocuments.filter(d=>d.type==='writeoff'&&d.wsId===wsId&&d.status==='done').forEach(d=>{
+  whDocuments.filter(d=>d.type==='writeoff'&&d.wsId===wsId&&d.status==='done'&&d.writeoffSrc!=='warehouse').forEach(d=>{
     d.items.forEach(it=>{
       byMat[it.materialId]=(byMat[it.materialId]||0)-it.qty;
     });
   });
   return Object.entries(byMat).map(([id,qty])=>{
-    const m=warehouseData.find(x=>x.id===parseInt(id));
+    const m=warehouseData.find(x=>String(x.sbId||x.id)===String(id));
     return m?{...m, qty:Math.max(0,qty)}:null;
   }).filter(Boolean);
 }
 
-// ── Документы складского учёта ───────────────────────────────────────────────
-let whDocSeq = 100;
-let whDocuments = [
-  // Перемещения со склада в цех
-  {id:whDocSeq++, num:'П-001', type:'transfer', date:'2026-07-01',
-   fromWh:'wh_lumber', toWs:'act_cabinet',
-   status:'done', createdBy:'Кладовщик',
-   note:'Под заказ МО-2244 кухня',
-   items:[
-     {materialId:1, name:'ЛДСП лист',  qty:10, unit:'листов', price:8500},
-     {materialId:4, name:'Кромка ПВХ', qty:40, unit:'м',      price:120},
-   ]},
-  {id:whDocSeq++, num:'П-002', type:'transfer', date:'2026-07-02',
-   fromWh:'wh_fabric', toWs:'act_soft',
-   status:'done', createdBy:'Кладовщик',
-   note:'МО-2242 диван',
-   items:[
-     {materialId:7, name:'Ткань обивочная', qty:25, unit:'м',  price:3200},
-     {materialId:5, name:'Поролон',         qty:1.5,unit:'м³', price:18500},
-   ]},
-  {id:whDocSeq++, num:'П-003', type:'transfer', date:'2026-07-04',
-   fromWh:'wh_hardware', toWs:'act_cabinet',
-   status:'done', createdBy:'Кладовщик',
-   note:'МО-2243 шкаф-купе',
-   items:[
-     {materialId:13, name:'Петли мебельные',         qty:24, unit:'шт',       price:280},
-     {materialId:14, name:'Направляющие для ящиков', qty:6,  unit:'комплект', price:1900},
-   ]},
-
-  // Требования-накладные (списание в производство)
-  {id:whDocSeq++, num:'ТН-001', type:'writeoff', date:'2026-07-05',
-   wsId:'act_cabinet', orderNum:'МО-2244', writeoffType:'order',
-   status:'done', createdBy:'Мастер цеха',
-   note:'Кухня по дизайну — прямые материалы',
-   items:[
-     {materialId:1, name:'ЛДСП лист',  qty:8,  unit:'листов', price:8500},
-     {materialId:4, name:'Кромка ПВХ', qty:35, unit:'м',      price:120},
-   ]},
-  {id:whDocSeq++, num:'ТН-002', type:'writeoff', date:'2026-07-06',
-   wsId:'act_soft', orderNum:'МО-2242', writeoffType:'order',
-   status:'done', createdBy:'Мастер цеха',
-   note:'Диван GRACE — прямые материалы',
-   items:[
-     {materialId:7, name:'Ткань обивочная', qty:22, unit:'м',  price:3200},
-     {materialId:5, name:'Поролон',         qty:1.2,unit:'м³', price:18500},
-   ]},
-
-  // Акты ОПР
-  {id:whDocSeq++, num:'ОПР-001', type:'writeoff', date:'2026-07-07',
-   wsId:'act_cabinet', orderNum:'', writeoffType:'opr',
-   status:'done', createdBy:'Мастер цеха',
-   note:'Общепроизводственные расходы — июль',
-   items:[
-     {materialId:28, name:'Наждачная бумага', qty:20, unit:'листов', price:45},
-     {materialId:27, name:'Клей ПВА',         qty:2,  unit:'кг',     price:850},
-   ]},
-];
+// ── Документы складского учёта (хранятся в базе: wh_documents; журнал движений — wh_movements) ──
+// Тестовые документы, движения и резервы, которые раньше были вшиты в код, убраны.
+let whDocuments = [];
+var _whDocsLoaded = false, _whDocsMissing = false, _whDocsLoading = null;
+const WH_DOC_PREFIX = {receipt:'ПН', transfer:'П', writeoff:'ТН', inventory:'ИНВ'};
+function whUser(){ return (typeof markUserName==='function' && markUserName()) || (window.currentUser&&window.currentUser.name) || ''; }
+function whEsc(x){ return String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function whNum(n){ return (Math.round((+n||0)*100)/100).toLocaleString('ru-RU'); }
+function whToday(){ return new Date().toLocaleDateString('sv-SE'); }
+function whFmtDate(s){ return s ? String(s).slice(0,10).split('-').reverse().join('.') : '—'; }
+function whWhName(id){
+  if(!id) return '';
+  const w=(typeof PHYSICAL_WAREHOUSES!=='undefined'?PHYSICAL_WAREHOUSES:[]).find(x=>x.id===id)||WAREHOUSES.find(x=>x.id===id);
+  return w ? w.icon+' '+w.name : id;
+}
+function whWsName(id){ const w=WORKSHOPS.find(x=>x.id===id); return w ? w.icon+' '+w.name : (id||''); }
+function whMat(id){ return warehouseData.find(x=>String(x.sbId||x.id)===String(id)); }
+function whNextNum(type){
+  const p=WH_DOC_PREFIX[type]||'ДОК'; let mx=0;
+  whDocuments.forEach(d=>{ const m=String(d.num||'').match(new RegExp('^'+p+'-(\\d+)$')); if(m) mx=Math.max(mx,+m[1]); });
+  return p+'-'+String(mx+1).padStart(3,'0');
+}
+function whDocFromRow(r){
+  return {id:r.id, sbId:r.id, num:r.num||'—', type:r.type, date:r.date||'', status:r.status||'draft',
+    fromWh:r.from_wh||'', toWs:r.to_ws||'', wsId:r.ws_id||'', writeoffType:r.writeoff_type||'', writeoffSrc:r.writeoff_src||'',
+    orderNum:r.order_num||'', supplier:r.supplier||'', esfRef:r.esf_ref||'', note:r.note||'',
+    createdBy:r.created_by||'', postedAt:r.posted_at||null, postedBy:r.posted_by||'',
+    items:(Array.isArray(r.items)?r.items:[]).map(it=>({materialId:(it.material_id!=null?String(it.material_id):''), name:it.name||'', unit:it.unit||'',
+      qty:+it.qty||0, price:+it.price||0,
+      factQty:(it.fact_qty!=null?+it.fact_qty:null), bookQty:(it.book_qty!=null?+it.book_qty:null)}))};
+}
+function whDocToRow(d){
+  return {num:d.num, type:d.type, date:d.date||whToday(), from_wh:d.fromWh||null, to_ws:d.toWs||null, ws_id:d.wsId||null,
+    writeoff_type:d.writeoffType||null, writeoff_src:d.writeoffSrc||null, order_num:d.orderNum||null,
+    supplier:d.supplier||null, esf_ref:d.esfRef||null, note:d.note||null,
+    items:(d.items||[]).map(it=>{ const o={material_id:it.materialId, name:it.name||'', unit:it.unit||'', qty:+it.qty||0, price:+it.price||0};
+      if(it.factQty!=null) o.fact_qty=+it.factQty; return o; })};
+}
+// Расхождение строки инвентаризации: у проведённой — из базы, у черновика — факт минус текущий остаток
+function whInvDiff(d, it){
+  if(d.status==='done') return +it.qty||0;
+  const m=whMat(it.materialId); return (it.factQty!=null?it.factQty:0) - (m?(+m.qty||0):0);
+}
+function whDocTotal(d){
+  return (d.items||[]).reduce((s,it)=>s+(d.type==='inventory'?whInvDiff(d,it):(+it.qty||0))*(+it.price||0),0);
+}
+async function whRpc(fn, body){
+  const r=await fetch(SUPABASE_URL+'/rest/v1/rpc/'+fn,{method:'POST',
+    headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Content-Type':'application/json'},
+    body:JSON.stringify(body||{})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error((j&&j.message)||('Ошибка '+r.status));
+  return j;
+}
+// Остатки после проведения: перечитать изменённые позиции из базы
+async function whRefreshStock(ids){
+  ids=[...new Set((ids||[]).filter(Boolean).map(String))];
+  for(let i=0;i<ids.length;i+=100){
+    const rows=await sbFetch('warehouse','select=id,qty&id=in.('+ids.slice(i,i+100).join(',')+')');
+    (rows||[]).forEach(r=>{ const w=whMat(r.id); if(w) w.qty=Math.round((+r.qty||0)*100)/100; });
+  }
+}
+// Служебные колонки move_note / move_by: через них журнал узнаёт причину и автора изменения остатка
+var _whTagOk = false;
+function whProbeTag(){
+  fetch(`${SUPABASE_URL}/rest/v1/warehouse?select=move_note&limit=1`,{headers:sbHeaders})
+    .then(r=>{ _whTagOk=r.ok; }).catch(()=>{});
+}
+function whTag(note){ return _whTagOk ? {move_note:String(note||'').slice(0,300), move_by:whUser()||null} : {}; }
 
 // ── Себестоимость: рассчитать по заказу ──────────────────────────────────────
 function calcOrderCost(orderNum){
@@ -32832,7 +32890,7 @@ async function miSaveIssue(){
     kind:document.getElementById('mi-f-kind').value, note:document.getElementById('mi-f-note').value, created_by:(window.currentUser&&window.currentUser.name)||''};
   try{
     const res=await sbInsert('material_issues',rec);
-    try{ const nq=Math.round((m.qty-qty)*100)/100; await sbPatch('warehouse',`id=eq.${m.sbId||m.id}`,{qty:nq}); m.qty=nq; }
+    try{ const nq=Math.round((m.qty-qty)*100)/100; await sbPatch('warehouse',`id=eq.${m.sbId||m.id}`,{qty:nq, ...whTag('Расход без заказа'+(rec.kind==='opr'?' (ОПР)':' (общий)')+(rec.note?': '+rec.note:''))}); m.qty=nq; }
     catch(e){ await sbDelete('material_issues',`id=eq.${res.id}`); throw e; }
     _mi.issues.unshift(res); closeModal('miIssueModal'); miRender();
   }catch(e){ alert('Не удалось сохранить: '+e.message); }
@@ -32843,7 +32901,7 @@ async function miDeleteIssue(id){
   if(!confirm(`Удалить расход «${x.name}» ${x.qty} ${x.unit||''}? Материал вернётся на склад.`)) return;
   try{
     const m=warehouseData.find(w=>String(w.sbId||w.id)===String(x.material_id)) || miMatByName(x.name);
-    if(m){ const nq=Math.round((m.qty+(+x.qty||0))*100)/100; await sbPatch('warehouse',`id=eq.${m.sbId||m.id}`,{qty:nq}); m.qty=nq; }
+    if(m){ const nq=Math.round((m.qty+(+x.qty||0))*100)/100; await sbPatch('warehouse',`id=eq.${m.sbId||m.id}`,{qty:nq, ...whTag('Удалён расход без заказа')}); m.qty=nq; }
     await sbDelete('material_issues',`id=eq.${id}`);
     _mi.issues=_mi.issues.filter(i=>i.id!==id); miRender();
   }catch(e){ alert('Не удалось удалить: '+e.message); }
@@ -32920,27 +32978,6 @@ async function miDeleteAlloc(id){
     _mi.allocs=_mi.allocs.filter(x=>x.id!==id); miRender();
   }catch(e){ alert('Не удалось отменить: '+e.message); }
 }
-
-let whMoveSeq = 1;
-let whMovements = [
-  {id:whMoveSeq++, date:'2026-07-01', type:'in',  materialId:1,  qty:20, unit:'листов',   reason:'СЧ-0441 ТОО «ПлитаОпт»',    who:'Кладовщик'},
-  {id:whMoveSeq++, date:'2026-07-02', type:'out', materialId:1,  qty:5,  unit:'листов',   reason:'МО-2244 Кухня',              who:'Мастер цеха'},
-  {id:whMoveSeq++, date:'2026-07-03', type:'in',  materialId:5,  qty:8,  unit:'м³',       reason:'СЧ-0189 ИП Ахметов',         who:'Кладовщик'},
-  {id:whMoveSeq++, date:'2026-07-04', type:'out', materialId:13, qty:40, unit:'шт',       reason:'МО-2243 Шкаф-купе',          who:'Мастер цеха'},
-  {id:whMoveSeq++, date:'2026-07-05', type:'in',  materialId:7,  qty:100,unit:'м',        reason:'СЧ-0812 ТД «ТканьТекс»',     who:'Кладовщик'},
-  {id:whMoveSeq++, date:'2026-07-05', type:'out', materialId:7,  qty:30, unit:'м',        reason:'МО-2242 Диван',              who:'Мастер цеха'},
-  {id:whMoveSeq++, date:'2026-07-06', type:'adj', materialId:22, qty:-2, unit:'л',        reason:'Инвентаризация — недостача', who:'Директор'},
-  {id:whMoveSeq++, date:'2026-07-07', type:'out', materialId:15, qty:20, unit:'шт',       reason:'МО-2241 Кровать',            who:'Мастер цеха'},
-];
-
-// Резервы под заказы
-let whReserves = [
-  {materialId:1,  materialName:'ЛДСП лист',       orderNum:'МО-2244', qty:24, unit:'листов'},
-  {materialId:5,  materialName:'Поролон',          orderNum:'МО-2242', qty:2,  unit:'м³'},
-  {materialId:7,  materialName:'Ткань обивочная',  orderNum:'МО-2242', qty:50, unit:'м'},
-  {materialId:13, materialName:'Петли мебельные',  orderNum:'МО-2244', qty:80, unit:'шт'},
-  {materialId:14, materialName:'Направляющие',     orderNum:'МО-2243', qty:10, unit:'комплект'},
-];
 
 // Данные инвентаризации (факт, вводится вручную)
 let _whMoveType = 'in';
@@ -33267,45 +33304,37 @@ const PHYSICAL_WAREHOUSES = [
 function showWhTab(tab, el){
   document.querySelectorAll('#page-warehouse .tab').forEach(t=>t.classList.remove('active'));
   if(el) el.classList.add('active');
-  ['warehouses','stocks','workshops','docs','release','remains','inventory','cost','aliases'].forEach(id=>{
+  ['warehouses','stocks','workshops','docs','journal','release','remains','inventory','cost','aliases'].forEach(id=>{
     const e=document.getElementById('wh-tab-'+id);
     if(e) e.style.display=id===tab?'':'none';
   });
-  if(tab==='warehouses') renderWhWarehouses();
+  if(tab==='warehouses') { renderWhWarehouses(); whEnsureDocs().then(renderWhKPIs); }
   if(tab==='stocks')     renderWhStocks();
-  if(tab==='workshops')  renderWhWorkshops();
-  if(tab==='docs')       loadWhDocsFromDB().then(renderWhDocs);
+  if(tab==='workshops')  whEnsureDocs().then(renderWhWorkshops);
+  if(tab==='docs')       whEnsureDocs(true).then(renderWhDocs);
+  if(tab==='journal')    renderWhJournal();
   if(tab==='release')    srInit();
   if(tab==='issues')     miInit();
   if(tab==='remains')    renderWarehouse();
   if(tab==='inventory')  renderWhInventory();
-  if(tab==='cost')       miLoadCostData().then(renderWhCost);
+  if(tab==='cost')       Promise.all([miLoadCostData(), whEnsureDocs()]).then(renderWhCost);
   if(tab==='aliases')    loadAliasesFromDB().then(renderAliases);
 }
 
 async function loadWhDocsFromDB(){
   try{
-    const rows = await sbFetch('wh_documents','select=*&order=date.desc&limit=500');
-    if(!rows||!rows.length) return;
-    // Добавляем записи из Supabase которых нет в локальном массиве
-    for(const r of rows){
-      const exists = whDocuments.find(d=>d.sbId===r.id||d.id===r.id);
-      if(!exists){
-        whDocuments.unshift({
-          id: r.id, sbId: r.id,
-          num: r.num||'—',
-          type: r.type||'incoming',
-          date: r.date||'',
-          status: r.status||'done',
-          supplier: r.supplier||'',
-          note: r.note||r.comment||'',
-          esfId: r.esf_id||null,
-          items: r.items||[],
-          createdBy: r.created_by||'',
-        });
-      }
-    }
+    // проверка, что таблица новая (файл 2_sklad_tablicy.sql выполнен)
+    const probe=await fetch(`${SUPABASE_URL}/rest/v1/wh_documents?select=posted_at&limit=1`,{headers:sbHeaders});
+    if(!probe.ok){ _whDocsMissing=true; return; }
+    const rows = await sbFetchAllPages('wh_documents','select=*&order=date.desc,id.desc');
+    whDocuments = (rows||[]).map(whDocFromRow);
+    _whDocsLoaded = true; _whDocsMissing = false;
   } catch(e){ console.warn('⚠️ Ошибка загрузки документов склада:', e.message); }
+}
+function whEnsureDocs(force){
+  if(_whDocsLoaded && !force) return Promise.resolve();
+  if(!_whDocsLoading) _whDocsLoading = loadWhDocsFromDB().finally(()=>{ _whDocsLoading=null; });
+  return _whDocsLoading;
 }
 
 function renderWhWarehouses(){
@@ -33531,135 +33560,236 @@ function renderWhWorkshops(){
 }
 
 // ── Документы ─────────────────────────────────────────────────────────────────
+const WH_TYPE_LABEL = {receipt:'📥 Приход', transfer:'↔️ Перемещение', writeoff:'📤 Списание', inventory:'📋 Инвентаризация'};
+const WH_TYPE_CLS   = {receipt:'badge-green', transfer:'badge-blue', writeoff:'badge-red', inventory:'badge-purple'};
+function whDocDirection(d){
+  if(d.type==='receipt')   return (d.supplier?whEsc(d.supplier):'Поставщик')+' → Склад';
+  if(d.type==='transfer')  return whEsc(whWhName(d.fromWh)||'Склад')+' → '+whEsc(whWsName(d.toWs)||'Цех');
+  if(d.type==='inventory') return 'Пересчёт остатков';
+  const from = d.writeoffSrc==='warehouse' ? 'Склад' : whEsc(whWsName(d.wsId)||'Цех');
+  return from+(d.writeoffType==='opr' ? ' → ОПР' : ' → Заказ '+whEsc(d.orderNum));
+}
 function renderWhDocs(){
   const tbody=document.getElementById('wh-docs-tbody');
   if(!tbody) return;
-  // Fill ws filter
   const wsSel=document.getElementById('wh-doc-ws-filter');
   if(wsSel&&wsSel.options.length<=1){
     WORKSHOPS.forEach(ws=>{const o=document.createElement('option');o.value=ws.id;o.textContent=ws.icon+' '+ws.name;wsSel.appendChild(o);});
   }
+  if(_whDocsMissing){
+    tbody.innerHTML='<tr><td colspan="10" style="color:var(--red);padding:14px">Документы склада пока не сохраняются: в базе не выполнен файл 2_sklad_tablicy.sql (папка sklad).</td></tr>';
+    return;
+  }
   const tf=document.getElementById('wh-doc-type-filter')?.value||'all';
   const wf=document.getElementById('wh-doc-ws-filter')?.value||'all';
-  let rows=[...whDocuments].sort((a,b)=>b.date.localeCompare(a.date));
+  let rows=[...whDocuments].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.id-a.id));
   if(tf!=='all') rows=rows.filter(d=>d.type===tf);
   if(wf!=='all') rows=rows.filter(d=>d.toWs===wf||d.wsId===wf);
-
-  const typeLabel={receipt:'📥 Приход',transfer:'↔️ Перемещение',writeoff:'📤 Списание'};
-  const typeCls  ={receipt:'badge-green',transfer:'badge-blue',writeoff:'badge-red'};
-
+  if(!rows.length){
+    tbody.innerHTML='<tr><td colspan="10" style="text-align:center;color:var(--text3);padding:16px">Документов пока нет</td></tr>';
+    return;
+  }
   tbody.innerHTML=rows.map(d=>{
-    const total=d.items.reduce((s,it)=>s+it.qty*it.price,0);
-    const fromWh=WAREHOUSES.find(w=>w.id===d.fromWh);
-    const toWs=WORKSHOPS.find(w=>w.id===d.toWs);
-    const ws=WORKSHOPS.find(w=>w.id===d.wsId);
-    let direction='';
-    if(d.type==='receipt') direction=`${fromWh?.name||'Поставщик'} → Склад`;
-    else if(d.type==='transfer') direction=`${fromWh?.icon||''} ${fromWh?.name||'Склад'} → ${toWs?.icon||''} ${toWs?.name||'Цех'}`;
-    else direction=`${ws?.icon||''} ${ws?.name||'Цех'} ${d.writeoffType==='opr'?'→ ОПР':'→ Заказ '+d.orderNum}`;
-
-    return `<tr onclick="viewWhDoc('${d.id}')" style="cursor:pointer">
-      <td style="font-size:12px">${d.date}</td>
-      <td style="font-family:'IBM Plex Mono',monospace;color:var(--accent);font-size:12px">${d.num}</td>
-      <td><span class="badge ${typeCls[d.type]||'badge-blue'}">${typeLabel[d.type]||d.type}</span></td>
-      <td style="font-size:12px;color:var(--text3);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${d.supplier||'—'}</td>
-      <td style="font-size:12px">${direction}</td>
+    const total=whDocTotal(d);
+    return `<tr onclick="viewWhDoc(${d.id})" style="cursor:pointer">
+      <td style="font-size:12px">${whFmtDate(d.date)}</td>
+      <td style="font-family:'IBM Plex Mono',monospace;color:var(--accent);font-size:12px">${whEsc(d.num)}</td>
+      <td><span class="badge ${WH_TYPE_CLS[d.type]||'badge-blue'}">${WH_TYPE_LABEL[d.type]||whEsc(d.type)}</span></td>
+      <td style="font-size:12px;color:var(--text3);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${d.supplier?whEsc(d.supplier):'—'}</td>
+      <td style="font-size:12px">${whDocDirection(d)}</td>
       <td style="text-align:center;font-size:12px">${d.items.length}</td>
-      <td style="text-align:right;font-family:'IBM Plex Mono',monospace">₸${total.toLocaleString('ru-RU')}</td>
-      <td style="font-size:12px;color:var(--text2)">${d.note||'—'}</td>
+      <td style="text-align:right;font-family:'IBM Plex Mono',monospace">${total<0?'−':''}₸${Math.abs(Math.round(total)).toLocaleString('ru-RU')}</td>
+      <td style="font-size:12px;color:var(--text2)">${d.note?whEsc(d.note):'—'}</td>
       <td><span class="badge ${d.status==='done'?'badge-green':'badge-amber'}">${d.status==='done'?'Проведён':'Черновик'}</span></td>
       <td><button class="btn btn-ghost btn-sm" style="font-size:11px"
-        onclick="event.stopPropagation();viewWhDoc('${d.id}')">👁</button></td>
+        onclick="event.stopPropagation();viewWhDoc(${d.id})">👁</button></td>
     </tr>`;
   }).join('');
 }
 
 function viewWhDoc(id){
-  const d=whDocuments.find(x=>x.id===id);
+  const d=whDocuments.find(x=>String(x.id)===String(id));
   if(!d) return;
-  const typeLabel={receipt:'Приходная накладная',transfer:'Перемещение',writeoff:d.writeoffType==='opr'?'Акт ОПР':'Требование-накладная'};
-  const fromWh=WAREHOUSES.find(w=>w.id===d.fromWh);
-  const toWs=WORKSHOPS.find(w=>w.id===d.toWs);
-  const ws=WORKSHOPS.find(w=>w.id===d.wsId);
-  const total=d.items.reduce((s,it)=>s+it.qty*it.price,0);
-
-  document.getElementById('wh-docview-title').textContent=`${typeLabel[d.type]||d.type} № ${d.num}`;
-  document.getElementById('wh-docview-body').innerHTML=`
+  const typeLabel={receipt:'Приходная накладная',transfer:'Перемещение в цех',
+    writeoff:d.writeoffType==='opr'?'Акт ОПР':'Требование-накладная',inventory:'Инвентаризация'};
+  const total=whDocTotal(d);
+  const inv=d.type==='inventory';
+  const fmtM=n=>(n<0?'−':'')+'₸'+Math.abs(Math.round(n)).toLocaleString('ru-RU');
+  const head=`
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;font-size:13px">
-      <div><span style="color:var(--text3)">Дата:</span> <b>${d.date}</b></div>
-      <div><span style="color:var(--text3)">Номер:</span> <b>${d.num}</b></div>
-      ${fromWh?`<div><span style="color:var(--text3)">Со склада:</span> ${fromWh.icon} ${fromWh.name}</div>`:''}
-      ${toWs?`<div><span style="color:var(--text3)">В цех:</span> ${toWs.icon} ${toWs.name}</div>`:''}
-      ${ws?`<div><span style="color:var(--text3)">Цех:</span> ${ws.icon} ${ws.name}</div>`:''}
-      ${d.orderNum?`<div><span style="color:var(--text3)">Заказ:</span> <b style="color:var(--accent)">${d.orderNum}</b></div>`:''}
+      <div><span style="color:var(--text3)">Дата:</span> <b>${whFmtDate(d.date)}</b></div>
+      <div><span style="color:var(--text3)">Статус:</span> <span class="badge ${d.status==='done'?'badge-green':'badge-amber'}">${d.status==='done'?'Проведён':'Черновик'}</span></div>
+      ${d.type==='transfer'?`<div><span style="color:var(--text3)">Со склада:</span> ${whEsc(whWhName(d.fromWh)||'—')}</div><div><span style="color:var(--text3)">В цех:</span> ${whEsc(whWsName(d.toWs))}</div>`:''}
+      ${d.type==='writeoff'?`<div><span style="color:var(--text3)">Откуда:</span> ${d.writeoffSrc==='warehouse'?'прямо со склада':'из цеха '+whEsc(whWsName(d.wsId))}</div>`:''}
+      ${d.type==='writeoff'&&d.writeoffSrc==='warehouse'&&d.wsId?`<div><span style="color:var(--text3)">Цех:</span> ${whEsc(whWsName(d.wsId))}</div>`:''}
+      ${d.orderNum?`<div><span style="color:var(--text3)">Заказ:</span> <b style="color:var(--accent)">${whEsc(d.orderNum)}</b></div>`:''}
       ${d.writeoffType==='opr'?`<div><span style="color:var(--text3)">Вид:</span> ОПР</div>`:''}
-      <div><span style="color:var(--text3)">Автор:</span> ${d.createdBy||'—'}</div>
-      ${d.note?`<div style="grid-column:1/-1"><span style="color:var(--text3)">Примечание:</span> ${d.note}</div>`:''}
-    </div>
+      ${d.supplier?`<div><span style="color:var(--text3)">Поставщик:</span> ${whEsc(d.supplier)}</div>`:''}
+      ${d.esfRef?`<div><span style="color:var(--text3)">ЭСФ:</span> ${whEsc(d.esfRef)}</div>`:''}
+      <div><span style="color:var(--text3)">Автор:</span> ${whEsc(d.createdBy||'—')}</div>
+      ${d.postedAt?`<div><span style="color:var(--text3)">Проведён:</span> ${whFmtDate(d.postedAt)}${d.postedBy?', '+whEsc(d.postedBy):''}</div>`:''}
+      ${d.note?`<div style="grid-column:1/-1"><span style="color:var(--text3)">Примечание:</span> ${whEsc(d.note)}</div>`:''}
+    </div>`;
+  const table = inv ? `
+    <table class="data-table" style="margin-bottom:12px">
+      <thead><tr><th>#</th><th>Наименование</th><th style="text-align:right">По учёту</th><th style="text-align:right">Факт</th>
+        <th style="text-align:right">Расхождение</th><th style="text-align:right">Сумма ±</th></tr></thead>
+      <tbody>${d.items.map((it,i)=>{ const diff=whInvDiff(d,it); const m=whMat(it.materialId);
+        const book=d.status==='done'?it.bookQty:(m?m.qty:null);
+        return `<tr>
+        <td style="text-align:center;color:var(--text3)">${i+1}</td>
+        <td style="font-weight:500">${whEsc(it.name)}</td>
+        <td style="text-align:right;font-family:'IBM Plex Mono',monospace">${book!=null?whNum(book):'—'} ${whEsc(it.unit)}</td>
+        <td style="text-align:right;font-family:'IBM Plex Mono',monospace">${it.factQty!=null?whNum(it.factQty):'—'}</td>
+        <td style="text-align:right;font-family:'IBM Plex Mono',monospace;color:${diff>0?'var(--green)':diff<0?'var(--red)':'var(--text3)'}">${diff?(diff>0?'+':'')+whNum(diff):'—'}</td>
+        <td style="text-align:right;font-family:'IBM Plex Mono',monospace">${diff?fmtM(diff*(+it.price||0)):'—'}</td></tr>`; }).join('')}</tbody>
+    </table>` : `
     <table class="data-table" style="margin-bottom:12px">
       <thead><tr><th>#</th><th>Наименование</th><th style="text-align:right">Кол-во</th>
         <th>Ед.</th><th style="text-align:right">Цена</th><th style="text-align:right">Сумма</th></tr></thead>
       <tbody>${d.items.map((it,i)=>`<tr>
         <td style="text-align:center;color:var(--text3)">${i+1}</td>
-        <td style="font-weight:500">${it.name}</td>
-        <td style="text-align:right;font-family:'IBM Plex Mono',monospace">${it.qty}</td>
-        <td style="color:var(--text3)">${it.unit}</td>
-        <td style="text-align:right;font-family:'IBM Plex Mono',monospace">₸${it.price.toLocaleString('ru-RU')}</td>
-        <td style="text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:600">₸${(it.qty*it.price).toLocaleString('ru-RU')}</td>
+        <td style="font-weight:500">${whEsc(it.name)}</td>
+        <td style="text-align:right;font-family:'IBM Plex Mono',monospace">${whNum(it.qty)}</td>
+        <td style="color:var(--text3)">${whEsc(it.unit)}</td>
+        <td style="text-align:right;font-family:'IBM Plex Mono',monospace">₸${(+it.price||0).toLocaleString('ru-RU')}</td>
+        <td style="text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:600">₸${Math.round((+it.qty||0)*(+it.price||0)).toLocaleString('ru-RU')}</td>
       </tr>`).join('')}</tbody>
-    </table>
-    <div style="text-align:right;font-size:14px;font-weight:600">
-      ИТОГО: <span style="color:var(--accent)">₸${total.toLocaleString('ru-RU')}</span>
+    </table>`;
+  const btns = d.status==='done'
+    ? `<button class="btn btn-ghost btn-sm" onclick="whUnpostDoc(${d.id})">↩ Отменить проведение</button>`
+    : `<button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="whDeleteDraft(${d.id})">🗑 Удалить черновик</button>
+       <button class="btn btn-ghost btn-sm" onclick="whEditDraft(${d.id})">✏️ Изменить</button>
+       <button class="btn btn-primary btn-sm" onclick="whPostDoc(${d.id})">✅ Провести</button>`;
+  document.getElementById('wh-docview-title').textContent=`${typeLabel[d.type]||d.type} № ${d.num}`;
+  document.getElementById('wh-docview-body').innerHTML=head+table+`
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div style="font-size:14px;font-weight:600">${inv?'Расхождение':'ИТОГО'}: <span style="color:var(--accent)">${fmtM(total)}</span></div>
+      <div style="display:flex;gap:8px">${btns}</div>
     </div>`;
   showModal('whDocViewModal');
+}
+
+// Предупреждение, если документ уводит остаток в минус
+function whConfirmStock(d){
+  const warn=[];
+  if(d.type==='transfer'||(d.type==='writeoff'&&d.writeoffSrc==='warehouse')){
+    d.items.forEach(it=>{ const m=whMat(it.materialId);
+      if(m&&(+it.qty||0)>(+m.qty||0)) warn.push(`${it.name}: на складе ${whNum(m.qty)} ${m.unit||''}, в документе ${whNum(it.qty)}`); });
+  } else if(d.type==='writeoff'){
+    const st=getStockByWs(d.wsId);
+    d.items.forEach(it=>{ const m=st.find(x=>String(x.sbId||x.id)===String(it.materialId)); const have=m?m.qty:0;
+      if((+it.qty||0)>have) warn.push(`${it.name}: в цехе ${whNum(have)}, в документе ${whNum(it.qty)}`); });
+  }
+  if(!warn.length) return true;
+  return confirm('Не хватает остатка:\n'+warn.slice(0,15).join('\n')+(warn.length>15?`\n… и ещё ${warn.length-15}`:'')+
+    '\n\nВсё равно провести? Остаток уйдёт в минус.');
+}
+async function whAfterChange(items){
+  try{ await whRefreshStock((items||[]).map(it=>it.materialId)); }catch(e){ console.warn(e); }
+  await whEnsureDocs(true);
+  renderWhDocs(); renderWhKPIs();
+  const vis=id=>{ const e=document.getElementById('wh-tab-'+id); return e && e.style.display!=='none'; };
+  if(vis('workshops')) renderWhWorkshops();
+  if(vis('warehouses')) renderWhWarehouses();
+  if(vis('stocks')) renderWhStocks();
+  if(vis('remains')) renderWarehouse();
+  if(vis('inventory')) renderWhInventory();
+  if(vis('journal')) renderWhJournal();
+}
+async function whPostDoc(id){
+  const d=whDocuments.find(x=>String(x.id)===String(id)); if(!d) return;
+  if(d.type==='inventory'){
+    if(!confirm(`Провести инвентаризацию ${d.num}? Остатки станут равны введённому факту.`)) return;
+  } else if(!whConfirmStock(d)) return;
+  try{ await whRpc('wh_post_document',{p_id:d.id, p_user:whUser()||null}); }
+  catch(e){ alert('Документ не проведён: '+e.message); return; }
+  closeModal('whDocViewModal');
+  if(d.type==='inventory' && String(_whInvDocId)===String(d.id)){ whInventory={}; _whInvDocId=null; _whInvDocNum=''; }
+  await whAfterChange(d.items);
+  alert(`Документ ${d.num} проведён ✅`);
+}
+async function whUnpostDoc(id){
+  const d=whDocuments.find(x=>String(x.id)===String(id)); if(!d) return;
+  const what={receipt:'Приход будет снят со склада.',transfer:'Материал вернётся из цеха на склад.',
+    writeoff:d.writeoffSrc==='warehouse'?'Материал вернётся на склад.':'Материал вернётся в цех.',
+    inventory:'Остатки вернутся к значениям до инвентаризации (на величину расхождений).'}[d.type]||'';
+  if(!confirm(`Отменить проведение ${d.num}? ${what}\nДокумент станет черновиком, в журнале появятся обратные записи.`)) return;
+  try{ await whRpc('wh_unpost_document',{p_id:d.id, p_user:whUser()||null}); }
+  catch(e){ alert('Не удалось отменить проведение: '+e.message); return; }
+  closeModal('whDocViewModal');
+  await whAfterChange(d.items);
+}
+async function whDeleteDraft(id){
+  const d=whDocuments.find(x=>String(x.id)===String(id)); if(!d) return;
+  if(d.status==='done'){ alert('Проведённый документ удалить нельзя: сначала отмените проведение.'); return; }
+  if(!confirm(`Удалить черновик ${d.num}? Остатки не изменятся.`)) return;
+  try{ await sbDelete('wh_documents','id=eq.'+d.id); }
+  catch(e){ alert('Не удалось удалить: '+e.message); return; }
+  closeModal('whDocViewModal');
+  if(String(_whInvDocId)===String(d.id)){ whInventory={}; _whInvDocId=null; _whInvDocNum=''; }
+  await whAfterChange([]);
+}
+function whEditDraft(id){
+  const d=whDocuments.find(x=>String(x.id)===String(id)); if(!d||d.status==='done') return;
+  closeModal('whDocViewModal');
+  if(d.type==='inventory'){
+    whInventory={}; d.items.forEach(it=>{ if(it.factQty!=null) whInventory[it.materialId]=it.factQty; });
+    _whInvDocId=d.id; _whInvDocNum=d.num; _whInvLoaded=true;
+    showWhTab('inventory', Array.from(document.querySelectorAll('#page-warehouse .tab')).find(t=>t.textContent.includes('Инвентаризация')));
+    return;
+  }
+  openWhDoc(d.type,'','',d);
 }
 
 // ── Новый документ ────────────────────────────────────────────────────────────
 let _whDocType = 'transfer';
 let _whDocItems = [];
 let _whDocEditId = null;
+let _whDocSaving = false;
 
-function openWhDoc(type, wsId='', toWs=''){
-  _whDocType=type; _whDocItems=[]; _whDocEditId=null;
-  const titles={receipt:'📥 Приходная накладная',transfer:'↔️ Перемещение',writeoff:'📤 Требование-накладная / Акт ОПР'};
-  document.getElementById('wh-doc-modal-title').textContent=titles[type]||'Документ';
-  document.getElementById('whdoc-date').value=new Date().toISOString().slice(0,10);
-  document.getElementById('whdoc-num').value=`${type==='receipt'?'ПН':type==='transfer'?'П':'ТН'}-${String(whDocSeq).padStart(3,'0')}`;
-  document.getElementById('whdoc-note').value='';
+function openWhDoc(type, wsId='', toWs='', doc=null){
+  _whDocType=type; _whDocEditId=doc?doc.id:null;
+  _whDocItems=doc ? doc.items.map(it=>({materialId:it.materialId,name:it.name,qty:it.qty,unit:it.unit,price:it.price})) : [];
+  const titles={receipt:'📥 Приходная накладная',transfer:'↔️ Перемещение в цех',writeoff:'📤 Требование-накладная / Акт ОПР'};
+  document.getElementById('wh-doc-modal-title').textContent=(doc?'Изменить: ':'')+(titles[type]||'Документ');
+  document.getElementById('whdoc-date').value=doc?doc.date:whToday();
+  document.getElementById('whdoc-num').value=doc?doc.num:whNextNum(type);
+  document.getElementById('whdoc-note').value=doc?doc.note:'';
 
-  // Fill warehouses
-  const whSel=document.getElementById('whdoc-fromwh');
-  whSel.innerHTML=WAREHOUSES.map(w=>`<option value="${w.id}">${w.icon} ${w.name}</option>`).join('');
+  // Склады — физические (как в «Все остатки»)
+  const whList=(typeof PHYSICAL_WAREHOUSES!=='undefined'?PHYSICAL_WAREHOUSES:WAREHOUSES);
+  const fromWh=doc?doc.fromWh:'';
+  document.getElementById('whdoc-fromwh').innerHTML=whList.map(w=>`<option value="${w.id}" ${w.id===fromWh?'selected':''}>${w.icon} ${w.name}</option>`).join('');
+  const toSel=doc?doc.toWs:toWs, wsSelId=doc?doc.wsId:wsId;
+  document.getElementById('whdoc-tows').innerHTML=WORKSHOPS.map(w=>`<option value="${w.id}" ${w.id===toSel?'selected':''}>${w.icon} ${w.name}</option>`).join('');
+  document.getElementById('whdoc-wsid').innerHTML=WORKSHOPS.map(w=>`<option value="${w.id}" ${w.id===wsSelId?'selected':''}>${w.icon} ${w.name}</option>`).join('');
+  document.getElementById('whdoc-wotype').value=(doc&&doc.writeoffType)||'order';
+  const srcSel=document.getElementById('whdoc-wosrc'); if(srcSel) srcSel.value=(doc&&doc.writeoffSrc)||'workshop';
 
-  // Fill workshops
-  const wsSel=document.getElementById('whdoc-tows');
-  wsSel.innerHTML=WORKSHOPS.map(w=>`<option value="${w.id}" ${w.id===toWs?'selected':''}>${w.icon} ${w.name}</option>`).join('');
-  const wsidSel=document.getElementById('whdoc-wsid');
-  wsidSel.innerHTML=WORKSHOPS.map(w=>`<option value="${w.id}" ${w.id===wsId?'selected':''}>${w.icon} ${w.name}</option>`).join('');
-
-  // Fill orders
+  // Заказы
   const ordSel=document.getElementById('whdoc-order');
-  ordSel.innerHTML=ordersData.filter(o=>o.status!=='done')
-    .map(o=>`<option value="${o.num}">${o.num} — ${resolveCustomerName(o)}</option>`).join('');
+  const ords=ordersData.filter(o=>o.status!=='done');
+  ordSel.innerHTML=ords.map(o=>`<option value="${whEsc(o.num)}">${whEsc(o.num)} — ${whEsc(resolveCustomerName(o))}</option>`).join('')
+    +(doc&&doc.orderNum&&!ords.some(o=>o.num===doc.orderNum)?`<option value="${whEsc(doc.orderNum)}">${whEsc(doc.orderNum)}</option>`:'');
+  if(doc&&doc.orderNum) ordSel.value=doc.orderNum;
 
-  // Show/hide rows
-  document.getElementById('whdoc-fromwh-row').style.display=type==='writeoff'?'none':type==='incoming'?'none':'';
+  const isReceipt = type==='receipt';
+  document.getElementById('whdoc-fromwh-row').style.display=type==='transfer'?'':'none';
   document.getElementById('whdoc-tows-row').style.display=type==='transfer'?'':'none';
   document.getElementById('whdoc-wsid-row').style.display=type==='writeoff'?'':'none';
   document.getElementById('whdoc-wotype-row').style.display=type==='writeoff'?'':'none';
-  document.getElementById('whdoc-order-row').style.display=type==='writeoff'?'':'none';
-  // Поставщик и ЭСФ — только для прихода
-  const isIncoming = type==='incoming';
-  document.getElementById('whdoc-supplier-row').style.display = isIncoming ? '' : 'none';
-  document.getElementById('whdoc-esf-row').style.display = isIncoming ? '' : 'none';
-  // Заполняем список поставщиков
-  if(isIncoming){
+  const srcRow=document.getElementById('whdoc-wosrc-row'); if(srcRow) srcRow.style.display=type==='writeoff'?'':'none';
+  document.getElementById('whdoc-order-row').style.display=(type==='writeoff'&&document.getElementById('whdoc-wotype').value==='order')?'':'none';
+  document.getElementById('whdoc-supplier-row').style.display = isReceipt ? '' : 'none';
+  document.getElementById('whdoc-esf-row').style.display = isReceipt ? '' : 'none';
+  document.getElementById('whdoc-supplier').value = doc?doc.supplier:'';
+  document.getElementById('whdoc-esf-ref').value = doc?doc.esfRef:'';
+  if(isReceipt){
     const dl = document.getElementById('whdoc-supplier-list');
     const supp = [...new Set(suppliersData.map(s=>s.name||s.company).filter(Boolean))].sort();
-    if(dl) dl.innerHTML = supp.map(s=>`<option value="${s}">`).join('');
+    if(dl) dl.innerHTML = supp.map(s=>`<option value="${whEsc(s)}">`).join('');
   }
-
-  _whDocItems=[];
   renderWhDocItems();
   showModal('whDocModal');
 }
@@ -33670,7 +33800,7 @@ function toggleWhDocOrder(){
 }
 
 function addWhDocItem(){
-  _whDocItems.push({materialId:0,name:'',qty:1,unit:'шт',price:0});
+  _whDocItems.push({materialId:'',name:'',qty:1,unit:'шт',price:0});
   renderWhDocItems();
 }
 
@@ -33681,67 +33811,78 @@ function renderWhDocItems(){
     <td>
       <select style="font-size:12px;width:100%" onchange="whDocItemMat(${i},this.value)">
         <option value="">— выберите —</option>
-        ${warehouseData.map(m=>`<option value="${m.id}" ${m.id===it.materialId?'selected':''}>${m.name}</option>`).join('')}
+        ${warehouseData.map(m=>`<option value="${m.id}" ${String(m.id)===String(it.materialId)?'selected':''}>${whEsc(m.name)} (ост. ${whNum(m.qty)})</option>`).join('')}
       </select>
     </td>
     <td><input type="number" value="${it.qty}" min="0" step="0.01" style="width:70px;font-size:12px"
-      onchange="_whDocItems[${i}].qty=parseFloat(this.value)||0;updateWhDocTotal()"></td>
-    <td style="font-size:12px;color:var(--text3)">${it.unit||'—'}</td>
+      onchange="_whDocItems[${i}].qty=parseFloat(this.value)||0;renderWhDocItems()"></td>
+    <td style="font-size:12px;color:var(--text3)">${whEsc(it.unit||'—')}</td>
     <td><input type="number" value="${it.price}" min="0" style="width:90px;font-size:12px;text-align:right"
-      onchange="_whDocItems[${i}].price=parseFloat(this.value)||0;updateWhDocTotal()"></td>
-    <td style="text-align:right;font-family:'IBM Plex Mono',monospace;font-size:12px">₸${(it.qty*it.price).toLocaleString('ru-RU')}</td>
+      onchange="_whDocItems[${i}].price=parseFloat(this.value)||0;renderWhDocItems()"></td>
+    <td style="text-align:right;font-family:'IBM Plex Mono',monospace;font-size:12px">₸${Math.round(it.qty*it.price).toLocaleString('ru-RU')}</td>
     <td><button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="_whDocItems.splice(${i},1);renderWhDocItems()">✕</button></td>
   </tr>`).join('');
   updateWhDocTotal();
 }
 
 function whDocItemMat(i, matId){
-  const m=warehouseData.find(x=>x.id===parseInt(matId));
-  if(m){ _whDocItems[i]={..._whDocItems[i],materialId:m.id,name:m.name,unit:m.unit,price:m.price}; }
+  const m=whMat(matId);
+  if(m){ _whDocItems[i]={..._whDocItems[i],materialId:m.sbId||m.id,name:m.name,unit:m.unit,price:m.price}; }
   renderWhDocItems();
 }
 
 function updateWhDocTotal(){
   const total=_whDocItems.reduce((s,it)=>s+it.qty*it.price,0);
   const el=document.getElementById('whdoc-total');
-  if(el) el.textContent='₸'+total.toLocaleString('ru-RU');
+  if(el) el.textContent='₸'+Math.round(total).toLocaleString('ru-RU');
 }
 
-function saveWhDoc(status){
-  if(!_whDocItems.length){alert('Добавьте хотя бы одну позицию');return;}
+// Сохранить документ в базе (черновиком) и, если нужно, провести его
+async function saveWhDoc(status){
+  if(_whDocSaving) return;
+  if(_whDocsMissing){ alert('Документы склада пока не сохраняются: в базе не выполнен файл 2_sklad_tablicy.sql.'); return; }
+  const items=_whDocItems.filter(it=>it.materialId&&it.qty>0);
+  if(!items.length){alert('Добавьте хотя бы одну позицию: материал и количество больше нуля');return;}
   const type=_whDocType;
-  const doc={
-    id:whDocSeq++,
-    num:document.getElementById('whdoc-num').value||`ДОК-${whDocSeq}`,
-    type, status,
-    date:document.getElementById('whdoc-date').value,
-    note:document.getElementById('whdoc-note').value,
-    supplier: document.getElementById('whdoc-supplier')?.value||'',
-    esfRef: document.getElementById('whdoc-esf-ref')?.value||'',
-    createdBy:window.currentUser?.name||'Кладовщик',
-    items:_whDocItems.filter(it=>it.materialId&&it.qty>0),
-  };
+  const doc={type, items,
+    num:(document.getElementById('whdoc-num').value||'').trim()||whNextNum(type),
+    date:document.getElementById('whdoc-date').value||whToday(),
+    note:document.getElementById('whdoc-note').value.trim(),
+    supplier:type==='receipt'?(document.getElementById('whdoc-supplier')?.value||'').trim():'',
+    esfRef:type==='receipt'?(document.getElementById('whdoc-esf-ref')?.value||'').trim():''};
   if(type==='transfer'){
     doc.fromWh=document.getElementById('whdoc-fromwh').value;
     doc.toWs=document.getElementById('whdoc-tows').value;
+    if(!doc.toWs){ alert('Выберите цех-получатель'); return; }
   } else if(type==='writeoff'){
     doc.wsId=document.getElementById('whdoc-wsid').value;
     doc.writeoffType=document.getElementById('whdoc-wotype').value;
-    doc.orderNum=document.getElementById('whdoc-order').value;
+    doc.writeoffSrc=document.getElementById('whdoc-wosrc')?.value||'workshop';
+    doc.orderNum=doc.writeoffType==='order'?document.getElementById('whdoc-order').value:'';
+    if(doc.writeoffType==='order'&&!doc.orderNum){ alert('Выберите заказ'); return; }
   }
-  // Если проводим — обновляем остатки на складах
-  if(status==='done' && type==='receipt'){
-    doc.items.forEach(it=>{
-      const m=warehouseData.find(x=>x.id===it.materialId);
-      if(m) m.qty+=it.qty;
-    });
-  }
-  whDocuments.push(doc);
+  if(whDocuments.some(d=>d.num===doc.num&&String(d.id)!==String(_whDocEditId))
+     && !confirm(`Документ с номером ${doc.num} уже есть. Сохранить с тем же номером?`)) return;
+  if(status==='done' && !whConfirmStock(doc)) return;
+  _whDocSaving=true;
+  let id=_whDocEditId;
+  try{
+    const row={...whDocToRow(doc), status:'draft'};
+    if(id){ await sbPatch('wh_documents','id=eq.'+id,row); }
+    else {
+      row.created_by=whUser()||null;
+      const res=await sbInsert('wh_documents',row); id=res&&res.id;
+      if(!id) throw new Error('база не вернула номер документа');
+    }
+  }catch(e){ _whDocSaving=false; alert('Документ не сохранён: '+e.message); return; }
+  let postErr=null;
+  if(status==='done'){ try{ await whRpc('wh_post_document',{p_id:id, p_user:whUser()||null}); }catch(e){ postErr=e; } }
+  _whDocSaving=false;
+  _whDocEditId=null;
   closeModal('whDocModal');
-  renderWhDocs();
-  renderWhStocks();
-  renderWhKPIs();
-  if(status==='done') alert(`Документ ${doc.num} проведён ✅`);
+  await whAfterChange(items);
+  if(postErr) alert(`Документ ${doc.num} сохранён черновиком, но не проведён: ${postErr.message}`);
+  else if(status==='done') alert(`Документ ${doc.num} проведён ✅`);
 }
 
 // ── Себестоимость ─────────────────────────────────────────────────────────────
@@ -33827,91 +33968,185 @@ function renderWhCost(){
 }
 
 // ── Инвентаризация ────────────────────────────────────────────────────────────
-let whInventory = {};
+// Факт вводится по позициям; черновик хранится в базе как документ «ИНВ»,
+// проведение (функция wh_post_document) делает остаток равным факту и пишет журнал.
+let whInventory = {};          // id позиции → введённый фактический остаток
+var _whInvDocId = null, _whInvDocNum = '', _whInvLoaded = false;
+const WH_INV_LIMIT = 1000;
 
+async function whInvLoadDraft(){
+  await whEnsureDocs();
+  _whInvLoaded=true;
+  if(Object.keys(whInventory).length) return;
+  const dr=whDocuments.filter(d=>d.type==='inventory'&&d.status==='draft').sort((a,b)=>b.id-a.id)[0];
+  if(dr){
+    _whInvDocId=dr.id; _whInvDocNum=dr.num; whInventory={};
+    dr.items.forEach(it=>{ if(it.factQty!=null) whInventory[it.materialId]=it.factQty; });
+  }
+}
+function whInvSet(id, v){
+  if(v===''||v==null) delete whInventory[id];
+  else whInventory[id]=Math.max(0,parseFloat(v)||0);
+  renderWhInventory();
+}
+function whInvTotals(){
+  let n=0, diffSum=0;
+  Object.entries(whInventory).forEach(([id,fact])=>{
+    const w=whMat(id); if(!w) return;
+    const diff=fact-(+w.qty||0); if(diff){ n++; diffSum+=diff*(+w.price||0); }
+  });
+  return {entered:Object.keys(whInventory).length, n, diffSum};
+}
 function renderWhInventory(){
   const tbody = document.getElementById('wh-inventory-tbody');
   if(!tbody) return;
+  if(!_whInvLoaded){ whInvLoadDraft().then(renderWhInventory); return; }
 
-  // Populate warehouse filter
   const whSel = document.getElementById('wh-inv-wh');
   if(whSel && whSel.options.length <= 1){
-    WAREHOUSES.forEach(wh=>{
-      const o=document.createElement('option');
-      o.value=wh.id; o.textContent=wh.icon+' '+wh.name;
-      whSel.appendChild(o);
-    });
+    const list=(typeof PHYSICAL_WAREHOUSES!=='undefined'?PHYSICAL_WAREHOUSES:WAREHOUSES);
+    list.forEach(wh=>{ const o=document.createElement('option'); o.value=wh.id; o.textContent=wh.icon+' '+wh.name; whSel.appendChild(o); });
+    const o=document.createElement('option'); o.value='none'; o.textContent='Без склада'; whSel.appendChild(o);
   }
   const activeWh = whSel?.value||'all';
+  const q = (document.getElementById('wh-inv-search')?.value||'').trim().toLowerCase();
+  const only = document.getElementById('wh-inv-only')?.checked;
 
-  let totalDiff = 0;
-  const rows = warehouseData.filter(w=>activeWh==='all'||getWhIdByCategory(w.category)===activeWh);
-
+  const all = warehouseData.filter(w=>{
+    if(activeWh==='none' && w.warehouse_id) return false;
+    if(activeWh!=='all' && activeWh!=='none' && w.warehouse_id!==activeWh) return false;
+    if(q && !String(w.name||'').toLowerCase().includes(q) && !String(w.sku||'').toLowerCase().includes(q)) return false;
+    if(only && whInventory[w.sbId||w.id]===undefined) return false;
+    return true;
+  });
+  const rows = all.slice(0, WH_INV_LIMIT);
   tbody.innerHTML = rows.map(w=>{
-    const fact = whInventory[w.id] !== undefined ? whInventory[w.id] : w.qty;
-    const diff = fact - w.qty;
-    const diffSum = diff * w.price;
-    totalDiff += diffSum;
-    const wh = WAREHOUSES.find(x=>x.id===getWhIdByCategory(w.category));
+    const id = w.sbId||w.id;
+    const entered = whInventory[id] !== undefined;
+    const fact = entered ? whInventory[id] : '';
+    const diff = entered ? fact - (+w.qty||0) : 0;
+    const diffSum = diff * (+w.price||0);
     return `<tr>
-      <td style="font-size:12px">${wh?wh.icon+' '+wh.name.replace('Склад ',''):''}</td>
-      <td style="font-weight:500">${w.name}</td>
-      <td style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--text3)">${w.sku||'—'}</td>
-      <td style="text-align:right;font-family:'IBM Plex Mono',monospace">${w.qty} ${w.unit}</td>
+      <td style="font-size:12px">${whEsc(whWhName(w.warehouse_id)||'—')}</td>
+      <td style="font-weight:500">${whEsc(w.name)}</td>
+      <td style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--text3)">${whEsc(w.sku||'—')}</td>
+      <td style="text-align:right;font-family:'IBM Plex Mono',monospace">${whNum(w.qty)} ${whEsc(w.unit)}</td>
       <td style="text-align:right">
-        <input type="number" value="${fact}" min="0" step="0.01"
-          style="width:80px;text-align:right;font-size:13px"
-          onchange="whInventory[${w.id}]=parseFloat(this.value)||0;renderWhInventory()">
-        <span style="font-size:11px;color:var(--text3)"> ${w.unit}</span>
+        <input type="number" value="${fact}" placeholder="${whNum(w.qty)}" min="0" step="0.01"
+          style="width:80px;text-align:right;font-size:13px${entered?';border-color:var(--accent)':''}"
+          onchange="whInvSet('${whEsc(String(id))}',this.value)">
+        <span style="font-size:11px;color:var(--text3)"> ${whEsc(w.unit)}</span>
       </td>
       <td style="text-align:right;font-family:'IBM Plex Mono',monospace;
         color:${diff===0?'var(--text3)':diff>0?'var(--green)':'var(--red)'}">
-        ${diff===0?'—':(diff>0?'+':'')+diff}</td>
+        ${diff===0?'—':(diff>0?'+':'')+whNum(diff)}</td>
       <td style="text-align:right;font-family:'IBM Plex Mono',monospace;
         color:${diffSum===0?'var(--text3)':diffSum>0?'var(--green)':'var(--red)'}">
         ${diffSum===0?'—':(diffSum>0?'+':'')+Math.round(diffSum).toLocaleString('ru-RU')+' ₸'}</td>
     </tr>`;
-  }).join('');
+  }).join('') + (all.length>WH_INV_LIMIT?`<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:10px">Показаны первые ${WH_INV_LIMIT} из ${all.length}. Выберите склад или уточните поиск.</td></tr>`:'')
+    + (!all.length?'<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:16px">Нет позиций</td></tr>':'');
 
+  const t = whInvTotals();
   const diffEl = document.getElementById('wh-inv-diff-sum');
   if(diffEl){
-    diffEl.textContent = totalDiff!==0
-      ? 'Итого расхождение: '+(totalDiff>0?'+':'')+Math.round(totalDiff).toLocaleString('ru-RU')+' ₸'
-      : '';
-    diffEl.style.color = totalDiff>0?'var(--green)':'var(--red)';
+    diffEl.textContent = t.diffSum!==0 ? 'Итого расхождение: '+(t.diffSum>0?'+':'')+Math.round(t.diffSum).toLocaleString('ru-RU')+' ₸' : '';
+    diffEl.style.color = t.diffSum>0?'var(--green)':'var(--red)';
+  }
+  const info = document.getElementById('wh-inv-info');
+  if(info){
+    info.textContent = (_whDocsMissing ? 'Инвентаризация пока не сохраняется: в базе не выполнен файл 2_sklad_tablicy.sql. ' : '')
+      + (_whInvDocId ? `Черновик ${_whInvDocNum}. ` : '')
+      + `Введено фактических остатков: ${t.entered}, из них с расхождением: ${t.n}. Пустое поле — позиция не пересчитана и не изменится.`;
   }
 }
 
 function startInventory(){
+  if(Object.keys(whInventory).length && !confirm('Очистить введённые факты и начать заново? Сохранённый черновик перезапишется при следующем сохранении.')) return;
   whInventory = {};
-  warehouseData.forEach(w=>{ whInventory[w.id] = w.qty; });
   renderWhInventory();
 }
 
-function applyInventory(){
-  let count = 0;
-  Object.entries(whInventory).forEach(([id, fact])=>{
-    const w = warehouseData.find(x=>x.id===parseInt(id));
-    if(w && fact !== w.qty){
-      const diff = fact - w.qty;
-      whDocuments.push({
-        id: whDocSeq++,
-        num: 'КР-'+String(whDocSeq).padStart(3,'0'),
-        type: 'receipt', status: 'done',
-        date: new Date().toISOString().slice(0,10),
-        note: 'Инвентаризация — корректировка',
-        createdBy: window.currentUser?.name||'Кладовщик',
-        items: [{materialId:w.id, name:w.name, qty:diff, unit:w.unit, price:w.price}],
-      });
-      w.qty = fact;
-      count++;
+async function saveInventoryDraft(silent){
+  if(_whDocsMissing){ alert('Инвентаризация пока не сохраняется: в базе не выполнен файл 2_sklad_tablicy.sql.'); return false; }
+  const items = Object.entries(whInventory).map(([id,fact])=>{
+    const w=whMat(id); return w ? {materialId:w.sbId||w.id, name:w.name, unit:w.unit||'', qty:0, price:+w.price||0, factQty:fact} : null;
+  }).filter(Boolean);
+  if(!items.length){ if(!silent) alert('Введите фактические остатки хотя бы по одной позиции.'); return false; }
+  const whSel=document.getElementById('wh-inv-wh');
+  const whName=whSel&&whSel.value!=='all'?whSel.options[whSel.selectedIndex].textContent:'';
+  const doc={type:'inventory', num:_whInvDocNum||whNextNum('inventory'), date:whToday(),
+    note:'Инвентаризация'+(whName?' — '+whName:''), items};
+  try{
+    const row={...whDocToRow(doc), status:'draft'};
+    if(_whInvDocId){ await sbPatch('wh_documents','id=eq.'+_whInvDocId,row); }
+    else {
+      row.created_by=whUser()||null;
+      const res=await sbInsert('wh_documents',row);
+      if(!res||!res.id) throw new Error('база не вернула номер документа');
+      _whInvDocId=res.id; _whInvDocNum=doc.num;
     }
-  });
-  whInventory = {};
-  alert(count ? `Применено ${count} корректировок. Остатки обновлены.` : 'Расхождений нет.');
-  renderWhInventory();
-  renderWarehouse();
-  renderWhKPIs();
+  }catch(e){ alert('Черновик инвентаризации не сохранён: '+e.message); return false; }
+  await whEnsureDocs(true);
+  if(!silent){ alert(`Черновик ${_whInvDocNum} сохранён (${items.length} поз.)`); renderWhInventory(); }
+  return true;
+}
+
+async function applyInventory(){
+  const t = whInvTotals();
+  if(!t.entered){ alert('Введите фактические остатки хотя бы по одной позиции.'); return; }
+  if(!confirm(`Провести инвентаризацию?\nПересчитано позиций: ${t.entered}, с расхождением: ${t.n}, сумма расхождений: ${(t.diffSum>0?'+':'')+Math.round(t.diffSum).toLocaleString('ru-RU')} ₸.\nОстатки этих позиций станут равны факту, в журнал запишутся движения.`)) return;
+  if(!(await saveInventoryDraft(true))) return;
+  const ids=Object.keys(whInventory), num=_whInvDocNum;
+  try{ await whRpc('wh_post_document',{p_id:_whInvDocId, p_user:whUser()||null}); }
+  catch(e){ alert(`Инвентаризация ${num} сохранена черновиком, но не проведена: ${e.message}`); return; }
+  whInventory = {}; _whInvDocId = null; _whInvDocNum = '';
+  await whAfterChange(ids.map(id=>({materialId:id})));
+  alert(`Инвентаризация ${num} проведена ✅ Остатки обновлены.`);
+}
+
+// ── Журнал движений (wh_movements) ────────────────────────────────────────────
+const WH_MOVE_KIND = {opening:'Начальный остаток', doc:'Документ склада', auto:'Другой раздел ERP', new:'Новая позиция', deleted:'Позиция удалена'};
+async function renderWhJournal(){
+  const tb=document.getElementById('wh-journal-tbody'); if(!tb) return;
+  const f=document.getElementById('wh-j-from'), t=document.getElementById('wh-j-to');
+  if(!f.value && !t.value){ const n=new Date(); f.value=new Date(n.getFullYear(),n.getMonth(),1).toLocaleDateString('sv-SE'); t.value=whToday(); }
+  const q=(document.getElementById('wh-j-search').value||'').trim();
+  const kind=document.getElementById('wh-j-kind').value;
+  let params='select=*&order=date.desc,id.desc&limit=1000';
+  if(f.value) params+='&date=gte.'+f.value;
+  if(t.value) params+='&date=lte.'+t.value;
+  if(q) params+='&material_name=ilike.'+encodeURIComponent('*'+q.replace(/[*,()]/g,' ')+'*');
+  if(kind==='doc') params+='&kind=eq.doc';
+  else if(kind==='auto') params+='&kind=in.(auto,new,deleted)';
+  else if(kind==='opening') params+='&kind=eq.opening';
+  else if(kind==='workshop') params+='&location_kind=eq.workshop';
+  tb.innerHTML='<tr><td colspan="9" style="text-align:center;color:var(--text3);padding:16px">Загрузка…</td></tr>';
+  let rows;
+  try{ await whEnsureDocs(); rows=await sbFetch('wh_movements',params); }
+  catch(e){ tb.innerHTML='<tr><td colspan="9" style="color:var(--red);padding:14px">Журнал недоступен: в базе не выполнен файл 2_sklad_tablicy.sql ('+whEsc(e.message)+').</td></tr>'; return; }
+  const cnt=document.getElementById('wh-j-count');
+  if(cnt) cnt.textContent = rows.length>=1000 ? 'Показаны последние 1000 движений — сузьте период или поиск' : `Движений: ${rows.length}`;
+  if(!rows.length){ tb.innerHTML='<tr><td colspan="9" style="text-align:center;color:var(--text3);padding:16px">Движений за период нет</td></tr>'; return; }
+  tb.innerHTML=rows.map(r=>{
+    const delta=+r.delta||0;
+    const place = r.location_kind==='workshop' ? '🔧 '+whEsc(whWsName(r.location)) : whEsc(whWhName(r.location)||'—');
+    const docCell = r.doc_num
+      ? (r.doc_id && whDocuments.some(d=>String(d.id)===String(r.doc_id))
+          ? `<a href="#" onclick="event.preventDefault();viewWhDoc(${+r.doc_id})" style="color:var(--accent)">${whEsc(r.doc_num)}</a>` : whEsc(r.doc_num))
+      : `<span style="color:var(--text3);font-size:11px">${whEsc(WH_MOVE_KIND[r.kind]||r.kind)}</span>`;
+    return `<tr>
+      <td style="font-size:12px;white-space:nowrap">${whFmtDate(r.date)}</td>
+      <td style="font-weight:500">${whEsc(r.material_name||'—')}</td>
+      <td style="font-size:12px">${place}</td>
+      <td style="text-align:right;font-family:'IBM Plex Mono',monospace;color:var(--text3)">${r.qty_before!=null?whNum(r.qty_before):''}</td>
+      <td style="text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:600;color:${delta>0?'var(--green)':delta<0?'var(--red)':'var(--text3)'}">${(delta>0?'+':'')+whNum(delta)} ${whEsc(r.unit||'')}</td>
+      <td style="text-align:right;font-family:'IBM Plex Mono',monospace">${r.qty_after!=null?whNum(r.qty_after):''}</td>
+      <td style="font-size:12px">${docCell}</td>
+      <td style="font-size:12px;color:var(--text2)">${whEsc(r.note||'')}</td>
+      <td style="font-size:12px;color:var(--text3)">${whEsc(r.created_by||'')}</td>
+    </tr>`;
+  }).join('');
 }
 
 function renderWarehouse(filterCats, filterWhId){
@@ -41503,7 +41738,7 @@ async function postPwbMaterial(idx){
   if(!m.qty || m.qty<=0){ alert('Укажите количество.'); return; }
   const newQty = whItem.qty - m.qty;
   try{
-    await sbPatch('warehouse', `id=eq.${whItem.id}`, {qty:newQty});
+    await sbPatch('warehouse', `id=eq.${whItem.id}`, {qty:newQty, ...whTag('Рабочий лист: материал на заказ '+String(_pwbCurrentItemKey||'').split('|')[0])});
     m.prevQty = whItem.qty;
     whItem.qty = newQty;
     m.posted = true;
@@ -41520,7 +41755,7 @@ async function unpostPwbMaterial(idx){
   const whItem = warehouseData.find(w=>String(w.id)===String(m.warehouseItemId));
   try{
     if(whItem && m.prevQty!=null){
-      await sbPatch('warehouse', `id=eq.${whItem.id}`, {qty:m.prevQty});
+      await sbPatch('warehouse', `id=eq.${whItem.id}`, {qty:m.prevQty, ...whTag('Рабочий лист: материал возвращён, заказ '+String(_pwbCurrentItemKey||'').split('|')[0])});
       whItem.qty = m.prevQty;
     }
     m.posted = false;
