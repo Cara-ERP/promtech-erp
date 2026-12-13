@@ -1884,7 +1884,7 @@ async function updateOrderInDB(num, fields){
 // Содержит всё необходимое для входа — доступен сразу при клике.
  var _USERS={
   director:   {name:'Тургамбаев Булат Сагинтаевич', initials:'ТБ', color:'#4f8ef7', label:'Директор',
-    pages:['dashboard','mrp','warehouse','purchases','esf','suppliers','catalog','sales','customers','crm','finance','money','channels','chanbal','expense_cats','reconcile','salon_report','hr','wages','payroll','ejournal','brigades','workshops_admin','accruals','techcards','mycabinet','ai']},
+    pages:['svodka','dashboard','mrp','warehouse','purchases','esf','suppliers','catalog','sales','customers','crm','finance','money','channels','chanbal','expense_cats','reconcile','salon_report','hr','wages','payroll','ejournal','brigades','workshops_admin','accruals','techcards','mycabinet','ai']},
   manager:    {name:'Алтыбасова Акерке', initials:'АА', color:'#3dd68c', label:'Бухгалтер (продажи)',
     pages:['dashboard','catalog','sales','customers','crm','mycabinet']},
   storekeeper:{name:'Угламова Халидам',  initials:'УХ', color:'#f5a623', label:'Кладовщик',
@@ -2191,6 +2191,9 @@ function doLoginOk(u, role, _typedLogin){
     if(!m)return;
     it.style.display=role.pages.indexOf(m[1])>=0?'':'none';
   });
+  // Сводка директора: короткое меню и общий период — только для директора
+  window._sharedPeriodSet=false; window._svdReturn=null;
+  try{ dirMenuApply(); }catch(e){}
   diagLog('Меню обновлено');
   // Скрываем экран входа
   var ls=document.getElementById('login-screen');
@@ -2247,7 +2250,73 @@ function doLogout(){
   var err=document.getElementById('login-error');
   if(err)err.textContent='';
 }
+
+// ── Сводка директора: короткое меню (только для директора; другим ролям ничего не меняется) ──
+function dirIsDirector(){ return window._currentUser==='director'; }
+function dirMenuMode(){ try{ return localStorage.getItem('erp_dir_menu')==='full'?'full':'short'; }catch(e){ return 'short'; } }
+function dirSetHidden(el, on){ if(!el) return; if(on) el.classList.add('dir-hidden'); else el.classList.remove('dir-hidden'); }
+function dirMenuApply(){
+  var isDir=dirIsDirector();
+  var sec=document.getElementById('nav-dir');
+  if(sec) sec.style.display=isDir?'':'none';
+  var short=isDir && dirMenuMode()==='short';
+  var secs=document.querySelectorAll('#sidebar .nav-section');
+  for(var i=0;i<secs.length;i++){ if(secs[i].id!=='nav-dir') dirSetHidden(secs[i], short); }
+  // Счётчики в меню нарисованы постоянными числами — директору их не показываем
+  var b=document.querySelectorAll('#sidebar .nav-badge');
+  for(var j=0;j<b.length;j++) dirSetHidden(b[j], isDir);
+  // AI Ассистент не работает — директору скрываем пункт и его раздел
+  var ai=document.querySelector('#sidebar .nav-item[onclick*="showPage(\'ai\'"]');
+  dirSetHidden(ai, isDir);
+  if(ai && ai.parentNode && ai.parentNode.querySelectorAll('.nav-item').length===1) dirSetHidden(ai.parentNode, short || isDir);
+  var lbl=document.getElementById('dir-menu-toggle-label');
+  if(lbl) lbl.textContent=short?'Все разделы':'Короткое меню';
+}
+function dirToggleMenu(){
+  try{ localStorage.setItem('erp_dir_menu', dirMenuMode()==='full'?'short':'full'); }catch(e){}
+  dirMenuApply();
+}
+function dirNav(key, el){
+  if(typeof showPage!=='function') return;
+  if(key==='svodka'||key==='money'||key==='channels'){ showPage(key, el); return; }
+  if(key==='pl'||key==='ar'||key==='ap'){
+    showPage('finance', el);
+    var t=document.querySelector('#finance-tabs .tab[onclick*="\''+key+'\'"]');
+    if(t && typeof showFinanceTab==='function') showFinanceTab(key, t);
+  }
+}
+// Подсвечивает пункт короткого меню, если раздел открыт не из него (например, при входе)
+function dirSyncActive(id){
+  if(!dirIsDirector()) return;
+  var sec=document.getElementById('nav-dir'); if(!sec) return;
+  if(sec.querySelector('.nav-item.active')) return;
+  var map={svodka:'svodka', finance:'pl', money:'money', channels:'channels'};
+  var k=map[id]; if(!k) return;
+  if(id==='finance'){
+    var at=document.querySelector('#finance-tabs .tab.active');
+    if(at && (at.getAttribute('onclick')||'').indexOf("'ar'")>=0) k='ar';
+    if(at && (at.getAttribute('onclick')||'').indexOf("'ap'")>=0) k='ap';
+  }
+  var it=sec.querySelector('[data-dir="'+k+'"]'); if(it) it.classList.add('active');
+}
 </script>
+<style id="svodka-css">
+.dir-hidden{display:none!important}
+#nav-dir .dir-toggle{color:var(--text3);font-size:12px}
+.svd-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;padding:10px 14px;background:var(--bg3);border-radius:8px}
+.svd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.svd-tile{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:16px 18px;cursor:pointer;display:flex;flex-direction:column;gap:6px;min-height:160px;transition:border-color .15s,box-shadow .15s}
+.svd-tile:hover,.svd-tile:focus{border-color:var(--accent);box-shadow:0 2px 10px rgba(0,0,0,.12);outline:none}
+.svd-t{font-size:13px;color:var(--text2);font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.svd-v{font-size:26px;font-weight:700;font-family:'IBM Plex Mono',monospace;line-height:1.2}
+.svd-s{font-size:12px;color:var(--text3);line-height:1.45}
+.svd-cmp{font-size:12px;color:var(--text2);line-height:1.5}
+.svd-go{margin-top:auto;padding-top:6px;font-size:12px;color:var(--accent)}
+.svd-badge{font-size:10px;padding:1px 6px;border-radius:6px;background:rgba(245,166,35,.15);color:var(--amber);font-weight:600;cursor:help;white-space:nowrap;margin-left:6px}
+.svd-return{position:sticky;top:0;z-index:20;margin:-4px 0 12px;padding:8px 14px;border-radius:8px;background:var(--accent);color:#fff;font-size:13px;cursor:pointer}
+.svd-return:hover{filter:brightness(1.08)}
+@media (max-width:700px){.svd-v{font-size:22px}.svd-grid{grid-template-columns:1fr}}
+</style>
 </head>
 <body>
 <!-- ===== ДИАГНОСТИЧЕСКАЯ ПАНЕЛЬ (временная, для отладки) ===== -->
@@ -2409,8 +2478,45 @@ window.onerror = function(msg, src, line, col){
     <div class="logo-sub">PromTech ERP</div>
   </div>
 
+  <!-- Короткое меню директора (видно только директору) -->
+  <div class="nav-section" id="nav-dir" style="display:none">
+    <div class="nav-label">Директор</div>
+    <div class="nav-item" data-dir="svodka" onclick="dirNav('svodka',this)" title="Сводка">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+      <span>Сводка</span>
+    </div>
+    <div class="nav-item" data-dir="pl" onclick="dirNav('pl',this)" title="Прибыль">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg>
+      <span>Прибыль</span>
+    </div>
+    <div class="nav-item" data-dir="money" onclick="dirNav('money',this)" title="Деньги">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/></svg>
+      <span>Деньги</span>
+    </div>
+    <div class="nav-item" data-dir="ar" onclick="dirNav('ar',this)" title="Долги покупателей">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 11h-6"/></svg>
+      <span>Нам должны</span>
+    </div>
+    <div class="nav-item" data-dir="ap" onclick="dirNav('ap',this)" title="Долги поставщикам">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21V9l6-4v4l6-4v4l6-4v16z"/><path d="M8 17h2M14 17h2"/></svg>
+      <span>Мы должны</span>
+    </div>
+    <div class="nav-item" data-dir="channels" onclick="dirNav('channels',this)" title="Каналы продаж">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 4"/></svg>
+      <span>Каналы</span>
+    </div>
+    <div class="nav-item dir-toggle" onclick="dirToggleMenu()" title="Показать или скрыть остальные разделы">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+      <span id="dir-menu-toggle-label">Все разделы</span>
+    </div>
+  </div>
+
   <div class="nav-section">
     <div class="nav-label">Главная</div>
+    <div class="nav-item" onclick="showPage('svodka',this)" style="display:none">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+      <span>Сводка директора</span>
+    </div>
     <div class="nav-item active" onclick="showPage('dashboard',this)">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
       <span>Дашборд</span>
@@ -2576,6 +2682,24 @@ window.onerror = function(msg, src, line, col){
   </div>
 
   <div id="content">
+    <div id="svd-return" class="svd-return" style="display:none" onclick="svdBack()"></div>
+    <!-- ===== СВОДКА ДИРЕКТОРА ===== -->
+    <div class="page" id="page-svodka">
+      <div class="svd-bar">
+        <span style="font-size:13px;color:var(--text2);font-weight:600">📅 Период:</span>
+        <select id="svd-month" onchange="svdSetPeriod('month',this.value)" style="font-size:12px;padding:4px 8px;width:auto" title="Выбрать месяц"></select>
+        <button class="btn btn-ghost btn-sm" id="svd-btn-quarter" onclick="svdSetPeriod('quarter')">Квартал</button>
+        <button class="btn btn-ghost btn-sm" id="svd-btn-year" onclick="svdSetPeriod('year')">Год</button>
+        <button class="btn btn-ghost btn-sm" id="svd-btn-all" onclick="svdSetPeriod('all')">Всё время</button>
+        <span id="svd-label" style="font-size:12px;color:var(--accent);font-weight:600"></span>
+        <span style="font-size:11px;color:var(--text3);margin-left:auto">Этот период действует и в Финансах, Деньгах и Центрах прибыли</span>
+      </div>
+      <div class="svd-grid" id="svd-grid">
+        <div style="color:var(--text3);font-size:13px;padding:20px">Загружаю данные…</div>
+      </div>
+      <div id="svd-foot" style="margin-top:14px;font-size:12px;color:var(--text3);line-height:1.5"></div>
+    </div>
+
 
     <!-- ===== DASHBOARD ===== -->
     <div class="page active" id="page-dashboard">
@@ -3588,7 +3712,7 @@ window.onerror = function(msg, src, line, col){
           <button class="btn btn-primary btn-sm" onclick="openNewGoodsReceiptModal()">+ Новая накладная</button>
         </div>
         <table class="data-table">
-          <thead><tr><th>Дата</th><th>Поставщик</th><th>Позиций</th><th>Сумма</th><th>ЭСФ</th><th></th></tr></thead>
+          <thead><tr><th>Дата</th><th>Поставщик</th><th>Позиций</th><th>Сумма</th><th>ЭСФ</th><th>Склад</th><th></th></tr></thead>
           <tbody id="gr-tbody"></tbody>
         </table>
       </div>
@@ -3680,7 +3804,8 @@ window.onerror = function(msg, src, line, col){
         </table>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
           <button class="btn btn-ghost" onclick="closeModal('goodsReceiptModal')">Отмена</button>
-          <button class="btn btn-primary" onclick="saveGoodsReceipt()">💾 Сохранить накладную</button>
+          <button class="btn btn-ghost" onclick="saveGoodsReceipt()">💾 Сохранить накладную</button>
+          <button class="btn btn-primary" id="gr-post-btn" onclick="saveGoodsReceipt(true)">📦 Сохранить и оприходовать</button>
         </div>
       </div>
     </div>
@@ -6125,6 +6250,7 @@ window.onerror = function(msg, src, line, col){
       <div class="tabs" id="finance-tabs">
         <div class="tab active" onclick="showFinanceTab('pl',this)">📊 P&L</div>
         <div class="tab" onclick="showFinanceTab('ar',this)">💳 Дебиторка <span class="kanban-count" id="ar-tab-count">0</span></div>
+        <div class="tab" onclick="showFinanceTab('ap',this)">🏭 Долги поставщикам <span class="kanban-count" id="ap-tab-count">0</span></div>
         <div class="tab" onclick="showFinanceTab('purchases',this)">🛒 Закупки <span class="kanban-count" id="pur-tab-count">0</span></div>
         <div class="tab" onclick="showFinanceTab('margin',this)">📈 Маржинальность</div>
         <div class="tab" onclick="showFinanceTab('bep',this)">📉 Точка безубыточности</div>
@@ -6252,6 +6378,60 @@ window.onerror = function(msg, src, line, col){
           <div class="card">
             <div class="card-header"><span class="card-title">По клиентам (топ должники)</span></div>
             <div id="ar-by-customer"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB: AP (Долги поставщикам) -->
+      <div id="finance-ap" style="display:none">
+        <div style="font-size:12px;color:var(--text3);margin:-4px 0 12px">Долг на сегодня: все ЭСФ поставщика минус все оплаты ему (по счёту, кассе и авансовым отчётам). Период вверху на этот отчёт не влияет. Отменённые и отозванные ЭСФ не учитываются.</div>
+        <div id="ap-kpi" style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px"></div>
+
+        <div class="card" style="margin-bottom:20px">
+          <div class="card-header" style="flex-wrap:wrap;gap:8px">
+            <span class="card-title">Реестр долгов поставщикам</span>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <span style="font-size:12px;color:var(--text3)">Срок оплаты:</span>
+              <select id="ap-term" onchange="apSetTerm(this.value)" style="font-size:13px;width:auto" title="В базе своих сроков оплаты по поставщикам нет, поэтому срок общий для всех">
+                <option value="0">сразу</option>
+                <option value="7">7 дней</option>
+                <option value="15">15 дней</option>
+                <option value="30">30 дней</option>
+                <option value="45">45 дней</option>
+                <option value="60">60 дней</option>
+                <option value="90">90 дней</option>
+              </select>
+              <span id="ap-term-note" style="font-size:11px;color:var(--text3)"></span>
+              <select id="ap-filter" onchange="apFilterChanged()" style="font-size:13px;width:auto">
+                <option value="debt">Все долги</option>
+                <option value="overdue">Просроченные</option>
+                <option value="current">В срок</option>
+                <option value="advance">Авансы (переплаты)</option>
+                <option value="all">Все поставщики</option>
+              </select>
+              <input id="ap-search" type="search" placeholder="🔍 Поставщик или БИН" oninput="apFilterChanged()" style="font-size:13px;padding:5px 10px;width:200px">
+              <button class="btn btn-ghost btn-sm" onclick="exportAPtoExcel()">📥 Excel</button>
+            </div>
+          </div>
+          <div style="overflow:auto">
+          <table class="data-table">
+            <thead><tr>
+              <th>Поставщик</th><th>БИН/ИИН</th><th>Долг</th><th>Просрочено</th><th>ЭСФ</th>
+              <th>Самая старая неоплаченная ЭСФ</th><th>Оплатить до</th><th>Просрочка</th><th>Статус</th><th></th>
+            </tr></thead>
+            <tbody id="ap-tbody"></tbody>
+          </table>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
+          <div class="card">
+            <div class="card-header"><span class="card-title">Анализ по срокам</span></div>
+            <div id="ap-aging"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title">Кому должны больше всего</span></div>
+            <div id="ap-by-supplier"></div>
           </div>
         </div>
       </div>
@@ -7631,9 +7811,9 @@ window.onerror = function(msg, src, line, col){
           <div class="section-sub">Доходы и расходы по направлениям деятельности</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center">
-          <input type="date" id="ch-date-from" value="2026-07-01" onchange="renderChannelPL()" style="font-size:13px">
+          <input type="date" id="ch-date-from" value="2026-07-01" onchange="chDatesChanged()" style="font-size:13px">
           <span style="color:var(--text3)">—</span>
-          <input type="date" id="ch-date-to" value="2026-07-31" onchange="renderChannelPL()" style="font-size:13px">
+          <input type="date" id="ch-date-to" value="2026-07-31" onchange="chDatesChanged()" style="font-size:13px">
           <button class="btn btn-ghost btn-sm" onclick="exportChannelExcel()">📥 Excel</button>
         </div>
       </div>
@@ -10501,7 +10681,7 @@ function mpFillMonths(sel, keep){
   sel.value = (keep && list.includes(keep)) ? keep : cur;
 }
 // Даты периода — в UTC-полночь, чтобы toISOString() не сдвигал день в часовых поясах восточнее UTC (Казахстан UTC+5)
-function setMoneyPeriod(mode, val){
+function setMoneyPeriod(mode, val, opts){
   const now = new Date();
   const y   = now.getFullYear();
   const m   = now.getMonth();
@@ -10571,6 +10751,8 @@ function setMoneyPeriod(mode, val){
   if(document.getElementById('money-tab-calendar')?.style.display!=='none'){
     // рендерится через showMoneyTab
   }
+  // Сводка директора: период из Денег становится общим
+  if(!(opts && opts.internal) && typeof svdMoneyPeriodChanged==='function') svdMoneyPeriodChanged(mode);
 }
 
 function moneyFilteredTx(txs){
@@ -11467,30 +11649,10 @@ function renderAdvances(){
 }
 
 // ── Все операции ──────────────────────────────────────────────────────────────
-function renderPayCalendar(){
-  const tbody = document.getElementById('pc-tbody');
-  if(!tbody) return;
-  const days    = parseInt(document.getElementById('pc-days')?.value||30);
-  const accF    = document.getElementById('pc-account')?.value||'';
-  const showOrd = document.getElementById('pc-show-orders')?.checked!==false;
-  const showFix = document.getElementById('pc-show-fixed')?.checked!==false;
-  const showAct = document.getElementById('pc-show-actual')?.checked!==false;
-
-  // Заполняем селект счетов
-  const accSel = document.getElementById('pc-account');
-  if(accSel && accSel.options.length<=1){
-    bankAccounts.forEach(a=>{
-      const opt=document.createElement('option');
-      opt.value=a.id; opt.textContent=`${a.icon} ${a.name}`;
-      accSel.appendChild(opt);
-    });
-  }
-
-  const fmt   = n=>'₸'+Math.round(Math.abs(n)).toLocaleString('ru-RU');
+// Остаток на сегодня и ожидаемые поступления/расходы по дням (для платёжного календаря и Сводки директора)
+function pcBuildEvents(days, accF, showOrd, showFix, showAct){
   const today = new Date(); today.setHours(0,0,0,0);
   const todayISO = today.toISOString().slice(0,10);
-  const DAYS_RU  = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
-  const MONTHS_RU= ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
   const maxISO   = new Date(today.getTime()+days*86400000).toISOString().slice(0,10);
 
   const accsToUse = accF ? [accF] : bankAccounts.map(a=>a.id);
@@ -11562,6 +11724,36 @@ function renderPayCalendar(){
     moneyTx.filter(t=>{ const d=t.date||''; return d>todayISO&&d<=maxISO&&(!accF||t.accountId===accF); })
       .forEach(t=>addEvent(t.date,{emoji:t.flow==='income'?'✅':'💸',label:`${txCatLabel(t.category)} ${t.counterparty||t.desc||''}`,amount:t.flow==='income'?t.amount:-t.amount,type:'actual'}));
   }
+
+  return {balance, eventsByDate, today, todayISO, maxISO};
+}
+
+function renderPayCalendar(){
+  const tbody = document.getElementById('pc-tbody');
+  if(!tbody) return;
+  const days    = parseInt(document.getElementById('pc-days')?.value||30);
+  const accF    = document.getElementById('pc-account')?.value||'';
+  const showOrd = document.getElementById('pc-show-orders')?.checked!==false;
+  const showFix = document.getElementById('pc-show-fixed')?.checked!==false;
+  const showAct = document.getElementById('pc-show-actual')?.checked!==false;
+
+  // Заполняем селект счетов
+  const accSel = document.getElementById('pc-account');
+  if(accSel && accSel.options.length<=1){
+    bankAccounts.forEach(a=>{
+      const opt=document.createElement('option');
+      opt.value=a.id; opt.textContent=`${a.icon} ${a.name}`;
+      accSel.appendChild(opt);
+    });
+  }
+
+  const fmt   = n=>'₸'+Math.round(Math.abs(n)).toLocaleString('ru-RU');
+  const DAYS_RU  = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
+  const MONTHS_RU= ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
+  // События календаря собирает pcBuildEvents — её же использует плитка «Деньги через 30 дней» на Сводке
+  const _pc = pcBuildEvents(days, accF, showOrd, showFix, showAct);
+  const today = _pc.today, todayISO = _pc.todayISO, maxISO = _pc.maxISO, eventsByDate = _pc.eventsByDate;
+  let balance = _pc.balance;
 
   const labels=[],incArr=[],expArr=[],balArr=[];
   let totalInc=0,totalExp=0,minBal=balance,gapDays=0;
@@ -13839,7 +14031,7 @@ function openEsfDetail(id){
   const items = (_esfData?.items||[]).filter(it=>it.invoice_id===id);
   const fmt = n => '₸'+Math.round(n).toLocaleString('ru-RU');
   const aliases = window._materialAliases||[];
-  const warehouse = window.warehouseData||[];
+  const warehouse = (typeof warehouseData!=='undefined' ? warehouseData : window.warehouseData)||[];
 
   function findMaterial(desc){
     const d = desc.toLowerCase();
@@ -13856,6 +14048,11 @@ function openEsfDetail(id){
   }
 
   const statusLabel = {DELIVERED:'✅ Доставлен', CREATED:'📝 Создан', CANCELLED:'❌ Отменён', POSTED:'🏷 Проведён'};
+  // документы склада нужны, чтобы показать уже оприходованные строки
+  if(typeof whEnsureDocs==='function' && !_whDocsLoaded && !_whDocsMissing && window._esfDocTry!==id){
+    window._esfDocTry=id; whEnsureDocs().then(()=>{ if(_currentEsfId===id && _whDocsLoaded) openEsfDetail(id); }).catch(()=>{});
+  }
+  window._esfLastMatch = {invId:id, list: items.map(it=>({item:it, mat:(findMaterial(it.description||'')||{}).mat||null}))};
 
   document.getElementById('esf-modal-title').textContent = `ЭСФ №${inv.num} от ${inv.date}`;
   document.getElementById('esf-modal-body').innerHTML = `
@@ -13865,6 +14062,7 @@ function openEsfDetail(id){
       <div><div style="color:var(--text3);font-size:11px">Рег. номер</div><div style="font-size:11px;font-family:monospace">${inv.reg_num||'—'}</div></div>
       <div><div style="color:var(--text3);font-size:11px">Статус</div><div>${statusLabel[inv.status]||inv.status||'—'}</div></div>
     </div>
+    <div id="esf-link-bar" style="margin-bottom:10px"></div>
     <table class="data-table" style="margin-bottom:12px;font-size:12px">
       <thead><tr>
         <th>#</th><th>Наименование</th>
@@ -13880,9 +14078,14 @@ function openEsfDetail(id){
         const found = findMaterial(it.description||'');
         const whList = (typeof PHYSICAL_WAREHOUSES !== 'undefined' ? PHYSICAL_WAREHOUSES : WAREHOUSES)
           .filter(w=>w.type==='material'||!w.type);
-        const wsOptions = whList.map(w=>`<option value="${w.id}">${w.icon} ${w.name}</option>`).join('');
+        const curWh = found && found.mat.warehouse_id;
+        const wsOptions = whList.map(w=>`<option value="${w.id}"${w.id===curWh?' selected':''}>${w.icon} ${w.name}</option>`).join('');
+        const doneDoc = (typeof whEsfItemDoc==='function') ? whEsfItemDoc(it.id) : null;
 
-        const warehouseCell = found
+        const warehouseCell = doneDoc
+          ? `<div style="font-size:11px;color:var(--green)">✅ Оприходовано: ${doneDoc.num}</div>
+             <div style="font-size:10px;color:var(--text3)">${(doneDoc.items.find(x=>String(x.esfItemId)===String(it.id))||{}).name||''}</div>`
+          : found
           ? `<div style="font-size:11px;color:var(--green)">✅ ${found.mat.name}</div>
              <select id="ws-sel-${it.id}" style="font-size:10px;margin-top:2px;width:100%">${wsOptions}</select>
              <button class="btn btn-ghost btn-sm" style="font-size:10px;margin-top:2px;width:100%"
@@ -13912,6 +14115,82 @@ function openEsfDetail(id){
       </tr></tfoot>
     </table>`;
   showModal('esfDetailModal');
+  if(typeof esfRenderLinkBar==='function') esfRenderLinkBar(inv);
+}
+
+// ── ЭСФ ↔ склад ↔ Закупки ──
+function esfNormSupplier(s){
+  return String(s||'').toLowerCase().replace(/[«»"'“”]/g,' ').replace(/\b(тоо|ип|ао|оао|зао|ооо|llp|too)\b/g,' ').replace(/\s+/g,' ').trim();
+}
+async function esfLinkedReceipts(inv){
+  try{ return (await sbFetch('goods_receipts',`select=id,date,supplier&linked_esf_id=eq.${encodeURIComponent(inv.id)}`))||[]; }
+  catch(e){ return []; }
+}
+async function esfConfirmNotLinked(inv){
+  const l=await esfLinkedReceipts(inv);
+  if(!l.length) return true;
+  return confirm(`ЭСФ №${inv.num} связан с накладной поступления от ${whFmtDate(l[0].date)} из Закупок: товар по ней уже оприходован на склад.\n\nВсё равно добавить на склад? Будет двойной приход.`);
+}
+function esfReceiptDoc(inv, items){
+  return {type:'receipt', date:whToday(), supplier:inv.supplier_name||'',
+    esf_ref:'ЭСФ №'+(inv.num||'')+(inv.date?' от '+whFmtDate(inv.date):''), note:'Приход по ЭСФ',
+    source_kind:'esf', source_id:String(inv.id), items};
+}
+async function esfRenderLinkBar(inv){
+  const bar=document.getElementById('esf-link-bar'); if(!bar) return;
+  if(!(await whSrcReady())){ bar.innerHTML=''; return; }
+  const m=window._esfLastMatch&&window._esfLastMatch.invId===inv.id ? window._esfLastMatch.list : [];
+  const ready=m.filter(x=>x.mat && !whEsfItemDoc(x.item.id) && (+x.item.qty||0)>0).length;
+  const done=m.filter(x=>whEsfItemDoc(x.item.id)).length;
+  let linked=[], cand=[];
+  try{
+    const rows=(await sbFetch('goods_receipts','select=id,date,supplier,linked_esf_id&order=date.desc&limit=300'))||[];
+    linked=rows.filter(r=>String(r.linked_esf_id||'')===String(inv.id));
+    const sn=esfNormSupplier(inv.supplier_name);
+    cand=rows.filter(r=>!r.linked_esf_id && sn && esfNormSupplier(r.supplier)===sn && whSourceDone('purchase', r.id));
+  }catch(e){}
+  if(_currentEsfId!==inv.id) return;
+  let html='';
+  if(m.length) html+=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:6px">
+      <span style="color:var(--text3)">На складе: ${done} из ${m.length} строк${ready?`, готово к приходу: ${ready}`:''}</span>
+      ${ready&&!linked.length?`<button class="btn btn-primary btn-sm" style="font-size:11px" onclick="acceptEsfMatched('${inv.id}')">📦 Оприходовать все найденные (${ready})</button>`:''}
+    </div>`;
+  linked.forEach(r=>{ html+=`<div style="font-size:12px;padding:6px 8px;border:1px solid var(--green);border-radius:6px;margin-bottom:6px">
+      🔗 Связан с накладной поступления от ${whFmtDate(r.date)} из Закупок — товар уже оприходован по ней.
+      <button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="esfLinkReceipt('${inv.id}','${r.id}',false)">Отвязать</button></div>`; });
+  if(!linked.length) cand.forEach(r=>{ const d=whSourceDone('purchase', r.id);
+    html+=`<div style="font-size:12px;padding:6px 8px;border:1px solid var(--amber);border-radius:6px;margin-bottom:6px">
+      У этого поставщика есть накладная поступления от ${whFmtDate(r.date)}, уже оприходованная на склад (${whEsc(d?d.num:'')}), без ЭСФ.
+      Если это та же поставка, свяжите их — тогда этот ЭСФ на склад повторно не пойдёт.
+      <button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="esfLinkReceipt('${inv.id}','${r.id}',true)">🔗 Связать</button></div>`; });
+  bar.innerHTML=html;
+}
+async function esfLinkReceipt(invId, grId, on){
+  const inv=(_esfData?.invoices||[]).find(i=>String(i.id)===String(invId)); if(!inv) return;
+  try{
+    await sbPatch('goods_receipts',`id=eq.${grId}`,{linked_esf_id:on?String(inv.id):null});
+    const g=(typeof goodsReceiptsData!=='undefined'?goodsReceiptsData:[]).find(r=>String(r.id)===String(grId));
+    if(g) g.linked_esf_id=on?String(inv.id):null;
+    esfRenderLinkBar(inv);
+  }catch(e){ alert('Не удалось сохранить связь: '+e.message); }
+}
+async function acceptEsfMatched(invId){
+  const inv=(_esfData?.invoices||[]).find(i=>String(i.id)===String(invId)); if(!inv) return;
+  const m=window._esfLastMatch; if(!m||String(m.invId)!==String(invId)) return;
+  if(!(await whSrcReady())){ alert('Сначала выполните в базе файл svyaz-sklad/2_svyaz.sql.'); return; }
+  await whEnsureDocs(true);
+  const todo=m.list.filter(x=>x.mat && !whEsfItemDoc(x.item.id) && (+x.item.qty||0)>0);
+  if(!todo.length){ alert('Оприходовать нечего: найденные строки уже на складе, а для остальных выберите материал в строке.'); return; }
+  if(!(await esfConfirmNotLinked(inv))) return;
+  const list=todo.slice(0,15).map(x=>`${x.mat.name}: +${x.item.qty} ${x.mat.unit||''}`).join('\n')+(todo.length>15?`\n… и ещё ${todo.length-15}`:'');
+  if(!confirm(`Оприходовать ${todo.length} поз. одним приходом? Материалы останутся в своих складах.\n\n${list}`)) return;
+  try{
+    const r=await whPostNew(esfReceiptDoc(inv, todo.map(x=>({material_id:x.mat.sbId||x.mat.id, name:x.mat.name, unit:x.mat.unit||'',
+      qty:+x.item.qty, price:+x.item.unit_price||0, esf_item_id:x.item.id}))));
+    await whRefreshStock(todo.map(x=>x.mat.sbId||x.mat.id)); await whEnsureDocs(true);
+    alert(`✅ Приход ${r.num}: ${todo.length} поз. на склад`);
+    openEsfDetail(inv.id);
+  }catch(e){ alert('Приход не создан: '+e.message); await whEnsureDocs(true); openEsfDetail(inv.id); }
 }
 
 function createExpenseFromEsf(){
@@ -14027,10 +14306,30 @@ async function acceptItemToWarehouse(itemId, invId, existingMatId){
   const whList  = typeof PHYSICAL_WAREHOUSES !== 'undefined' ? PHYSICAL_WAREHOUSES : WAREHOUSES;
   const ws      = whList.find(w=>w.id===wsId)||{name:'Склад', icon:'📦'};
 
+  // Если выполнен svyaz-sklad/2_svyaz.sql — приход оформляется документом склада (ПН) с отметкой строки ЭСФ
+  const useDocs = typeof whSrcReady==='function' && await whSrcReady();
+  if(useDocs){
+    await whEnsureDocs(true);
+    const done=whEsfItemDoc(item.id);
+    if(done){ alert(`Эта строка ЭСФ уже оприходована документом ${done.num} от ${whFmtDate(done.date)}. Повторно на склад не добавляю.`); openEsfDetail(inv.id); return; }
+    if(!(await esfConfirmNotLinked(inv))) return;
+  }
+
   if(existingMatId){
     const mat = (warehouseData||[]).find(w=>w.id===existingMatId||String(w.id)===String(existingMatId));
     const newQty = (mat?.qty||0) + item.qty;
     if(!confirm(`Добавить ${item.qty} ед. к "${mat?.name||'материал'}" (${ws.icon} ${ws.name})?\nБудет: ${newQty} ед.`)) return;
+    if(useDocs){
+      try{
+        if(mat && wsId && mat.warehouse_id!==wsId){ await sbPatch('warehouse',`id=eq.${existingMatId}`,{warehouse_id:wsId}); mat.warehouse_id=wsId; }
+        const r=await whPostNew(esfReceiptDoc(inv,[{material_id:mat?.sbId||existingMatId, name:mat?.name||item.description, unit:mat?.unit||'',
+          qty:item.qty, price:item.unit_price||0, esf_item_id:item.id}]));
+        await whRefreshStock([mat?.sbId||existingMatId]); await whEnsureDocs(true);
+        alert(`✅ Приход ${r.num}: ${mat?.name} → ${mat?mat.qty:newQty} ед.`);
+        openEsfDetail(inv.id);
+      } catch(e){ alert('Приход не создан: '+e.message); }
+      return;
+    }
     try{
       await sbPatch('warehouse', `id=eq.${existingMatId}`, {qty: newQty, warehouse_id: wsId, ...whTag(`Приход по ЭСФ №${inv.num}`)});
       if(mat){ mat.qty = newQty; mat.warehouse_id = wsId; }
@@ -14040,14 +14339,33 @@ async function acceptItemToWarehouse(itemId, invId, existingMatId){
     const name = prompt(`Название материала (${ws.icon} ${ws.name}):`, item.description);
     if(!name) return;
     const unit = prompt('Единица измерения:', 'шт') || 'шт';
+    if(useDocs){
+      try{
+        // новая позиция с нулевым остатком, количество приходит документом
+        // только колонки, которые есть в таблице warehouse (date и comment в базе нет)
+        const res = await sbInsert('warehouse',{name, qty:0, unit, price:item.unit_price, supplier:inv.supplier_name,
+          warehouse_id:wsId});
+        if(!res||!res.id) throw new Error('база не вернула новую позицию');
+        let r;
+        try{ r=await whPostNew(esfReceiptDoc(inv,[{material_id:res.id, name, unit, qty:item.qty, price:item.unit_price||0, esf_item_id:item.id}])); }
+        catch(e){ try{ await sbDelete('warehouse',`id=eq.${res.id}`); }catch(_){} throw e; }
+        warehouseData.push({id:res.id, sbId:res.id, name:res.name||name, sku:'', category:res.category||'Прочее', unit:res.unit||unit,
+          qty:Math.round((+item.qty||0)*100)/100, minQty:0, price:+res.price||0, supplier:res.supplier||'', warehouse_id:res.warehouse_id||wsId});
+        if(name !== item.description){
+          await sbInsert('material_aliases',{ material_name: name, alias_name: item.description, category: 'esf' }).catch(()=>{});
+        }
+        await whEnsureDocs(true);
+        alert(`✅ "${name}" → ${ws.icon} ${ws.name}: ${item.qty} ${unit} (приход ${r.num})`);
+        openEsfDetail(inv.id);
+      } catch(e){ alert('Приход не создан: '+e.message); }
+      return;
+    }
     try{
       const res = await sbInsert('warehouse',{
         name, qty: item.qty, unit,
         price: item.unit_price,
         supplier: inv.supplier_name,
-        date: inv.date,
         warehouse_id: wsId,
-        comment: `ЭСФ №${inv.num}`,
         ...whTag(`Приход по ЭСФ №${inv.num}`),
       });
       if(res) warehouseData.push(res);
@@ -19607,6 +19925,8 @@ finance: { title:'Финансы',
      how:['Смотрите выручку по направлениям и категориям и расходы по статьям.','Блок «Оценка себестоимости по категориям (без техкарт)» — приблизительная оценка, пока нет технологических карт.'] },
    ar:{ name:'💳 Дебиторка', what:'Кто и сколько должен за заказы.',
      how:['Реестр показывает заказ, клиента, сумму, оплату, долг и просрочку.','«Анализ по срокам» делит долг по давности, «По клиентам» показывает крупнейших должников.'] },
+   ap:{ name:'🏭 Долги поставщикам', what:'Кому и сколько мы должны за поставленное по ЭСФ, что уже просрочено.',
+     how:['Долг = ЭСФ минус оплаты. Оплаты закрывают самые старые ЭСФ первыми.','Срок оплаты общий для всех поставщиков (по умолчанию 30 дней с даты ЭСФ), его можно поменять вверху таблицы.','Нажмите на поставщика, чтобы увидеть неоплаченные ЭСФ, или на 👁 для сверки.'] },
    purchases:{ name:'🛒 Закупки', what:'Расчёты с поставщиками: поставлено по ЭСФ, оплачено, долг, аванс.', how:['Ищите поставщика по названию. Кнопка «🔄» обновляет данные.'] },
    margin:{ name:'📈 Маржинальность', what:'Маржа по заказам и товарам: выручка, материалы, труд, себестоимость, маржа и %.', how:['Используйте поиск по товару или номеру заказа. Оценка приблизительная, пока себестоимость считается без техкарт.'] },
    bep:{ name:'📉 Точка безубыточности', what:'Постоянные затраты — план и факт, график безубыточности.',
@@ -19681,6 +20001,12 @@ salon_report: { title:'Отчёт салонов',
 Object.assign(HELP_TABFN, { warehouse:'showWhTab', purchases:'showPurchExtraTab', esf:'showEsfTab', suppliers:'showSupTab', customers:'showCustTab' });
 Object.assign(HELP, {
 
+svodka: { title:'Сводка директора',
+  about:'Шесть главных цифр на одном экране: деньги сегодня, выручка и прибыль за период, кто должен нам, сколько должны мы и сколько денег будет через 30 дней.',
+  how:['Период сверху (месяц, квартал, год или всё время) общий для Сводки, Финансов, Денег и Центров прибыли: выбрали здесь — те же даты будут и там.',
+       'Нажмите на плитку, чтобы открыть отчёт, из которого взята цифра. Цифры считаются теми же формулами, что и в отчётах.',
+       'Под выручкой и прибылью — сравнение с прошлым периодом и с тем же периодом год назад. Если период ещё идёт, сравниваются те же дни.',
+       'Значок «оценка» означает, что часть расходов посчитана приблизительно (например, материалы по ЭСФ). Наведите на значок, чтобы увидеть подробности.'] },
 dashboard: { title:'Дашборд',
   about:'Главные показатели компании на одном экране: выручка, заказы в работе, склад, фонд оплаты труда, расчёты с поставщиками и критичные остатки.',
   how:['Кнопки «Месяц / Квартал / Год» меняют период для показателей и графиков, «🔄» перечитывает данные.',
@@ -21280,6 +21606,7 @@ function showPage(id, el){
   if(id==='crm'){ try{ if(typeof loadProjects==='function' && !window._prjBadgeBusy){ window._prjBadgeBusy=true; loadProjects().finally(function(){ window._prjBadgeBusy=false; }); } }catch(e){} }
   const page = document.getElementById('page-'+id);
   if(!page) return;
+  if(typeof svdOnShowPage==='function') svdOnShowPage(id);
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
   document.getElementById('page-'+id).classList.add('active');
@@ -21290,7 +21617,8 @@ function showPage(id, el){
     fab.style.display = (id==='money' && (activeMoneyTab==='cash'||activeMoneyTab==='bank')) ? 'flex' : 'none'; if(fab) fab.style.flexDirection='column';
   }
   if(el) el.classList.add('active');
-  const titles={ejournal:'Журнал выработки',dashboard:'Дашборд',mrp:'Производство (MRP)',warehouse:'Склад',purchases:'Закупки',suppliers:'Поставщики',catalog:'Каталог продукции',sales:'Продажи',customers:'Покупатели',crm:'CRM',finance:'Финансы — P&L',money:'Деньги',channels:'Центры прибыли',chanbal:'Баланс по каналам',brigades:'Бригады (пул и КТУ)',workshops_admin:'Цеха и участники',money_salon:'Касса салона',reconcile:'Сверка с офисом',hr:'Сотрудники',wages:'Сдельная оплата',techcards:'Тех. карты',mycabinet:'Личный кабинет',ai:'AI Ассистент'};
+  if(typeof dirSyncActive==='function') dirSyncActive(id);
+  const titles={svodka:'Сводка директора',ejournal:'Журнал выработки',dashboard:'Дашборд',mrp:'Производство (MRP)',warehouse:'Склад',purchases:'Закупки',suppliers:'Поставщики',catalog:'Каталог продукции',sales:'Продажи',customers:'Покупатели',crm:'CRM',finance:'Финансы — P&L',money:'Деньги',channels:'Центры прибыли',chanbal:'Баланс по каналам',brigades:'Бригады (пул и КТУ)',workshops_admin:'Цеха и участники',money_salon:'Касса салона',reconcile:'Сверка с офисом',hr:'Сотрудники',wages:'Сдельная оплата',techcards:'Тех. карты',mycabinet:'Личный кабинет',ai:'AI Ассистент'};
   document.getElementById('topbar-title').textContent=titles[id]||id;
   if(typeof updateHelpBtn==='function') updateHelpBtn(id);
   if(id==='mrp'){
@@ -21360,7 +21688,11 @@ function showPage(id, el){
     if(!_payrollData && typeof initSalaryLedgerPage==='function') financeDeps.push(initSalaryLedgerPage());
     if(_plFcPlans===null) financeDeps.push(loadPLFixedCostPlans());
     if(financeDeps.length){
-      Promise.all(financeDeps).then(()=>{ renderPL(); renderMoneyKPIs(); });
+      Promise.all(financeDeps).then(()=>{ renderPL(); renderMoneyKPIs();
+        // открыта не вкладка P&L (например, Дебиторка) — перерисовываем и её по загруженным данным
+        const _at=document.querySelector('#finance-tabs .tab.active');
+        if(_at && (_at.getAttribute('onclick')||'').indexOf("'pl'")<0 && document.getElementById('page-finance')?.classList.contains('active')) _at.click();
+      });
     } else {
       renderPL();
     }
@@ -26445,6 +26777,7 @@ function showHRTab(tab, el){
 // ════════════════════════════════════════════════════════════════
 
 const ALL_PAGES = [
+  {id:'svodka',     label:'Сводка директора'},
   {id:'dashboard',  label:'Дашборд'},
   {id:'mrp',        label:'Производство'},
   {id:'warehouse',  label:'Склад'},
@@ -27725,12 +28058,13 @@ function buildPayrollRow(staff, period, dateFrom, dateTo){
 function showFinanceTab(tab, el){
   document.querySelectorAll('#finance-tabs .tab').forEach(t=>t.classList.remove('active'));
   if(el) el.classList.add('active');
-  ['pl','ar','purchases','margin','bep','cfs','osv','activity'].forEach(id=>{
+  ['pl','ar','ap','purchases','margin','bep','cfs','osv','activity'].forEach(id=>{
     const e=document.getElementById('finance-'+id);
     if(e) e.style.display=id===tab?'block':'none';
   });
   if(tab==='pl')        renderPL();
   if(tab==='ar')        renderAR();
+  if(tab==='ap')        renderAP();
   if(tab==='purchases'){
     if(!_esfData){
       initEsfPage().then(renderPurchasesDash);
@@ -30596,6 +30930,365 @@ function renderARByCustomer(records){
   }).join('');
 }
 
+// ===== ДОЛГИ ПОСТАВЩИКАМ (кредиторская задолженность со сроками) =====
+// Долг по поставщику = входящие ЭСФ минус оплаты (по счёту/кассе и через авансовые отчёты).
+// Поставщики и оплаты сопоставляются так же, как в таблице «Долги и авансы поставщикам»
+// на вкладке «Закупки». Отменённые и отозванные ЭСФ в долг не входят.
+// Срок оплаты: в базе своих сроков по поставщикам нет, поэтому берётся один срок для всех —
+// по умолчанию 30 дней с даты ЭСФ (меняется на вкладке, запоминается на этом компьютере).
+// Оплаты гасят самые старые ЭСФ поставщика первыми (FIFO): что осталось неоплаченным, то и долг.
+const AP_DEFAULT_TERM = 30;
+const AP_SKIP_STATUS = ['CANCELED','CANCELLED','REVOKED'];
+function apTermDays(){
+  try{ const v = parseInt(localStorage.getItem('erp_ap_term_days'), 10); if(!isNaN(v) && v>=0 && v<=365) return v; }catch(e){}
+  return AP_DEFAULT_TERM;
+}
+function apSetTerm(v){
+  try{ localStorage.setItem('erp_ap_term_days', String(parseInt(v,10)||0)); }catch(e){}
+  renderAP();
+}
+function apEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function apIsoToUTC(iso){ const p=(iso||'').slice(0,10).split('-'); return p.length===3 ? Date.UTC(+p[0], +p[1]-1, +p[2]) : NaN; }
+function apTodayISO(){ const n=new Date(); return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0'); }
+function apAddDays(iso, days){ const t=apIsoToUTC(iso); return isNaN(t) ? '' : new Date(t+days*86400000).toISOString().slice(0,10); }
+function apFmtDate(iso){ return iso ? iso.slice(8,10)+'.'+iso.slice(5,7)+'.'+iso.slice(0,4) : '—'; }
+
+// Группы по поставщикам: та же логика, что в «Закупки → Долги и авансы поставщикам»,
+// но с перечнем ЭСФ и оплат, чтобы посчитать сроки
+function apGroupSuppliers(){
+  function normSupplier(name){
+    const withoutBranch = (name||'').replace(/\s*(представительство|филиал|отдел|офис|бутик|салон|магазин)\s+.*/i, '');
+    return normSupNameMerge(withoutBranch) || '—';
+  }
+  function isLegalEntity(name){
+    if(!name) return false;
+    const n = name.trim();
+    if(/банк|bank/i.test(n)) return false;
+    if(/меркурий/i.test(n)) return false;
+    if(/правительство для граждан/i.test(n)) return false;
+    if(/государственная корпорация/i.test(n)) return false;
+    return /^(тоо|ип|ао|оао|зао|нао|гкп)\s/i.test(n)
+        || /^(тоо|ип|ао|оао|зао|нао|гкп)["«»'"]/i.test(n)
+        || /\s(тоо|ао|оао|зао|нао)\s/i.test(n);
+  }
+  const allInvoices = (_esfData?.invoices||[]).filter(i=>AP_SKIP_STATUS.indexOf(String(i.status||'').toUpperCase())<0);
+  const allPaidTx = moneyTx.filter(t=>t.flow==='expense' && isLegalEntity(t.counterparty));
+  const nameToBin = {};
+  function registerBin(raw, bin){
+    if(!bin || !bin.toString().trim()) return;
+    const n = normSupplier(raw);
+    if(n && !nameToBin[n]) nameToBin[n] = bin.toString().trim();
+  }
+  allInvoices.forEach(inv=>registerBin(inv.supplier_name, inv.supplier_bin));
+  allPaidTx.forEach(t=>registerBin(t.counterparty, t.bin));
+  suppliersData.forEach(s=>registerBin(s.name, s.bin));
+  const _binParent = {};
+  function binFind(b){ while(_binParent[b] && _binParent[b]!==b) b=_binParent[b]; return b; }
+  function binUnion(a, b){
+    if(!a || !b) return;
+    a = binFind(a); b = binFind(b);
+    if(a===b) return;
+    if(b.length>a.length) _binParent[a]=b; else _binParent[b]=a;
+  }
+  function unifyBins(raw, bin){
+    const own  = (bin && bin.toString().trim()) || '';
+    const byNm = nameToBin[normSupplier(raw)] || '';
+    if(own && byNm) binUnion(own, byNm);
+  }
+  allInvoices.forEach(inv=>unifyBins(inv.supplier_name, inv.supplier_bin));
+  allPaidTx.forEach(t=>unifyBins(t.counterparty, t.bin));
+  suppliersData.forEach(s=>unifyBins(s.name, s.bin));
+  advanceReports.forEach(a=>(a.lines||[]).forEach(l=>{
+    if(l.type==='supplier' && l.supplier) unifyBins(l.supplier, findSupplierForName(l.supplier)?.bin);
+  }));
+  function cleanName(raw){
+    const c = (raw||'').replace(/\s*(представительство|филиал|отдел|офис|бутик|салон|магазин)\s+.*/i, '').trim();
+    return c || raw;
+  }
+  function effBin(raw, bin){
+    const b = (bin && bin.toString().trim()) || nameToBin[normSupplier(raw)] || '';
+    return b ? binFind(b) : '';
+  }
+  function groupKey(raw, bin){
+    const b = effBin(raw, bin);
+    return b ? 'bin:'+b : 'name:'+normSupplier(raw);
+  }
+  const g = {};
+  function get(raw, bin){
+    const key = groupKey(raw, bin);
+    if(!g[key]) g[key] = {display: cleanName(raw), bin: effBin(raw, bin), invoices: [], payments: []};
+    if(cleanName(raw).length > (g[key].display||'').length) g[key].display = cleanName(raw);
+    return g[key];
+  }
+  allInvoices.forEach(inv=>{
+    const raw = inv.supplier_name||inv.supplier_bin||'—';
+    get(raw, inv.supplier_bin).invoices.push({date:(inv.date||'').slice(0,10), num:inv.num||'', amount:inv.total_with_nds||0});
+  });
+  allPaidTx.forEach(t=>{
+    get(t.counterparty||'—', t.bin).payments.push({date:(t.date||'').slice(0,10), amount:t.amount||0});
+  });
+  advanceReports.forEach(a=>{
+    (a.lines||[]).forEach(l=>{
+      if(l.type==='supplier' && l.supplier && l.amount>0){
+        const sup = findSupplierForName(l.supplier);
+        get(l.supplier, sup?.bin).payments.push({date:(a.date||'').slice(0,10), amount:l.amount});
+      }
+    });
+  });
+  return g;
+}
+
+// Строки отчёта: по одной на поставщика, у кого долг или аванс от 100 ₸
+function apCollect(){
+  const term = apTermDays();
+  const todayISO = apTodayISO(), todayT = apIsoToUTC(todayISO);
+  const groups = apGroupSuppliers();
+  const rows = [];
+  Object.keys(groups).forEach(key=>{
+    const gr = groups[key];
+    const esf  = gr.invoices.reduce((s,i)=>s+i.amount,0);
+    const paid = gr.payments.reduce((s,p)=>s+p.amount,0);
+    const debt = esf - paid;
+    if(Math.abs(debt) < 100) return;
+    const r = {name: gr.display||key, bin: gr.bin||'', esf, paid, debt, unpaid: [], overdue: 0, maxOverdue: null, oldest: null};
+    if(debt > 0){
+      // Оплаты гасят самые старые ЭСФ первыми
+      let left = paid;
+      const inv = gr.invoices.slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'') || (a.num||'').localeCompare(b.num||''));
+      inv.forEach(i=>{
+        const cover = Math.min(Math.max(left,0), i.amount);
+        left -= cover;
+        const rest = i.amount - cover;
+        if(rest < 1) return;
+        const due = apAddDays(i.date, term);
+        const dueT = apIsoToUTC(due);
+        const od = isNaN(dueT) ? null : Math.round((todayT - dueT)/86400000);
+        r.unpaid.push({date:i.date, num:i.num, amount:i.amount, rest, due, overdueDays: od, bucket: agingBucket(od)});
+      });
+      r.unpaid.forEach(u=>{
+        if(u.overdueDays!==null && u.overdueDays>0) r.overdue += u.rest;
+        if(u.overdueDays!==null && (r.maxOverdue===null || u.overdueDays>r.maxOverdue)) r.maxOverdue = u.overdueDays;
+      });
+      r.oldest = r.unpaid[0] || null;
+    }
+    rows.push(r);
+  });
+  return rows;
+}
+
+function apTotals(rows){
+  const debts = rows.filter(r=>r.debt>0), adv = rows.filter(r=>r.debt<0);
+  const total = debts.reduce((s,r)=>s+r.debt,0);
+  const overdue = debts.reduce((s,r)=>s+r.overdue,0);
+  const overdueRows = debts.filter(r=>r.overdue>0);
+  return {
+    count: debts.length, total, overdue, current: total-overdue,
+    overdueCount: overdueRows.length,
+    advance: adv.reduce((s,r)=>s-r.debt,0), advanceCount: adv.length,
+    term: apTermDays()
+  };
+}
+
+function renderAP(){
+  if(!document.getElementById('finance-ap')) return;
+  const need = [];
+  if(!_esfData && typeof initEsfPage==='function') need.push(initEsfPage());
+  if(!_advancesLoaded && typeof loadAdvancesFromDB==='function') need.push(loadAdvancesFromDB());
+  if(!suppliersData.length && typeof loadSuppliersFromDB==='function') need.push(loadSuppliersFromDB());
+  if(!_cacheLoaded.money && typeof loadMoneyFromDB==='function') need.push(loadMoneyFromDB());
+  if(need.length && !renderAP._loading){
+    renderAP._loading = true;
+    const kpi = document.getElementById('ap-kpi');
+    if(kpi) kpi.innerHTML = '<div style="color:var(--text3);font-size:13px;padding:8px">Загружаю ЭСФ и оплаты…</div>';
+    Promise.all(need.map(p=>Promise.resolve(p).catch(e=>console.warn('Долги поставщикам:', e&&e.message))))
+      .then(()=>{ renderAP._loading = false; renderAP(); });
+    return;
+  }
+  if(renderAP._loading) return;
+  const all = apCollect();
+  window._apRows = all;
+  const t = apTotals(all);
+  const tc = document.getElementById('ap-tab-count'); if(tc) tc.textContent = t.count;
+  const sel = document.getElementById('ap-term'); if(sel) sel.value = String(t.term);
+  const note = document.getElementById('ap-term-note');
+  if(note) note.textContent = t.term ? 'Оплатить до = дата ЭСФ + '+t.term+' дн.' : 'Оплатить до = дата ЭСФ (оплата сразу).';
+  renderAPKpi(t);
+  renderAPTable(apFilteredRows());
+  renderAPAging(all);
+  renderAPBySupplier(all);
+}
+
+function apFilteredRows(){
+  const filter = document.getElementById('ap-filter')?.value || 'debt';
+  const q = (document.getElementById('ap-search')?.value || '').toLowerCase().trim();
+  let rows = window._apRows || [];
+  if(filter==='debt')    rows = rows.filter(r=>r.debt>0);
+  if(filter==='overdue') rows = rows.filter(r=>r.overdue>0);
+  if(filter==='current') rows = rows.filter(r=>r.debt>0 && r.overdue<=0);
+  if(filter==='advance') rows = rows.filter(r=>r.debt<0);
+  if(q) rows = rows.filter(r=>r.name.toLowerCase().includes(q) || (r.bin||'').includes(q));
+  return rows;
+}
+function apFilterChanged(){ renderAPTable(apFilteredRows()); }
+
+function renderAPKpi(t){
+  const el = document.getElementById('ap-kpi');
+  if(!el) return;
+  const kpis = [
+    {label:'Поставщиков с долгом',  value:t.count,                  color:'var(--accent)'},
+    {label:'Мы должны всего',       value:fmtCurrency(Math.round(t.total)),   color:t.total>0?'var(--red)':'var(--green)'},
+    {label:'В срок',                value:fmtCurrency(Math.round(t.current)), color:'var(--green)'},
+    {label:'Просрочено',            value:fmtCurrency(Math.round(t.overdue)), color:t.overdue>0?'var(--red)':'var(--green)'},
+    {label:'Поставщиков с просрочкой', value:t.overdueCount,        color:t.overdueCount>0?'var(--red)':'var(--green)'},
+    {label:'Авансы поставщикам',    value:fmtCurrency(Math.round(t.advance))+(t.advanceCount?' · '+t.advanceCount:''), color:'var(--accent)'},
+  ];
+  el.innerHTML = kpis.map(k=>`<div class="pl-kpi">
+    <div class="pl-kpi-label">${k.label}</div>
+    <div class="pl-kpi-value" style="color:${k.color}">${k.value}</div>
+  </div>`).join('');
+}
+
+function apOverdueCell(od){
+  if(od===null || od===undefined) return '<span style="color:var(--text3);font-size:12px">—</span>';
+  if(od<=0)  return `<span class="ar-overdue-badge" style="background:rgba(61,214,140,.15);color:var(--green)">через ${Math.abs(od)} дн</span>`;
+  if(od<=15) return `<span class="ar-overdue-badge" style="background:rgba(245,166,35,.15);color:var(--amber)">+${od} дн</span>`;
+  return `<span class="ar-overdue-badge" style="background:rgba(245,92,92,.15);color:var(--red)">+${od} дн ⚠</span>`;
+}
+
+function renderAPTable(rows){
+  const tbody = document.getElementById('ap-tbody');
+  if(!tbody) return;
+  if(!rows.length){
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--text3);padding:24px">Нет поставщиков по выбранному фильтру</td></tr>';
+    return;
+  }
+  const sorted = rows.slice().sort((a,b)=>{
+    if((b.debt>0)!==(a.debt>0)) return (b.debt>0)-(a.debt>0);
+    const ao = a.maxOverdue ?? -9999, bo = b.maxOverdue ?? -9999;
+    if((a.overdue>0)!==(b.overdue>0)) return (b.overdue>0)-(a.overdue>0);
+    if(a.overdue>0 && ao!==bo) return bo-ao;
+    return Math.abs(b.debt)-Math.abs(a.debt);
+  });
+  tbody.innerHTML = sorted.map((r, idx)=>{
+    const nm = apEsc(r.name);
+    if(r.debt < 0){
+      return `<tr>
+        <td style="font-size:13px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${nm}">${nm}</td>
+        <td style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--text3)">${apEsc(r.bin)||'—'}</td>
+        <td style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--accent)">аванс ${fmtCurrency(Math.round(-r.debt))}</td>
+        <td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
+        <td><span class="badge badge-blue">Аванс</span></td>
+        <td><button class="btn btn-ghost btn-sm" style="font-size:11px" data-supplier="${nm}" onclick="openSupplierReconciliation(this.dataset.supplier)" title="Сверка с поставщиком">👁</button></td>
+      </tr>`;
+    }
+    const o = r.oldest;
+    const od = r.maxOverdue;
+    const status = od>30 ? '<span class="badge badge-red">Критично</span>' : od>0 ? '<span class="badge badge-amber">Просрочено</span>' : '<span class="badge badge-green">В срок</span>';
+    const det = r.unpaid.map(u=>`<div style="display:flex;gap:10px;font-size:11.5px;padding:2px 0">
+        <span style="min-width:90px">${apFmtDate(u.date)}</span>
+        <span style="min-width:120px;font-family:'IBM Plex Mono',monospace">ЭСФ ${apEsc(u.num)||'—'}</span>
+        <span style="min-width:120px;font-family:'IBM Plex Mono',monospace">${fmtCurrency(Math.round(u.rest))}${u.rest<u.amount-1?' из '+fmtCurrency(Math.round(u.amount)):''}</span>
+        <span style="min-width:110px">до ${apFmtDate(u.due)}</span>
+        <span>${apOverdueCell(u.overdueDays)}</span>
+      </div>`).join('');
+    return `<tr>
+      <td style="font-size:13px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer" title="Показать неоплаченные ЭСФ: ${nm}" onclick="apToggleDet(${idx})">▸ ${nm}</td>
+      <td style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--text3)">${apEsc(r.bin)||'—'}</td>
+      <td style="font-family:'IBM Plex Mono',monospace;font-weight:600;color:var(--red)">${fmtCurrency(Math.round(r.debt))}</td>
+      <td style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:${r.overdue>0?'var(--red)':'var(--text3)'}">${r.overdue>0?fmtCurrency(Math.round(r.overdue)):'—'}</td>
+      <td style="font-size:12px;text-align:center">${r.unpaid.length}</td>
+      <td style="font-size:12px">${o?apFmtDate(o.date)+(o.num?' · №'+apEsc(o.num):''):'—'}</td>
+      <td style="font-size:12px">${o?apFmtDate(o.due):'—'}</td>
+      <td>${apOverdueCell(od)}</td>
+      <td>${status}</td>
+      <td><button class="btn btn-ghost btn-sm" style="font-size:11px" data-supplier="${nm}" onclick="openSupplierReconciliation(this.dataset.supplier)" title="Сверка с поставщиком">👁</button></td>
+    </tr>
+    <tr id="ap-det-${idx}" style="display:none"><td colspan="10" style="background:var(--bg3);padding:8px 16px">
+      <div style="font-size:11px;color:var(--text3);margin-bottom:4px">Неоплаченные ЭСФ (оплаты закрывают самые старые ЭСФ первыми):</div>${det}
+    </td></tr>`;
+  }).join('');
+}
+function apToggleDet(idx){
+  const tr = document.getElementById('ap-det-'+idx);
+  if(tr) tr.style.display = tr.style.display==='none' ? '' : 'none';
+}
+
+function renderAPAging(rows){
+  const el = document.getElementById('ap-aging');
+  if(!el) return;
+  const buckets = {
+    'Текущая':       {label:'Срок не наступил', color:'#3dd68c', total:0},
+    '1–15 дней':     {label:'Просрочка 1–15 дней',  color:'#f5a623', total:0},
+    '16–30 дней':    {label:'Просрочка 16–30 дней', color:'#fb923c', total:0},
+    '31–60 дней':    {label:'Просрочка 31–60 дней', color:'#f43f5e', total:0},
+    'Более 60 дней': {label:'Просрочка более 60 дней', color:'#991b1b', total:0},
+  };
+  let total = 0;
+  rows.forEach(r=>r.unpaid.forEach(u=>{ if(buckets[u.bucket]){ buckets[u.bucket].total += u.rest; total += u.rest; } }));
+  if(total<=0){ el.innerHTML = '<div style="color:var(--text3);font-size:13px">Долгов нет</div>'; return; }
+  el.innerHTML = Object.values(buckets).filter(v=>v.total>0).map(v=>{
+    const pct = Math.round(v.total/total*100);
+    return `<div class="ar-aging-row">
+      <div class="ar-aging-label">${v.label}</div>
+      <div class="ar-aging-bar-wrap"><div class="ar-aging-bar" style="width:${pct}%;background:${v.color}"></div></div>
+      <div style="font-family:'IBM Plex Mono',monospace;font-size:12px;min-width:90px;text-align:right">${fmtCurrency(Math.round(v.total))}</div>
+      <div style="font-size:11px;color:var(--text3);min-width:34px;text-align:right">${pct}%</div>
+    </div>`;
+  }).join('');
+}
+
+function renderAPBySupplier(rows){
+  const el = document.getElementById('ap-by-supplier');
+  if(!el) return;
+  const debts = rows.filter(r=>r.debt>0).sort((a,b)=>b.debt-a.debt);
+  const total = debts.reduce((s,r)=>s+r.debt,0) || 1;
+  if(!debts.length){ el.innerHTML = '<div style="color:var(--text3);font-size:13px">Долгов нет</div>'; return; }
+  el.innerHTML = debts.slice(0,10).map(r=>{
+    const pct = Math.round(r.debt/total*100);
+    const color = r.maxOverdue>30 ? '#f43f5e' : r.maxOverdue>0 ? '#f5a623' : '#3dd68c';
+    const tag = r.maxOverdue>0 ? `<span style="font-size:10.5px;color:var(--red);margin-left:4px">+${r.maxOverdue} дн</span>` : '';
+    return `<div class="ar-aging-row">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:12.5px;font-weight:500">${apEsc(r.name)}${tag}</div>
+        <div style="font-size:11px;color:var(--text3)">Неоплаченных ЭСФ: ${r.unpaid.length}${r.overdue>0?' · просрочено '+fmtCurrency(Math.round(r.overdue)):''}</div>
+      </div>
+      <div style="text-align:right;flex-shrink:0">
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;color:${color}">${fmtCurrency(Math.round(r.debt))}</div>
+        <div style="font-size:11px;color:var(--text3)">${pct}%</div>
+      </div>
+    </div>`;
+  }).join('') + (debts.length>10 ? `<div style="font-size:11px;color:var(--text3);padding-top:6px">и ещё ${debts.length-10} поставщиков — в таблице выше</div>` : '');
+}
+
+function exportAPtoExcel(){
+  if(typeof XLSX==='undefined'){ alert('Библиотека Excel ещё загружается. Подождите пару секунд и попробуйте снова.'); return; }
+  const rows = window._apRows || [];
+  if(!rows.length){ alert('Нет данных для выгрузки. Откройте вкладку «Долги поставщикам» и дождитесь загрузки.'); return; }
+  const term = apTermDays();
+  const today = new Date().toLocaleDateString('ru-RU');
+  const debts = rows.filter(r=>r.debt>0).sort((a,b)=>b.debt-a.debt);
+  const head1 = ['Поставщик','БИН/ИИН','ЭСФ всего, ₸','Оплачено, ₸','Долг, ₸','В т.ч. просрочено, ₸','Неоплаченных ЭСФ','Самая старая неоплаченная ЭСФ','Оплатить до','Просрочка, дн'];
+  const d1 = debts.map(r=>[r.name, r.bin||'', Math.round(r.esf), Math.round(r.paid), Math.round(r.debt), Math.round(r.overdue), r.unpaid.length,
+    r.oldest?apFmtDate(r.oldest.date)+(r.oldest.num?' №'+r.oldest.num:''):'', r.oldest?apFmtDate(r.oldest.due):'', r.maxOverdue>0?r.maxOverdue:0]);
+  const sum = i => d1.reduce((t,r)=>t+(r[i]||0),0);
+  d1.push(['ИТОГО ('+debts.length+' поставщиков)','',sum(2),sum(3),sum(4),sum(5),sum(6),'','','']);
+  const ws1 = XLSX.utils.aoa_to_sheet([['Долги поставщикам на '+today],['Долг = ЭСФ минус оплаты. Срок оплаты: '+term+' дн. с даты ЭСФ. Оплаты закрывают самые старые ЭСФ первыми. Отменённые и отозванные ЭСФ не учтены.'],[],head1,...d1]);
+  ws1['!cols'] = [{wch:44},{wch:16},{wch:16},{wch:16},{wch:16},{wch:18},{wch:12},{wch:26},{wch:14},{wch:12}];
+  const head2 = ['Поставщик','Дата ЭСФ','№ ЭСФ','Сумма ЭСФ, ₸','Не оплачено, ₸','Оплатить до','Просрочка, дн'];
+  const d2 = [];
+  debts.forEach(r=>r.unpaid.forEach(u=>d2.push([r.name, apFmtDate(u.date), u.num||'', Math.round(u.amount), Math.round(u.rest), apFmtDate(u.due), u.overdueDays>0?u.overdueDays:0])));
+  const ws2 = XLSX.utils.aoa_to_sheet([head2,...d2]);
+  ws2['!cols'] = [{wch:44},{wch:12},{wch:16},{wch:16},{wch:16},{wch:14},{wch:12}];
+  const adv = rows.filter(r=>r.debt<0).sort((a,b)=>a.debt-b.debt);
+  const ws3 = XLSX.utils.aoa_to_sheet([['Поставщик','БИН/ИИН','ЭСФ всего, ₸','Оплачено, ₸','Аванс, ₸'],...adv.map(r=>[r.name, r.bin||'', Math.round(r.esf), Math.round(r.paid), Math.round(-r.debt)])]);
+  ws3['!cols'] = [{wch:44},{wch:16},{wch:16},{wch:16},{wch:16}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws1, 'По поставщикам');
+  XLSX.utils.book_append_sheet(wb, ws2, 'Неоплаченные ЭСФ');
+  XLSX.utils.book_append_sheet(wb, ws3, 'Авансы');
+  XLSX.writeFile(wb, 'Долги_поставщикам_'+new Date().toISOString().slice(0,10)+'.xlsx');
+}
+
 // ---- PAYMENT MODAL ----
 function openPaymentModal(orderNum){
   arCurrentOrderNum=orderNum;
@@ -31123,7 +31816,7 @@ function fillFinanceMonths(){
   sel.value=(financePeriod&&financePeriod.mode==='month'&&financePeriod.ym)||prev||'';
 }
 
-function setFinancePeriod(mode, ym){
+function setFinancePeriod(mode, ym, opts){
   const now = new Date();
   // Даты строим в UTC: остальной код превращает их в строки через toISOString(),
   // и при местном времени UTC+5 локальная полночь «съедала» день.
@@ -31146,11 +31839,14 @@ function setFinancePeriod(mode, ym){
     from = U(now.getFullYear(), 0, 1);
     to   = U(now.getFullYear(), 11, 31);
   } else if(mode==='custom'){
+    if(opts && opts.from && opts.to){ from = opts.from; to = opts.to; }
+    else {
     const f = document.getElementById('fp-date-from')?.value;
     const t = document.getElementById('fp-date-to')?.value;
     if(!f||!t) return;
     from = new Date(f);
     to   = new Date(t);
+    }
   } else { // all
     from = null; to = null;
   }
@@ -31181,9 +31877,12 @@ function setFinancePeriod(mode, ym){
   const label = document.getElementById('fp-label');
   if(label) label.textContent = labels[mode]||'';
 
-  // Перерисовываем активный отчёт
+  // Сводка директора: период, выбранный руками, становится общим
+  if(!(opts && opts.internal) && typeof svdUserPeriodChanged==='function') svdUserPeriodChanged();
+
+  // Перерисовываем активный отчёт (только если раздел Финансы открыт)
   const activeTab = document.querySelector('#finance-tabs .tab.active');
-  if(activeTab) activeTab.click();
+  if(activeTab && document.getElementById('page-finance')?.classList.contains('active')) activeTab.click();
 }
 
 // Фильтрация данных по периоду
@@ -31201,10 +31900,381 @@ function filterByFinancePeriod(items, dateField='date'){
 
 // Инициализация периода при открытии финансов
 function initFinancePeriod(){
+  // Директор уже выбрал период (на Сводке, в Деньгах или в Центрах прибыли) — берём его
+  if(typeof svdShared==='function' && svdShared() && window._sharedPeriodSet){
+    const fp=financePeriod;
+    setFinancePeriod(fp.mode||'all', fp.ym, {internal:true, from:fp.from, to:fp.to});
+    return;
+  }
   if(!financePeriod.mode || financePeriod.mode==='all'){
     setFinancePeriod('year'); // по умолчанию — текущий год
   }
 }
+
+// ════════════════════════════════════════════════════════════════
+// СВОДКА ДИРЕКТОРА + ОБЩИЙ ПЕРИОД (Сводка, Финансы, Деньги, Центры прибыли)
+// Общий период и простые названия работают только для директора.
+// ════════════════════════════════════════════════════════════════
+function svdShared(){ return window._currentUser==='director'; }
+function isDirectorView(){ return window._currentUser==='director'; }
+
+// Простые названия статей P&L для директора (выгрузки в Excel не меняются)
+const DIR_PLAIN = {
+  'EBIT (опер. прибыль)':               'Операционная прибыль',
+  '  − ОПР (Производственные расходы)': '  − Расходы цеха (станки, ремонт, полировка и т.п.)',
+  '  − ОПР':                            '  − Расходы цеха',
+  '  − Оклады АУП (с налогами)':        '  − Оклады офиса и руководства (с налогами)',
+  'Оклады АУП (с налогами)':            'Оклады офиса и руководства (с налогами)',
+  '  − Налоги на сдельщиков (СО+СН)':   '  − Налоги с зарплаты рабочих (соцотчисления и соцналог)',
+  '  − Налоги на сдельщиков':           '  − Налоги с зарплаты рабочих',
+  'Налоги на сдельщиков':               'Налоги с зарплаты рабочих',
+  '= EBIT (операционная прибыль)':      '= Операционная прибыль (до налога на прибыль)',
+};
+function dirTxt(s){ return (isDirectorView() && DIR_PLAIN[s]) || s; }
+function svdEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function plIsEstimate(note){ return /🟡|⚠️|оценк|временно|план/i.test(String(note||'')); }
+function plEstBadge(note){
+  if(!plIsEstimate(note)) return '';
+  const tip=String(note).replace(/[🟡⚠️✅]/gu,'').replace(/\s+/g,' ').trim();
+  return `<span class="svd-badge" title="${svdEsc(tip)}">оценка</span>`;
+}
+
+const SVD_MS  = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
+const SVD_MNC = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+function svdTodayUTC(){ const n=new Date(); return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())); }
+function svdIso(d){ return d ? d.toISOString().slice(0,10) : ''; }
+function svdFmt(n){
+  n=n||0; const a=Math.abs(n), s=n<0?'−':'';
+  if(a>=1e6) return s+(a/1e6).toFixed(1).replace('.',',')+' млн ₸';
+  if(a>=1e3) return s+Math.round(a/1e3)+' тыс ₸';
+  return s+Math.round(a)+' ₸';
+}
+function svdExact(n){ return (n<0?'−':'')+Math.round(Math.abs(n||0)).toLocaleString('ru-RU')+' ₸'; }
+// Расчёт за другой период: временно подменяем общий период, как это делают отчёты «Помесячно» и «Центры прибыли»
+function svdWithPeriod(from, to, fn){
+  const saved=financePeriod;
+  financePeriod={from, to, mode:(from||to)?'custom':'all', ym:null};
+  try{ return fn(); } finally { financePeriod=saved; }
+}
+function svdPeriodLabel(fp){
+  fp=fp||financePeriod;
+  if(fp.mode==='month' && fp.ym) return SVD_MNC[+fp.ym.slice(5)-1]+' '+fp.ym.slice(0,4);
+  if(!fp.from||!fp.to) return 'Всё время';
+  if(fp.mode==='quarter') return (Math.floor(fp.from.getUTCMonth()/3)+1)+'-й квартал '+fp.from.getUTCFullYear();
+  if(fp.mode==='year') return fp.from.getUTCFullYear()+' год';
+  return svdRangeLabel({from:fp.from, to:fp.to});
+}
+function svdRangeLabel(r){
+  const f=r.from, t=r.to, fy=f.getUTCFullYear(), fm=f.getUTCMonth();
+  const sameMonth = fm===t.getUTCMonth() && fy===t.getUTCFullYear();
+  const lastDay = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth()+1, 0)).getUTCDate();
+  if(sameMonth && f.getUTCDate()===1) return t.getUTCDate()===lastDay ? SVD_MNC[fm]+' '+fy : '1–'+t.getUTCDate()+' '+SVD_MS[fm]+' '+fy;
+  if(fm===0 && f.getUTCDate()===1 && t.getUTCMonth()===11 && t.getUTCDate()===31 && fy===t.getUTCFullYear()) return fy+' год';
+  const d=x=>String(x.getUTCDate()).padStart(2,'0')+'.'+String(x.getUTCMonth()+1).padStart(2,'0')+'.'+x.getUTCFullYear();
+  return d(f)+' – '+d(t);
+}
+// Периоды для сравнения: прошлый период и тот же период год назад.
+// Если выбранный период ещё идёт, сравниваем одинаковое число дней от начала.
+function svdCompareRanges(){
+  const fp=financePeriod;
+  if(!fp.from || !fp.to) return null;
+  const U=(y,m,d)=>new Date(Date.UTC(y,m,d));
+  const from=fp.from, to=fp.to, y=from.getUTCFullYear(), m=from.getUTCMonth();
+  const today=svdTodayUTC();
+  const partial = today>=from && today<to;
+  const elapsed = partial ? Math.round((today-from)/864e5) : null;
+  let prev;
+  if(fp.mode==='month')        prev={from:U(y,m-1,1), to:U(y,m,0)};
+  else if(fp.mode==='quarter') prev={from:U(y,m-3,1), to:U(y,m,0)};
+  else if(fp.mode==='year')    prev={from:U(y-1,0,1), to:U(y-1,11,31)};
+  else { const len=Math.round((to-from)/864e5)+1, pTo=new Date(from.getTime()-864e5);
+         prev={from:new Date(pTo.getTime()-(len-1)*864e5), to:pTo}; }
+  const ly = fp.mode==='year' ? null
+    : {from:U(y-1, m, from.getUTCDate()), to:U(to.getUTCFullYear()-1, to.getUTCMonth(), to.getUTCDate())};
+  const cut=r=>{ if(!r || elapsed===null) return r; const e=new Date(r.from.getTime()+elapsed*864e5); return {from:r.from, to:e<r.to?e:r.to}; };
+  return {partial, cur: partial ? {from, to:today} : {from, to}, prev:cut(prev), ly:cut(ly)};
+}
+
+// Все данные, которые нужны плиткам, — те же, что грузит раздел «Финансы»
+function svdLoadDeps(){
+  const d=[];
+  if(!_cacheLoaded.money) d.push(loadMoneyFromDB());
+  if(!realizationsData.length && typeof loadRealizationsFromDB==='function') d.push(loadRealizationsFromDB());
+  if(!_expenseCatsLoaded || !_expenseCats.length) d.push(loadExpenseCategories());
+  if(!ordersData.length && typeof loadOrdersFromDB==='function') d.push(loadOrdersFromDB());
+  if(!advanceReports.length && typeof loadAdvancesFromDB==='function') d.push(loadAdvancesFromDB());
+  if(!suppliersData.length && typeof loadSuppliersFromDB==='function') d.push(loadSuppliersFromDB());
+  if(!warehouseData.length && typeof loadWarehouseFromDB==='function') d.push(loadWarehouseFromDB());
+  if(!esfReconInvoices.length) d.push(sbFetchAllPages('incoming_invoices','select=*&order=date.desc').then(data=>{ esfReconInvoices=data||[]; _osvEsfLoaded=true; }));
+  if(!_esfData?.items?.length && typeof initEsfPage==='function') d.push(initEsfPage());
+  if(!_payrollData && typeof initSalaryLedgerPage==='function') d.push(initSalaryLedgerPage());
+  if(_plFcPlans===null) d.push(loadPLFixedCostPlans());
+  return Promise.all(d.map(p=>Promise.resolve(p).catch(e=>console.warn('Сводка: не загрузилось', e&&e.message))));
+}
+
+// ── Расчёт шести плиток ──────────────────────────────────────────
+function svdCompute(){
+  const res={};
+  // 1. Деньги сегодня — как «Всего денег» в разделе Деньги за «Всё время»
+  const today=svdTodayUTC();
+  const ago=svdIso(new Date(today.getTime()-30*864e5));
+  const accBal=(type, upTo)=>bankAccounts.filter(a=>a.type===type).reduce((s,a)=>s+moneyTx
+    .filter(t=>t.accountId===a.id && (!upTo || (t.date||'')<=upTo))
+    .reduce((x,t)=>x+(t.flow==='income'?(t.amount||0):t.flow==='expense'?-(t.amount||0):0),0),0);
+  res.cash=accBal('cash'); res.bank=accBal('bank'); res.money=res.cash+res.bank;
+  res.money30=accBal('cash',ago)+accBal('bank',ago); res.moneyAgo=ago;
+
+  // 2–3. Выручка и операционная прибыль — buildPL(), как в «Финансы → P&L»
+  res.pl=buildPL();
+  const R=svdCompareRanges(); res.R=R;
+  if(R){
+    res.curP = R.partial ? svdWithPeriod(R.cur.from, R.cur.to, buildPL) : res.pl;
+    res.prevP= svdWithPeriod(R.prev.from, R.prev.to, buildPL);
+    res.lyP  = R.ly ? svdWithPeriod(R.ly.from, R.ly.to, buildPL) : null;
+  }
+  const p=res.pl, est=[];
+  if(p.esfMaterialEstimate>0) est.push('материалы — оценка по ЭСФ (нет техкарт)');
+  else if(!(p.whMaterialCost>0) && p.materialCostPlan>0) est.push('материалы — по плану (техкарты × цены склада)');
+  if(p.payrollLedgerSdelnaya>0) est.push('сдельная зарплата — временно из зарплатной ведомости');
+  if(p.oprCost>0) est.push('расходы цеха — временно только по производственным статьям');
+  if(p.aupSource==='ledger') est.push('оклады офиса — временно из зарплатной ведомости');
+  res.plEst=est;
+
+  // 4. Нам должны — как «Финансы → Дебиторка» за всё время
+  const ar=svdWithPeriod(null, null, collectAR);
+  res.ar=ar.reduce((s,r)=>s+r.debt,0);
+  res.arCount=ar.length;
+  res.arOverdue=ar.filter(r=>r.overdueDays>0).reduce((s,r)=>s+r.debt,0);
+  res.arNoDue=ar.filter(r=>r.overdueDays===null).length;
+
+  // 5. Мы должны — как «Финансы → Долги поставщикам»: по каждому поставщику ЭСФ минус оплаты
+  const ap=apTotals(apCollect());
+  res.supp=ap.total; res.suppCount=ap.count; res.suppOverdue=ap.overdue; res.suppOverdueCount=ap.overdueCount;
+  res.suppAdv=ap.advance; res.suppTerm=ap.term;
+
+  // 6. Деньги через 30 дней — как «Деньги → Платёжный календарь» на 30 дней со всеми галочками
+  const ev=pcBuildEvents(30, '', true, true, true);
+  let bal=ev.balance, inc=0, exp=0, minB=bal, gap=0;
+  for(let d=0; d<30; d++){
+    const iso=new Date(ev.today.getTime()+d*86400000).toISOString().slice(0,10);
+    const evs=ev.eventsByDate[iso]||[];
+    const di=evs.filter(e=>e.amount>0).reduce((s,e)=>s+e.amount,0);
+    const de=evs.filter(e=>e.amount<0).reduce((s,e)=>s+Math.abs(e.amount),0);
+    bal+=di-de; if(bal<0) gap++; if(bal<minB) minB=bal; inc+=di; exp+=de;
+  }
+  res.cal={start:ev.balance, end:bal, inc, exp, min:minB, gap, noFixed:!(fcPlanData||[]).some(f=>f.approved&&f.plan>0)};
+  return res;
+}
+
+function svdCmpLine(label, base, cur){
+  if(!base && !cur) return '';
+  let tail='';
+  if(base){
+    const p=Math.round((cur-base)/Math.abs(base)*100);
+    const col=p>0?'var(--green)':p<0?'var(--red)':'var(--text3)';
+    tail=` <b style="color:${col}">${p>0?'▲ +':p<0?'▼ −':''}${Math.abs(p)}%</b>`;
+  }
+  return `<div class="svd-cmp">${label}: ${svdFmt(base)}${tail}</div>`;
+}
+function svdTile(key, title, value, color, sub, extra, go, badge, tip){
+  return `<div class="svd-tile" tabindex="0" role="button" onclick="svdGo('${key}')" onkeydown="if(event.key==='Enter')svdGo('${key}')" title="${svdEsc(tip||'')}">
+    <div class="svd-t"><span>${title}</span>${badge||''}</div>
+    <div class="svd-v" style="color:${color}">${value}</div>
+    ${sub?`<div class="svd-s">${sub}</div>`:''}
+    ${extra||''}
+    <div class="svd-go">${go} →</div>
+  </div>`;
+}
+
+function svdRender(){
+  const grid=document.getElementById('svd-grid'); if(!grid) return;
+  let r;
+  try{ r=svdCompute(); }
+  catch(e){ console.error(e); grid.innerHTML=`<div style="color:var(--red);font-size:13px;padding:20px">Не удалось посчитать Сводку: ${svdEsc(e.message)}</div>`; return; }
+  window._svdLast=r;
+  const R=r.R, cmp=(get)=>{
+    if(!R) return '<div class="svd-s">За «Всё время» сравнивать не с чем.</div>';
+    const cur=get(r.curP);
+    let h=svdCmpLine((R.partial?'Те же дни, ':'')+svdRangeLabel(R.prev), get(r.prevP), cur);
+    if(r.lyP && r.lyP.revenue>0) h+=svdCmpLine((R.partial?'Те же дни, ':'')+svdRangeLabel(R.ly), get(r.lyP), cur);
+    return h;
+  };
+  const p=r.pl, tiles=[];
+  const md=r.money-r.money30;
+  tiles.push(svdTile('money','💰 Деньги сегодня', svdFmt(r.money), r.money>=0?'var(--green)':'var(--red)',
+    `Кассы ${svdFmt(r.cash)} · банк ${svdFmt(r.bank)}`,
+    `<div class="svd-cmp">30 дней назад: ${svdFmt(r.money30)} <b style="color:${md>=0?'var(--green)':'var(--red)'}">${md>=0?'▲ +':'▼ −'}${svdFmt(Math.abs(md))}</b></div>`,
+    'Открыть «Деньги»', '', 'Точно: '+svdExact(r.money)+'. Сумма всех поступлений минус все выплаты по кассам и счетам — как «Всего денег» в разделе Деньги за всё время.'));
+  tiles.push(svdTile('revenue','📦 Выручка', svdFmt(p.revenue), 'var(--accent)',
+    svdPeriodLabel(), cmp(x=>x.revenue), 'Открыть «Прибыль»', '', 'Точно: '+svdExact(p.revenue)+'. Как строка «Выручка от продаж» в P&L.'));
+  const estBadge = r.plEst.length ? `<span class="svd-badge" title="${svdEsc('Часть расходов посчитана приблизительно: '+r.plEst.join('; '))}">оценка</span>` : '';
+  tiles.push(svdTile('profit','📈 Прибыль', svdFmt(p.ebit), p.ebit>=0?'var(--green)':'var(--red)',
+    `Операционная, ${p.revenue>0?Math.round(p.ebit/p.revenue*100)+'% от выручки':'выручки нет'}`, cmp(x=>x.ebit), 'Открыть «Прибыль»', estBadge,
+    'Точно: '+svdExact(p.ebit)+'. Операционная прибыль (до налога на прибыль) — как в P&L.'));
+  tiles.push(svdTile('ar','🧾 Нам должны', svdFmt(r.ar), r.ar>0?'var(--amber)':'var(--green)',
+    `Неоплаченных заказов: ${r.arCount}`,
+    `<div class="svd-cmp">Просрочено: <b style="color:${r.arOverdue>0?'var(--red)':'var(--text2)'}">${svdFmt(r.arOverdue)}</b>${r.arNoDue?` <span style="color:var(--text3)">· у ${r.arNoDue} заказов не указан срок оплаты</span>`:''}</div>`,
+    'Открыть «Долги»', '', 'Точно: '+svdExact(r.ar)+'. Остатки оплаты по всем заказам — как «Общая задолженность» в Дебиторке за всё время.'));
+  tiles.push(svdTile('supp','🏭 Мы должны поставщикам', svdFmt(r.supp), r.supp>0?'var(--red)':'var(--green)',
+    `Поставщиков с долгом: ${r.suppCount}`,
+    `<div class="svd-cmp">Просрочено: <b style="color:${r.suppOverdue>0?'var(--red)':'var(--text2)'}">${svdFmt(r.suppOverdue)}</b>${r.suppOverdueCount?` · у ${r.suppOverdueCount} поставщиков`:''}</div>`+
+    `<div class="svd-s">Срок оплаты ${r.suppTerm} дн. с даты ЭСФ${r.suppAdv>=1?` · авансы поставщикам ${svdFmt(r.suppAdv)}`:''}</div>`,
+    'Открыть «Мы должны»', '', 'Точно: '+svdExact(r.supp)+'. По каждому поставщику: ЭСФ минус оплаты по счёту, кассе и авансовым отчётам. Как «Финансы → Долги поставщикам».'));
+  const c=r.cal;
+  tiles.push(svdTile('cal','📅 Деньги через 30 дней', svdFmt(c.end), c.end>=0?'var(--green)':'var(--red)',
+    `Придёт +${svdFmt(c.inc)} · уйдёт −${svdFmt(c.exp)}`,
+    `<div class="svd-cmp">Самый низкий остаток: <b style="color:${c.min<0?'var(--red)':'var(--text2)'}">${svdFmt(c.min)}</b>${c.gap?` · дней в минусе: ${c.gap}`:''}</div>`+
+    (c.noFixed?'<div class="svd-s">Постоянные расходы (аренда, зарплата) в план не внесены — их в прогнозе нет.</div>':''),
+    'Открыть «Платёжный календарь»', '', 'Точно: '+svdExact(c.end)+'. Остаток сегодня плюс ожидаемые поступления минус расходы — как Платёжный календарь на 30 дней.'));
+  grid.innerHTML=tiles.join('');
+  const foot=document.getElementById('svd-foot');
+  if(foot) foot.innerHTML='Цифры считаются теми же формулами, что и отчёты, в которые ведут плитки. Наведите на плитку, чтобы увидеть точную сумму.';
+}
+
+// ── Период на Сводке ─────────────────────────────────────────────
+function svdSyncBar(){
+  try{ fillFinanceMonths(); }catch(e){}
+  const src=document.getElementById('fp-btn-month'), sel=document.getElementById('svd-month');
+  if(src && sel && sel.dataset.key!==src.dataset.key){ sel.innerHTML=src.innerHTML; sel.dataset.key=src.dataset.key||''; }
+  const fp=financePeriod;
+  if(sel) sel.value = fp.mode==='month' ? (fp.ym||'') : '';
+  ['quarter','year','all'].forEach(m=>{
+    const b=document.getElementById('svd-btn-'+m); if(!b) return;
+    b.style.background = fp.mode===m ? 'var(--accent)' : '';
+    b.style.color      = fp.mode===m ? '#fff' : '';
+  });
+  if(sel){ sel.style.background = fp.mode==='month' ? 'var(--accent)' : ''; sel.style.color = fp.mode==='month' ? '#fff' : ''; }
+  const l=document.getElementById('svd-label'); if(l) l.textContent=svdPeriodLabel();
+}
+function svdSetPeriod(mode, ym){
+  if(mode==='month' && !ym) return;
+  setFinancePeriod(mode, ym);
+  svdSyncBar();
+  svdRender();
+}
+function svdShow(){
+  if(!window._sharedPeriodSet){
+    const n=new Date();
+    setFinancePeriod('month', n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0'), {internal:true});
+    window._sharedPeriodSet=true;
+  }
+  svdSyncBar();
+  const grid=document.getElementById('svd-grid');
+  if(grid && !window._svdLast) grid.innerHTML='<div style="color:var(--text3);font-size:13px;padding:20px">Загружаю данные…</div>';
+  svdLoadDeps().then(()=>{ if(document.getElementById('page-svodka')?.classList.contains('active')){ svdSyncBar(); svdRender(); } });
+}
+
+// ── Переход из плитки в отчёт ───────────────────────────────────
+function svdNavEl(key){
+  const d=document.querySelector('#nav-dir [data-dir="'+key+'"]');
+  if(d && d.offsetParent!==null) return d;
+  const page={pl:'finance', ar:'finance', ap:'finance', money:'money', channels:'channels', svodka:'svodka'}[key]||key;
+  return document.querySelector(".nav-item[onclick*=\"showPage('"+page+"'\"]");
+}
+function svdRestoreFp(fp){
+  if(!fp) return;
+  setFinancePeriod(fp.mode||'all', fp.ym, {internal:true, from:fp.from, to:fp.to});
+}
+// Плитки «Деньги сегодня» и «Нам должны» — это остатки на сегодня, поэтому отчёт
+// открывается за «Всё время», а при возврате на Сводку период восстанавливается
+function svdDrillAll(page){
+  window._svdReturn={page, fp:Object.assign({}, financePeriod)};
+  setFinancePeriod('all', null, {internal:true});
+}
+function svdShowReturnBar(){
+  const bar=document.getElementById('svd-return'), r=window._svdReturn;
+  if(!bar || !r) return;
+  bar.innerHTML='← Вернуться к Сводке ('+svdEsc(svdPeriodLabel(r.fp))+'). Здесь показано за всё время, потому что это остаток на сегодня.';
+  bar.style.display='';
+}
+function svdBack(){
+  const r=window._svdReturn; window._svdReturn=null;
+  const bar=document.getElementById('svd-return'); if(bar) bar.style.display='none';
+  if(r) svdRestoreFp(r.fp);
+  showPage('svodka', svdNavEl('svodka'));
+}
+function svdGo(key){
+  const finTab=t=>document.querySelector('#finance-tabs .tab[onclick*="\''+t+'\'"]');
+  const monTab=t=>document.querySelector('#page-money .tab[onclick*="showMoneyTab(\''+t+'\'"]');
+  if(key==='money'){
+    svdDrillAll('money');
+    showPage('money', svdNavEl('money'));
+    showMoneyTab('cash', monTab('cash'));
+    svdShowReturnBar();
+  } else if(key==='revenue' || key==='profit'){
+    showPage('finance', svdNavEl('pl'));
+    showFinanceTab('pl', finTab('pl'));
+  } else if(key==='ar'){
+    svdDrillAll('finance');
+    showPage('finance', svdNavEl('ar'));
+    showFinanceTab('ar', finTab('ar'));
+    svdShowReturnBar();
+  } else if(key==='supp'){
+    // Долг поставщикам — остаток на сегодня, отчёт от периода не зависит
+    showPage('finance', svdNavEl('ap'));
+    showFinanceTab('ap', finTab('ap'));
+  } else if(key==='cal'){
+    showPage('money', svdNavEl('money'));
+    showMoneyTab('calendar', monTab('calendar'));
+  }
+}
+
+// ── Общий период: вызывается из showPage, setFinancePeriod, setMoneyPeriod ──
+function svdUserPeriodChanged(){
+  if(!svdShared()) return;
+  window._sharedPeriodSet=true;
+  if(window._svdReturn){ window._svdReturn=null; const bar=document.getElementById('svd-return'); if(bar) bar.style.display='none'; }
+}
+function svdOnShowPage(id){
+  const r=window._svdReturn;
+  if(r && id!==r.page){
+    window._svdReturn=null;
+    const bar=document.getElementById('svd-return'); if(bar) bar.style.display='none';
+    svdRestoreFp(r.fp);
+  }
+  if(!svdShared()) return;
+  if(id==='svodka') svdShow();
+  if(id==='money' && window._sharedPeriodSet) svdApplyToMoney();
+  if(id==='channels' && window._sharedPeriodSet) svdApplyToChannels();
+}
+function svdApplyToMoney(){
+  const fp=financePeriod;
+  if(fp.mode==='month' && fp.ym){
+    const monEl=document.getElementById('mp-month');
+    if(monEl){ mpFillMonths(monEl, fp.ym); if([...monEl.options].some(o=>o.value===fp.ym)){ setMoneyPeriod('month', fp.ym, {internal:true}); return; } }
+  }
+  if(fp.mode==='quarter' || fp.mode==='year' || !fp.from || !fp.to){ setMoneyPeriod(fp.from&&fp.to ? fp.mode : 'all', null, {internal:true}); return; }
+  const f=document.getElementById('mp-date-from'), t=document.getElementById('mp-date-to');
+  if(f) f.value=svdIso(fp.from); if(t) t.value=svdIso(fp.to);
+  setMoneyPeriod('custom', null, {internal:true});
+}
+function svdApplyToChannels(){
+  const f=document.getElementById('ch-date-from'), t=document.getElementById('ch-date-to'), fp=financePeriod;
+  if(!f || !t) return;
+  if(fp.from && fp.to){ f.value=svdIso(fp.from); t.value=svdIso(fp.to); }
+  else { f.value='2020-01-01'; t.value=svdIso(svdTodayUTC()); }
+}
+// Из Денег/Центров прибыли: выбранные даты становятся общим периодом
+function svdPushRange(from, to){
+  const last=new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth()+1, 0));
+  if(from.getUTCDate()===1 && to.getTime()===last.getTime())
+    setFinancePeriod('month', from.getUTCFullYear()+'-'+String(from.getUTCMonth()+1).padStart(2,'0'), {internal:true});
+  else setFinancePeriod('custom', null, {internal:true, from, to});
+  svdUserPeriodChanged();
+}
+function svdMoneyPeriodChanged(mode){
+  if(!svdShared()) return;
+  if(mode==='quarter' || mode==='year' || mode==='all'){ setFinancePeriod(mode, null, {internal:true}); svdUserPeriodChanged(); return; }
+  if(moneyPeriod.from && moneyPeriod.to) svdPushRange(moneyPeriod.from, moneyPeriod.to);
+}
+function chDatesChanged(){
+  if(svdShared()){
+    const f=document.getElementById('ch-date-from')?.value, t=document.getElementById('ch-date-to')?.value;
+    if(f && t && f<=t) svdPushRange(new Date(f+'T00:00:00Z'), new Date(t+'T00:00:00Z'));
+  }
+  renderChannelPL();
+}
+
 
 const PL_CHANNEL_LABELS = {
   salon_armada:'Салон Армада', salon_nazarbayeva:'Салон Назарбаева',
@@ -31701,7 +32771,7 @@ function renderMonthlyPL(){
     </tr></thead>
     <tbody>
       ${rows.map((r,i)=>`<tr style="${r.bold?'font-weight:700;':''}${r.sep?'border-top:2px solid var(--border);':''}">
-        <td>${r.label}</td>
+        <td>${dirTxt(r.label)}</td>
         ${r.monthly.map(v=>`<td style="text-align:right;font-family:'IBM Plex Mono',monospace;color:${v<0?'var(--red)':r.bold?'var(--green)':'inherit'}">${fmt2(v)}</td>`).join('')}
         <td style="text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:700;color:var(--accent)">${fmt2(totals[i])}</td>
       </tr>`).join('')}
@@ -32302,7 +33372,7 @@ function renderPL(){
   ];
   const kpiEl=document.getElementById('pl-kpi-row');
   if(kpiEl) kpiEl.innerHTML=kpis.map(k=>`<div class="pl-kpi">
-    <div class="pl-kpi-label">${k.label}</div>
+    <div class="pl-kpi-label">${dirTxt(k.label)}</div>
     <div class="pl-kpi-value" style="color:${k.color}">${k.value}</div>
   </div>`).join('');
 
@@ -32320,22 +33390,23 @@ function renderPL(){
     {label:'= EBIT (операционная прибыль)',    value:pl.ebit,          bold:true, sep:true, big:true},
   ];
   const stEl=document.getElementById('pl-statement');
+  const _dirView=isDirectorView(); // директору: без колонки «Источник данных», вместо неё значок «оценка»
   if(stEl) stEl.innerHTML=`<table style="width:100%;border-collapse:collapse;font-size:13px">
     <thead><tr>
       <th style="text-align:left;padding:6px 8px;border-bottom:2px solid var(--border)">Статья</th>
       <th style="text-align:right;padding:6px 8px;border-bottom:2px solid var(--border)">Сумма (₸)</th>
       <th style="text-align:right;padding:6px 8px;border-bottom:2px solid var(--border)">% выручки</th>
-      <th style="text-align:left;padding:6px 8px;border-bottom:2px solid var(--border);font-size:11px;color:var(--text3)">Источник данных</th>
+      ${_dirView?'':'<th style="text-align:left;padding:6px 8px;border-bottom:2px solid var(--border);font-size:11px;color:var(--text3)">Источник данных</th>'}
     </tr></thead>
     <tbody>${plRows.map(r=>`<tr style="${r.sep?'border-top:2px solid var(--border)':''}">
-      <td style="padding:6px 8px;${r.bold?'font-weight:700':''}${r.big?';font-size:14px':''}">${r.label}</td>
+      <td style="padding:6px 8px;${r.bold?'font-weight:700':''}${r.big?';font-size:14px':''}">${dirTxt(r.label)}${_dirView?plEstBadge(r.note):''}</td>
       <td style="text-align:right;font-family:'IBM Plex Mono',monospace;padding:6px 8px;
         ${r.bold?'font-weight:700':''}${r.big?';font-size:14px':''}
         ;color:${r.value>=0?'var(--green)':'var(--red)'}">
         ${r.value>=0?'':'-'}${fmt(Math.abs(r.value))}
       </td>
       <td style="text-align:right;font-size:11px;color:var(--accent);padding:6px 4px">${pct(Math.abs(r.value))}</td>
-      <td style="font-size:11px;color:var(--text3);padding:6px 4px">${r.note||''}</td>
+      ${_dirView?'':`<td style="font-size:11px;color:var(--text3);padding:6px 4px">${r.note||''}</td>`}
     </tr>`).join('')}</tbody>
   </table>`;
 
@@ -32351,11 +33422,11 @@ function renderPL(){
   const fcEl=document.getElementById('pl-fc-summary');
   if(fcEl) fcEl.innerHTML=`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:8px">
     <div class="card" style="padding:12px">
-      <div style="font-size:11px;color:var(--text3)">Оклады АУП (с налогами)</div>
+      <div style="font-size:11px;color:var(--text3)">${dirTxt('Оклады АУП (с налогами)')}</div>
       <div style="font-weight:600;margin-top:4px">${fmt(pl.aupSalary)}</div>
     </div>
     <div class="card" style="padding:12px">
-      <div style="font-size:11px;color:var(--text3)">Налоги на сдельщиков</div>
+      <div style="font-size:11px;color:var(--text3)">${dirTxt('Налоги на сдельщиков')}</div>
       <div style="font-weight:600;margin-top:4px">${fmt(pl.prodTaxes)}</div>
     </div>
     <div class="card" style="padding:12px">
@@ -32684,8 +33755,9 @@ function whDocFromRow(r){
     fromWh:r.from_wh||'', toWs:r.to_ws||'', wsId:r.ws_id||'', writeoffType:r.writeoff_type||'', writeoffSrc:r.writeoff_src||'',
     orderNum:r.order_num||'', supplier:r.supplier||'', esfRef:r.esf_ref||'', note:r.note||'',
     createdBy:r.created_by||'', postedAt:r.posted_at||null, postedBy:r.posted_by||'',
+    sourceKind:r.source_kind||'', sourceId:r.source_id||'',
     items:(Array.isArray(r.items)?r.items:[]).map(it=>({materialId:(it.material_id!=null?String(it.material_id):''), name:it.name||'', unit:it.unit||'',
-      qty:+it.qty||0, price:+it.price||0,
+      qty:+it.qty||0, price:+it.price||0, esfItemId:it.esf_item_id||null,
       factQty:(it.fact_qty!=null?+it.fact_qty:null), bookQty:(it.book_qty!=null?+it.book_qty:null)}))};
 }
 function whDocToRow(d){
@@ -32693,7 +33765,7 @@ function whDocToRow(d){
     writeoff_type:d.writeoffType||null, writeoff_src:d.writeoffSrc||null, order_num:d.orderNum||null,
     supplier:d.supplier||null, esf_ref:d.esfRef||null, note:d.note||null,
     items:(d.items||[]).map(it=>{ const o={material_id:it.materialId, name:it.name||'', unit:it.unit||'', qty:+it.qty||0, price:+it.price||0};
-      if(it.factQty!=null) o.fact_qty=+it.factQty; return o; })};
+      if(it.factQty!=null) o.fact_qty=+it.factQty; if(it.esfItemId) o.esf_item_id=it.esfItemId; return o; })};
 }
 // Расхождение строки инвентаризации: у проведённой — из базы, у черновика — факт минус текущий остаток
 function whInvDiff(d, it){
@@ -32726,6 +33798,26 @@ function whProbeTag(){
     .then(r=>{ _whTagOk=r.ok; }).catch(()=>{});
 }
 function whTag(note){ return _whTagOk ? {move_note:String(note||'').slice(0,300), move_by:whUser()||null} : {}; }
+
+// ── Связь склада с ЭСФ, Закупками и Продажами (файл svyaz-sklad/2_svyaz.sql) ──
+// Документы, созданные из другого раздела, помечены источником: esf (строки ЭСФ), purchase (накладная
+// из Закупок), sale (накладная реализации). База не даёт оприходовать одну строку ЭСФ дважды и провести
+// одну накладную на склад дважды.
+var _whSrcOk = null;
+async function whSrcReady(){
+  if(_whSrcOk!==null) return _whSrcOk;
+  try{ const r=await fetch(`${SUPABASE_URL}/rest/v1/wh_documents?select=source_kind&limit=1`,{headers:sbHeaders}); _whSrcOk=r.ok; }
+  catch(e){ return false; }
+  return _whSrcOk;
+}
+async function whPostNew(doc){ return whRpc('wh_post_new',{p_doc:doc, p_user:whUser()||null}); }
+async function whCancelSource(kind, id){ return whRpc('wh_cancel_source',{p_kind:kind, p_id:String(id), p_user:whUser()||null}); }
+function whSourceDocs(kind, id){ return whDocuments.filter(d=>d.sourceKind===kind && String(d.sourceId)===String(id)); }
+function whSourceDone(kind, id){ return whSourceDocs(kind, id).find(d=>d.status==='done'); }
+function whEsfItemDoc(itemId){
+  return whDocuments.find(d=>d.sourceKind==='esf' && d.status==='done' && (d.items||[]).some(it=>String(it.esfItemId)===String(itemId)));
+}
+const WH_SOURCE_LABEL = {esf:'приход по ЭСФ', purchase:'накладная поступления из Закупок', sale:'накладная реализации из Продаж'};
 
 // ── Себестоимость: рассчитать по заказу ──────────────────────────────────────
 function calcOrderCost(orderNum){
@@ -33567,6 +34659,7 @@ function whDocDirection(d){
   if(d.type==='transfer')  return whEsc(whWhName(d.fromWh)||'Склад')+' → '+whEsc(whWsName(d.toWs)||'Цех');
   if(d.type==='inventory') return 'Пересчёт остатков';
   const from = d.writeoffSrc==='warehouse' ? 'Склад' : whEsc(whWsName(d.wsId)||'Цех');
+  if(d.writeoffType==='sale') return 'Склад → Покупатель';
   return from+(d.writeoffType==='opr' ? ' → ОПР' : ' → Заказ '+whEsc(d.orderNum));
 }
 function renderWhDocs(){
@@ -33611,7 +34704,7 @@ function viewWhDoc(id){
   const d=whDocuments.find(x=>String(x.id)===String(id));
   if(!d) return;
   const typeLabel={receipt:'Приходная накладная',transfer:'Перемещение в цех',
-    writeoff:d.writeoffType==='opr'?'Акт ОПР':'Требование-накладная',inventory:'Инвентаризация'};
+    writeoff:d.writeoffType==='opr'?'Акт ОПР':d.writeoffType==='sale'?'Расходная накладная (реализация)':'Требование-накладная',inventory:'Инвентаризация'};
   const total=whDocTotal(d);
   const inv=d.type==='inventory';
   const fmtM=n=>(n<0?'−':'')+'₸'+Math.abs(Math.round(n)).toLocaleString('ru-RU');
@@ -33626,6 +34719,7 @@ function viewWhDoc(id){
       ${d.writeoffType==='opr'?`<div><span style="color:var(--text3)">Вид:</span> ОПР</div>`:''}
       ${d.supplier?`<div><span style="color:var(--text3)">Поставщик:</span> ${whEsc(d.supplier)}</div>`:''}
       ${d.esfRef?`<div><span style="color:var(--text3)">ЭСФ:</span> ${whEsc(d.esfRef)}</div>`:''}
+      ${d.sourceKind?`<div style="grid-column:1/-1"><span style="color:var(--text3)">Создан автоматически:</span> ${WH_SOURCE_LABEL[d.sourceKind]||whEsc(d.sourceKind)}</div>`:''}
       <div><span style="color:var(--text3)">Автор:</span> ${whEsc(d.createdBy||'—')}</div>
       ${d.postedAt?`<div><span style="color:var(--text3)">Проведён:</span> ${whFmtDate(d.postedAt)}${d.postedBy?', '+whEsc(d.postedBy):''}</div>`:''}
       ${d.note?`<div style="grid-column:1/-1"><span style="color:var(--text3)">Примечание:</span> ${whEsc(d.note)}</div>`:''}
@@ -33714,7 +34808,9 @@ async function whUnpostDoc(id){
   const what={receipt:'Приход будет снят со склада.',transfer:'Материал вернётся из цеха на склад.',
     writeoff:d.writeoffSrc==='warehouse'?'Материал вернётся на склад.':'Материал вернётся в цех.',
     inventory:'Остатки вернутся к значениям до инвентаризации (на величину расхождений).'}[d.type]||'';
-  if(!confirm(`Отменить проведение ${d.num}? ${what}\nДокумент станет черновиком, в журнале появятся обратные записи.`)) return;
+  const srcWarn = d.sourceKind==='sale' ? '\n\nДокумент создан из реализации. Обычно снимают с проведения саму накладную в Продажах — тогда товар вернётся на склад сам.'
+    : d.sourceKind==='purchase' ? '\n\nДокумент создан из накладной поступления в Закупках.' : '';
+  if(!confirm(`Отменить проведение ${d.num}? ${what}\nДокумент станет черновиком, в журнале появятся обратные записи.${srcWarn}`)) return;
   try{ await whRpc('wh_unpost_document',{p_id:d.id, p_user:whUser()||null}); }
   catch(e){ alert('Не удалось отменить проведение: '+e.message); return; }
   closeModal('whDocViewModal');
@@ -36640,7 +37736,10 @@ async function swPost(docId){
     if(shipped+(+r.qty||0) > (+it.qty||0)) over.push(`${r.order_num} · ${r.item_name}: в заказе ${it.qty}, уже реализовано ${shipped}, в накладной ${r.qty}`);
   });
   if(over.length && !confirm('Количество превышает заказ:\n\n'+over.join('\n')+'\n\nПровести всё равно?')) return;
-  if(!confirm(`Провести накладную ${h.doc_num} на сумму ${swFmt(rows.reduce((t,x)=>t+(+x.amount||0),0))} ₸?\n\nСтроки попадут в реестр «Реализация» (выручка, P&L, автозавершение заказов).`)) return;
+  let woPlan=null;
+  try{ woPlan = typeof swStockPlan==='function' ? await swStockPlan(rows, h) : null; }catch(e){ console.warn('План списания со склада:', e.message); }
+  const woText = woPlan&&woPlan.items.length ? '\n\nСо склада готовой продукции будет списано:\n'+woPlan.items.map(i=>`${i.name}: ${i.qty} ${i.unit}`).join('\n') : '';
+  if(!confirm(`Провести накладную ${h.doc_num} на сумму ${swFmt(rows.reduce((t,x)=>t+(+x.amount||0),0))} ₸?\n\nСтроки попадут в реестр «Реализация» (выручка, P&L, автозавершение заказов).${woText}`)) return;
   try{
     // в реестр идут продажи и платные возвраты с реставрации (как услуга без привязки к заказу); забор и гарантия (0 ₸) — только отметка
     const toReg=rows.filter(r=>{ const k=r.line_kind||'sale'; return k==='sale' || (k==='restore_return' && (+r.amount||0)>0); });
@@ -36657,12 +37756,57 @@ async function swPost(docId){
     _cacheLoaded_realiz=true;
     if(typeof autoCompleteOrders==='function') autoCompleteOrders();
     swRender();
-  }catch(e){ alert('Не удалось провести: '+e.message+'\n\nПроверьте, что строки не попали в реестр частично.'); }
+  }catch(e){ alert('Не удалось провести: '+e.message+'\n\nПроверьте, что строки не попали в реестр частично.'); return; }
+  if(woPlan&&woPlan.items.length){
+    try{
+      const r=await whPostNew(woPlan.doc);
+      await whRefreshStock(woPlan.items.map(i=>i.material_id));
+      if(typeof _whDocsLoaded!=='undefined' && _whDocsLoaded) await whEnsureDocs(true);
+      alert(`Накладная проведена. Со склада готовой продукции списано документом ${r.num}.`);
+    }catch(e){ alert('Накладная проведена, но со склада готовой продукции не списано: '+e.message+'\n\nСписать можно вручную в Склад → Документы.'); }
+  }
+}
+// Какие строки реализации есть на складах готовой продукции и салонов (по точному названию).
+// Заказная мебель, которой нет на складе, не списывается: её себестоимость считается по заказу.
+async function swStockPlan(rows, h){
+  if(typeof whSrcReady!=='function' || !(await whSrcReady())) return null;
+  if(!warehouseData.length && typeof loadWarehouseFromDB==='function') await loadWarehouseFromDB();
+  const prod=(typeof PHYSICAL_WAREHOUSES!=='undefined'?PHYSICAL_WAREHOUSES:[]).filter(w=>w.type==='product');
+  const ids=new Set(prod.map(w=>w.id)), cats=new Set(prod.flatMap(w=>w.cats||[]));
+  const norm=s=>plNormProductName(s).replace(/\s+/g,' ');
+  const stock=warehouseData.filter(w=>(ids.has(w.warehouse_id)||cats.has(w.category)) && (+w.qty||0)>0).map(w=>({w, left:+w.qty||0}));
+  const items=[];
+  rows.forEach(r=>{
+    if((r.line_kind||'sale')!=='sale') return;
+    let need=+r.qty||0; const nm=norm(r.item_name);
+    stock.filter(s=>norm(s.w.name)===nm).sort((a,b)=>b.left-a.left).forEach(s=>{
+      if(need<=0||s.left<=0) return;
+      const q=Math.min(need, s.left); s.left-=q; need-=q;
+      const mid=s.w.sbId||s.w.id, ex=items.find(i=>String(i.material_id)===String(mid));
+      if(ex) ex.qty+=q; else items.push({material_id:mid, name:s.w.name, unit:s.w.unit||'шт', qty:q, price:+s.w.price||0});
+    });
+  });
+  if(!items.length) return {items};
+  const orders=[...new Set(rows.map(r=>r.order_num).filter(Boolean))];
+  return {items, doc:{type:'writeoff', writeoff_type:'sale', writeoff_src:'warehouse', date:String(h.doc_date).slice(0,10),
+    order_num:orders.length===1?orders[0]:'',
+    note:`Реализация № ${h.doc_num}${h.customer?', '+h.customer:''}`+(orders.length>1?' · заказы '+orders.join(', '):''),
+    source_kind:'sale', source_id:String(h.doc_id), items}};
 }
 async function swUnpost(docId){
   const rows=swDocRows(docId);
   if(!swCanUnpost(rows)) return;
   if(!confirm(`Снять накладную ${rows[0].doc_num} с проведения? Строки будут удалены из реестра «Реализация». Статусы заказов, уже завершённых автоматически, сами не откатываются.`)) return;
+  // товар, списанный со склада при проведении, возвращается на склад
+  if(typeof whSrcReady==='function' && await whSrcReady()){
+    try{
+      const r=await whCancelSource('sale', docId);
+      if(r&&r.count){
+        await whRefreshStock(r.material_ids||[]);
+        if(typeof _whDocsLoaded!=='undefined' && _whDocsLoaded) await whEnsureDocs(true);
+      }
+    }catch(e){ alert('Не удалось вернуть товар на склад: '+e.message+'\n\nНакладная осталась проведённой.'); return; }
+  }
   try{
     const ids=rows.map(r=>r.realization_id).filter(Boolean);
     if(ids.length){
@@ -41848,6 +42992,7 @@ async function initPurchasesExtra(){
       materialNameAliases  = aliases||[];
       goodsReceiptsData    = receipts||[];
       _purchExtraLoaded = true;
+      if(typeof whEnsureDocs==='function') await whEnsureDocs().catch(()=>{});
     } catch(e){
       console.warn('⚠️ Не удалось загрузить заявки/поступления — проверьте, что выполнен SQL (material_requests, material_name_aliases, goods_receipts):', e.message);
     }
@@ -42123,9 +43268,11 @@ function renderGoodsReceipts(){
       <td>${items.length}</td>
       <td style="font-family:monospace">₸${Math.round(sum).toLocaleString('ru-RU')}</td>
       <td>${r.linked_esf_id?`<span class="badge badge-green" style="font-size:10px">Связана</span>`:`<span class="badge badge-amber" style="font-size:10px">Без ЭСФ</span>`}</td>
+      <td>${(()=>{ const d=typeof whSourceDone==='function'?whSourceDone('purchase', r.id):null;
+        return d?`<span class="badge badge-green" style="font-size:10px">${whEsc(d.num)}</span>`:`<span class="badge badge-amber" style="font-size:10px">Не оприходована</span>`; })()}</td>
       <td><button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="event.stopPropagation();openGoodsReceiptModal(${r.id})">✏️</button></td>
     </tr>`;
-  }).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--text3);padding:20px">Накладных пока нет</td></tr>`;
+  }).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:20px">Накладных пока нет</td></tr>`;
 }
 
 function openNewGoodsReceiptModal(){
@@ -42140,7 +43287,13 @@ function openNewGoodsReceiptModal(){
   });
   if(!grEditItems.length) grEditItems.push({request_name:'', invoice_name:'', qty:0, unit:'', price:0, amount:0, request_id:null});
   renderGrItemsTable();
+  grSetPostBtn(null);
   showModal('goodsReceiptModal');
+}
+function grSetPostBtn(id){
+  const b=document.getElementById('gr-post-btn'); if(!b) return;
+  const d=id&&typeof whSourceDone==='function'?whSourceDone('purchase', id):null;
+  b.textContent = d ? `📦 Сохранить и перепровести (${d.num})` : '📦 Сохранить и оприходовать';
 }
 function openGoodsReceiptModal(id){
   const r = goodsReceiptsData.find(x=>x.id===id);
@@ -42150,6 +43303,7 @@ function openGoodsReceiptModal(id){
   document.getElementById('goodsReceiptModal').dataset.editId = id;
   grEditItems = (r.items||[]).map(it=>({...it}));
   renderGrItemsTable();
+  grSetPostBtn(id);
   showModal('goodsReceiptModal');
 }
 function findAliasFor(requestName){
@@ -42193,13 +43347,14 @@ function renderGrItemsTable(){
   + `<datalist id="gr-wh-names">${warehouseData.map(w=>`<option value="${w.name.replace(/"/g,'&quot;')}">`).join('')}</datalist>`;
 }
 
-async function saveGoodsReceipt(){
+async function saveGoodsReceipt(post){
   const date = document.getElementById('gr-modal-date').value;
   const supplier = document.getElementById('gr-modal-supplier').value.trim();
   const validItems = grEditItems.filter(it=>it.request_name||it.invoice_name);
   if(!validItems.length){ alert('Добавьте хотя бы одну позицию.'); return; }
   const payload = {date, supplier, items: validItems, updated_at:new Date().toISOString()};
   const editId = document.getElementById('goodsReceiptModal').dataset.editId;
+  let savedId = editId;
   try{
     if(editId){
       await sbPatch('goods_receipts', `id=eq.${editId}`, payload);
@@ -42208,6 +43363,7 @@ async function saveGoodsReceipt(){
     } else {
       const res = await sbInsert('goods_receipts', payload);
       goodsReceiptsData.unshift(res);
+      savedId = res && res.id;
     }
     // Запоминаем соответствия названий на будущее (чтобы не сопоставлять
     // одно и то же заново), и закрываем связанные заявки как "пришедшие"
@@ -42223,11 +43379,42 @@ async function saveGoodsReceipt(){
       }
     }
     closeModal('goodsReceiptModal');
+    if(post && savedId) await grPostToStock(savedId, payload);
+    else if(savedId && typeof whSourceDone==='function' && whSourceDone('purchase', savedId))
+      alert(`Накладная сохранена. Она уже оприходована документом ${whSourceDone('purchase', savedId).num}, поэтому склад не изменился. Чтобы обновить склад, откройте накладную и нажмите «Сохранить и перепровести».`);
     renderGoodsReceipts();
     renderMaterialRequests();
   } catch(e){
     alert('Не удалось сохранить накладную: '+e.message);
   }
+}
+// Накладная поступления → приход на склад (ПН). Повторное проведение заменяет прежний приход.
+async function grPostToStock(id, rec){
+  if(!(await whSrcReady())){ alert('Накладная сохранена, но на склад не оприходована: в базе не выполнен файл svyaz-sklad/2_svyaz.sql.'); return false; }
+  if(!warehouseData.length && typeof loadWarehouseFromDB==='function') await loadWarehouseFromDB();
+  await whEnsureDocs(true);
+  const items=[], bad=[];
+  (rec.items||[]).forEach(it=>{
+    const m=warehouseData.find(w=>w.name===it.invoice_name) || warehouseData.find(w=>w.name===it.request_name);
+    const nm=(it.invoice_name||it.request_name||'').trim();
+    if(!m){ bad.push(`${nm||'(без названия)'} — нет на складе`); return; }
+    if((+it.qty||0)<=0){ bad.push(`${m.name} — количество 0`); return; }
+    const ex=items.find(x=>String(x.material_id)===String(m.sbId||m.id));
+    if(ex){ const q=ex.qty+(+it.qty); ex.price=q?Math.round((ex.qty*ex.price+(+it.qty)*(+it.price||0))/q*100)/100:0; ex.qty=q; }
+    else items.push({material_id:m.sbId||m.id, name:m.name, unit:m.unit||it.unit||'', qty:+it.qty, price:+it.price||0});
+  });
+  if(bad.length){ alert('Накладная сохранена, но на склад не оприходована. Выберите для этих строк материал из списка склада (колонка «Материал по накладной») и укажите количество:\n\n'+bad.join('\n')); return false; }
+  const old=whSourceDone('purchase', id);
+  if(old && !confirm(`Накладная уже оприходована документом ${old.num}. Перепровести? Старый приход снимется со склада, вместо него будет проведён новый.`)) return false;
+  try{
+    const r=await whPostNew({type:'receipt', date:rec.date||whToday(), supplier:rec.supplier||'', note:'Приход по накладной из Закупок',
+      source_kind:'purchase', source_id:String(id), replace:old?'true':'', items});
+    await whRefreshStock(items.map(i=>i.material_id).concat(old?old.items.map(i=>i.materialId):[]));
+    await whEnsureDocs(true);
+    renderGoodsReceipts();
+    alert(`✅ Приход ${r.num} проведён: ${items.length} поз. на склад`);
+    return true;
+  }catch(e){ alert('Накладная сохранена, но на склад не оприходована: '+e.message); await whEnsureDocs(true); renderGoodsReceipts(); return false; }
 }
 
 
