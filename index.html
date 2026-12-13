@@ -663,16 +663,76 @@ const sbFetch = async (table, params='', rangeFrom=null, rangeTo=null)=>{
 // Supabase/PostgREST по умолчанию отдаёт не больше 1000 строк за один запрос.
 // Эта обёртка сама подгружает все страницы, пока данные не закончатся —
 // используйте её вместо sbFetch для таблиц, которые могут вырасти за 1000 строк.
-const sbFetchAllPages = async (table, params='', pageSize=1000)=>{
-  let all=[], from=0;
-  while(true){
-    const page = await sbFetch(table, params, from, from+pageSize-1);
-    all = all.concat(page||[]);
-    if(!page || page.length<pageSize) break;
-    from += pageSize;
+// Страницы запрашиваются одновременно (см. sbFetchPagesFast ниже), раньше — по очереди.
+const sbFetchAllPages = (table, params='', pageSize=1000)=> sbFetchPagesFast(table, params, pageSize);
+
+// ── Быстрая загрузка больших таблиц ─────────────────────────────
+// Раньше страницы по 1000 строк грузились строго по очереди: 8 страниц money_tx = 8 ожиданий подряд.
+// Теперь первая страница сразу сообщает, сколько всего строк (Prefer: count=exact),
+// а остальные страницы запрашиваются одновременно (не больше 6 за раз).
+// Порядок строк и фильтры те же, что были, поэтому данные получаются те же самые.
+window._sbLoadStat = window._sbLoadStat || {};   // table → {done, total}: ход загрузки для Сводки
+function _sbStatAdd(table, done, total){
+  const s = window._sbLoadStat[table] || (window._sbLoadStat[table] = {done:0, total:0});
+  if(done) s.done += done;
+  if(total) s.total += total;
+  if(typeof window._sbOnProgress === 'function'){ try{ window._sbOnProgress(); }catch(e){} }
+}
+// opts.offset=true — страницы через limit/offset в адресе, иначе через заголовок Range (как sbFetchAllPages)
+async function sbFetchPagesFast(table, params='', pageSize=1000, opts={}){
+  if(MARK_TABLES.includes(table) && !/deletion_mark/.test(params) && await _markOk(table)) params += (params?'&':'')+'deletion_mark=eq.false';
+  const base = `${SUPABASE_URL}/rest/v1/${table}`;
+  const get = async (from, withCount)=>{
+    const headers = {...sbHeaders, 'Prefer': withCount ? 'count=exact' : 'count=none'};
+    let url;
+    if(opts.offset) url = `${base}?${params?params+'&':''}limit=${pageSize}&offset=${from}`;
+    else { url = `${base}${params?'?'+params:''}`; headers['Range'] = `${from}-${from+pageSize-1}`; }
+    const res = await fetch(url, {method:'GET', headers});
+    if(!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    let total = null;
+    if(withCount){
+      const m = String((res.headers && res.headers.get && res.headers.get('content-range'))||'').match(/\/(\d+)\s*$/);
+      if(m) total = +m[1];
+    }
+    const rows = await res.json();
+    return {rows: Array.isArray(rows) ? rows : [], total};
+  };
+  let doneRows = 0;
+  const note = (n, total)=>{ doneRows += n; if(opts.onPage){ try{ opts.onPage(doneRows, total); }catch(e){} } };
+  const first = await get(0, true);
+  _sbStatAdd(table, first.rows.length, first.total!=null ? first.total : first.rows.length);
+  note(first.rows.length, first.total);
+  if(first.rows.length < pageSize) return first.rows;
+  const pages = [first.rows];
+  let next = pageSize;
+  if(first.total != null){
+    const offs = [];
+    for(let o=pageSize; o<first.total; o+=pageSize) offs.push(o);
+    const got = new Array(offs.length);
+    let i = 0;
+    const worker = async ()=>{
+      while(i < offs.length){
+        const k = i++;
+        got[k] = (await get(offs[k], false)).rows;
+        _sbStatAdd(table, got[k].length, 0);
+        note(got[k].length, first.total);
+      }
+    };
+    await Promise.all(Array.from({length: Math.min(6, offs.length)}, worker));
+    pages.push(...got);
+    return [].concat(...pages);
   }
-  return all;
-};
+  // Сервер не сообщил общее число строк — по-старому, страница за страницей
+  while(true){
+    const r = (await get(next, false)).rows;
+    pages.push(r);
+    _sbStatAdd(table, r.length, r.length);
+    note(r.length, null);
+    if(r.length < pageSize) break;
+    next += pageSize;
+  }
+  return [].concat(...pages);
+}
 
 // ══════════════════════════════════════════════════════════════════
 // ПОМЕТКА НА УДАЛЕНИЕ (как в 1С): все только помечают, окончательно удаляет администратор
@@ -1039,21 +1099,17 @@ async function loadMoneyFromDB(){
   try {
     showLoading('Загрузка транзакций...', 'Подключение к базе данных');
     // Загружаем все транзакции с пагинацией
-    let allTxs = [], from = 0, pageSize = 1000;
-    while(true){
-      updateLoading(Math.min(from/100, 85), `Загружено: ${from} записей...`);
-      const page = await sbFetch('money_tx',
-        `select=*&order=date.desc,id.asc&limit=${pageSize}&offset=${from}`);
-      if(!page || page.length === 0) break;
-      allTxs = allTxs.concat(page);
-      if(page.length < pageSize) break;
-      from += pageSize;
-    }
+    // Все страницы сразу, а помеченные на удаление — одновременно с ними
+    updateLoading(10, 'Загрузка операций...');
+    const _mkP = _markOk('money_tx').then(ok=> ok ? sbFetchAllPages('money_tx','select=*&deletion_mark=eq.true&order=date.desc') : null);
+    _mkP.catch(()=>{});
+    const allTxs = await sbFetchPagesFast('money_tx', 'select=*&order=date.desc,id.asc', 1000,
+      {offset:true, onPage:(done,total)=>updateLoading(10+Math.min(75, total?done/total*75:0), `Загружено: ${done} из ${total||'?'} записей...`)});
 
     // Помеченные на удаление (для серых строк в журналах)
     try{
-      if(await _markOk('money_tx')){
-        const mk = await sbFetchAllPages('money_tx','select=*&deletion_mark=eq.true&order=date.desc');
+      const mk = await _mkP;
+      if(mk){
         moneyTxMarked = (mk||[]).map(t=>({
           id:txSeq++, sbId:t.id, date:t.date||'', accountId:t.account_id||'', flow:t.flow||'income',
           category:t.category||'', subcategory:t.subcategory||'', endClient:t.end_client||'', amount:t.amount||0,
@@ -1687,29 +1743,15 @@ async function loadOrdersFromDB(){
     // Грузим заказы с пагинацией (снимаем лимит 1000)
     showLoading('Загрузка заказов...', 'Подключение к базе данных');
     updateLoading(10, 'Загрузка заказов...');
-    let allOrders = [], from = 0, pageSize = 1000;
-    while(true){
-      const page = await sbFetch('orders', `select=*&order=created_at.desc&limit=${pageSize}&offset=${from}`);
-      if(!page || page.length===0) break;
-      allOrders = allOrders.concat(page);
-      updateLoading(20 + Math.min(from/20, 30), `Заказов: ${allOrders.length}...`);
-      if(page.length < pageSize) break;
-      from += pageSize;
-    }
-
-    updateLoading(50, 'Загрузка позиций заказов...');
-    let allItems = [], fromI = 0;
-    while(true){
-      const page = await sbFetch('order_items', `select=*&limit=${pageSize}&offset=${fromI}`);
-      if(!page || page.length===0) break;
-      allItems = allItems.concat(page);
-      updateLoading(50 + Math.min(fromI/40, 30), `Позиций: ${allItems.length}...`);
-      if(page.length < pageSize) break;
-      fromI += pageSize;
-    }
-
-    updateLoading(85, 'Загрузка истории оплат...');
-    const payments = await sbFetchAllPages('payment_history', 'select=*');
+    // Заказы, позиции и история оплат грузятся одновременно, страницы каждой таблицы — тоже.
+    // id добавлен в сортировку, чтобы строки с одинаковой датой не перескакивали между страницами
+    const pageSize = 1000;
+    const [allOrders, allItems, payments] = await Promise.all([
+      sbFetchPagesFast('orders', 'select=*&order=created_at.desc,id.desc', pageSize, {offset:true}),
+      sbFetchPagesFast('order_items', 'select=*&order=id.asc', pageSize, {offset:true}),
+      sbFetchAllPages('payment_history', 'select=*'),
+    ]);
+    updateLoading(85, `Заказов: ${allOrders.length}, позиций: ${allItems.length}`);
     const orders = allOrders;
     const items  = allItems;
 
@@ -2315,6 +2357,10 @@ function dirSyncActive(id){
 .svd-badge{font-size:10px;padding:1px 6px;border-radius:6px;background:rgba(245,166,35,.15);color:var(--amber);font-weight:600;cursor:help;white-space:nowrap;margin-left:6px}
 .svd-return{position:sticky;top:0;z-index:20;margin:-4px 0 12px;padding:8px 14px;border-radius:8px;background:var(--accent);color:#fff;font-size:13px;cursor:pointer}
 .svd-return:hover{filter:brightness(1.08)}
+.svd-alerts{background:var(--bg2);border:1px solid var(--border);border-left:3px solid var(--amber);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px}
+.svd-alert{display:flex;gap:8px;align-items:flex-start;padding:5px 6px;border-radius:6px;line-height:1.4;color:var(--text)}
+.svd-alert-go{cursor:pointer}
+.svd-alert-go:hover,.svd-alert-go:focus{background:var(--bg3);outline:none}
 @media (max-width:700px){.svd-v{font-size:22px}.svd-grid{grid-template-columns:1fr}}
 </style>
 </head>
@@ -2694,6 +2740,8 @@ window.onerror = function(msg, src, line, col){
         <span id="svd-label" style="font-size:12px;color:var(--accent);font-weight:600"></span>
         <span style="font-size:11px;color:var(--text3);margin-left:auto">Этот период действует и в Финансах, Деньгах и Центрах прибыли</span>
       </div>
+      <div id="svd-load" style="display:none;margin-bottom:14px"></div>
+      <div id="svd-alerts"></div>
       <div class="svd-grid" id="svd-grid">
         <div style="color:var(--text3);font-size:13px;padding:20px">Загружаю данные…</div>
       </div>
@@ -13524,40 +13572,13 @@ async function initEsfPage(){
   if(!_esfData){
     try{
       // Загружаем инвойсы постранично через limit/offset
+      // Счета, их строки и справочник названий — одновременно, все страницы сразу
       const pageSize = 1000;
-      let invoices = [], items = [], offset = 0;
-      const page0 = await sbFetch('incoming_invoices','select=*&order=date.desc&limit='+pageSize);
-      if(page0) invoices.push(...page0);
-      if(page0?.length === pageSize){
-        const offsets = [];
-        for(let off = pageSize; off < 10000; off += pageSize) offsets.push(off);
-        const pages = await Promise.all(offsets.map(off=>
-          sbFetch('incoming_invoices',`select=*&order=date.desc&limit=${pageSize}&offset=${off}`)
-        ));
-        for(const page of pages){
-          if(!page||page.length===0) break;
-          invoices.push(...page);
-          if(page.length < pageSize) break;
-        }
-      }
-
-      // Загружаем строки постранично
-      const items0 = await sbFetch('incoming_invoice_items','select=*&limit='+pageSize);
-      if(items0) items.push(...items0);
-      if(items0?.length === pageSize){
-        const offsets = [];
-        for(let off = pageSize; off < 20000; off += pageSize) offsets.push(off);
-        const pages = await Promise.all(offsets.map(off=>
-          sbFetch('incoming_invoice_items',`select=*&limit=${pageSize}&offset=${off}`)
-        ));
-        for(const page of pages){
-          if(!page||page.length===0) break;
-          items.push(...page);
-          if(page.length < pageSize) break;
-        }
-      }
-
-      const aliases = await sbFetch('material_aliases','select=*');
+      const [invoices, items, aliases] = await Promise.all([
+        sbFetchPagesFast('incoming_invoices', 'select=*&order=date.desc', pageSize, {offset:true}),
+        sbFetchPagesFast('incoming_invoice_items', 'select=*', pageSize, {offset:true}),
+        sbFetch('material_aliases','select=*'),
+      ]);
       _esfData = { invoices, items };
       window._materialAliases = aliases||[];
       console.log(`✅ ЭСФ: ${invoices.length} инвойсов, ${items.length} строк`);
@@ -15340,27 +15361,12 @@ async function initSalaryLedgerPage(){
   if(!_payrollData){
     try {
       // Загружаем все начисления постранично
+      // Начисления и выдачи — одновременно; id в сортировке, чтобы строки не терялись на границе страниц
       const pageSize = 1000;
-      let accruals = [], payments = [], offset = 0;
-
-      while(true){
-        const page = await sbFetch('salary_accruals',
-          `select=*&type=eq.salary&order=date,emp_name&limit=${pageSize}&offset=${offset}`);
-        if(!page||page.length===0) break;
-        accruals.push(...page);
-        if(page.length < pageSize) break;
-        offset += pageSize;
-      }
-
-      offset = 0;
-      while(true){
-        const page = await sbFetch('salary_accruals',
-          `select=*&type=eq.payment&order=date,emp_name&limit=${pageSize}&offset=${offset}`);
-        if(!page||page.length===0) break;
-        payments.push(...page);
-        if(page.length < pageSize) break;
-        offset += pageSize;
-      }
+      const [accruals, payments] = await Promise.all([
+        sbFetchPagesFast('salary_accruals', 'select=*&type=eq.salary&order=date,emp_name,id', pageSize, {offset:true}),
+        sbFetchPagesFast('salary_accruals', 'select=*&type=eq.payment&order=date,emp_name,id', pageSize, {offset:true}),
+      ]);
 
       _payrollData = { accruals, payments };
       ['payroll-month','accrual-month-filter','sc-month'].forEach(i=>{const e=document.getElementById(i);if(e&&!e.dataset.touched)delete e.dataset.filled;});
@@ -26070,7 +26076,7 @@ function getFCFact(category, period){
   // что и в P&L, чтобы цифры совпадали
   const [y,m] = period.split('-');
   const from = `${y}-${m}-01`;
-  const to   = new Date(parseInt(y), parseInt(m), 0).toISOString().slice(0,10);
+  const to   = `${y}-${m}-${String(new Date(Date.UTC(+y, +m, 0)).getUTCDate()).padStart(2,'0')}`; // последний день месяца, без сдвига часового пояса
   const fromTx = moneyTx
     .filter(t=>t.flow==='expense' && (t.category===category || t.subcategory===category)
       && t.date >= from && t.date <= to)
@@ -31489,10 +31495,86 @@ function plFilteredTx(flow){
 // План постоянных затрат по месяцам (таблица fixed_costs) — для P&L, когда за
 // период нет операций. Берём только проведённые строки (approved) за месяцы,
 // попадающие в период P&L. Не загрузилось/нет плана — 0.
+// ── Ниже EBIT: проценты по кредитам, налог на прибыль, чистая прибыль ─────
+// Режим налога хранится в app_settings (ключ tax_regime) — общий для всех пользователей;
+// запасной вариант — этот компьютер (localStorage). По умолчанию — по уплаченному КПН (решение директора 13.12.2026).
+const PL_TAX_DEFAULT = {regime:'fact', rate:null};
+window._plTax = (()=>{ try{ return JSON.parse(localStorage.getItem('erp_tax_regime')||'null')||Object.assign({},PL_TAX_DEFAULT); }catch(e){ return Object.assign({},PL_TAX_DEFAULT); } })();
+const PL_TAX_REGIMES = {
+  '':      'режим не выбран',
+  oyr:     'общий режим: КПН от прибыли',
+  revenue: 'спецрежим: % от выручки',
+  fact:    'по уплаченному КПН (статья «КПН»)',
+};
+async function plTaxLoad(){
+  try{
+    const r=await sbFetch('app_settings','select=value&key=eq.tax_regime');
+    if(r&&r[0]&&r[0].value&&typeof r[0].value.regime==='string'){
+      window._plTax={regime:r[0].value.regime, rate:(r[0].value.rate==null||r[0].value.rate===''?null:+r[0].value.rate)};
+      try{ localStorage.setItem('erp_tax_regime', JSON.stringify(window._plTax)); }catch(e){}
+    }
+  }catch(e){}
+}
+async function plTaxSave(regime, rate){
+  const v={regime:regime||'', rate:(rate===''||rate==null||isNaN(+rate))?null:+rate};
+  window._plTax=v;
+  try{ localStorage.setItem('erp_tax_regime', JSON.stringify(v)); }catch(e){}
+  let msg='';
+  try{ await sbUpsert('app_settings',[{key:'tax_regime',value:v,updated_at:new Date().toISOString()}],'key'); }
+  catch(e){ msg='Сохранено только на этом компьютере: '+e.message; }
+  try{ renderPL(); }catch(e){}
+  if(msg){ const m=document.getElementById('pl-tax-msg'); if(m) m.textContent=msg; }
+}
+// Статья процентов по кредиту/займу: по коду или по названию («Проценты по кредиту», «Вознаграждение по займу»…).
+// «Проценты банка за продажи» (эквайринг) сюда не попадают — это коммерческий расход
+function plIsInterestCode(code){
+  if(!code) return false;
+  if(/^(loan_int|loan_interest|interest|int_loan|fin_interest)$/.test(code)) return true;
+  const c=(_expenseCats||[]).find(x=>x.code===code);
+  return /(процент|вознагражден)[\s\S]*(кредит|займ)/.test(String(c?.name||'').toLowerCase());
+}
+function plIsKpnCode(code){
+  if(!code) return false;
+  if(code==='tax_kpn') return true;
+  const c=(_expenseCats||[]).find(x=>x.code===code);
+  return /^кпн(\s|$)|корпоративн\S* подоходн/.test(String(c?.name||'').toLowerCase().trim());
+}
+function plIncomeTaxNote(pl){
+  switch(pl.incomeTaxSource){
+    case 'oyr': return `КПН ${pl.taxRate}% от прибыли до налога`+(pl.profitBeforeTax<=0?' (прибыли нет — налог 0)':'')+' · ⚠️ расчётный, без поправок налогового учёта';
+    case 'revenue': return `${pl.taxRate}% от выручки`;
+    case 'norate': return '⚠️ укажите ставку под таблицей — налог не вычтен';
+    case 'fact': return 'уплачено по статье «КПН» за период';
+    default: return '⚠️ режим налога не выбран (под таблицей) — налог не вычтен';
+  }
+}
+function plTaxRegimeHtml(pl){
+  const t=window._plTax||PL_TAX_DEFAULT;
+  const opts=Object.entries(PL_TAX_REGIMES).map(([k,v])=>`<option value="${k}"${k===(t.regime||'')?' selected':''}>${v}</option>`).join('');
+  const showRate = t.regime==='oyr' || t.regime==='revenue';
+  const rate = t.rate!=null ? t.rate : (t.regime==='oyr' ? 20 : '');
+  return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--text2)">
+    <span>Налог на прибыль:</span>
+    <select id="pl-tax-regime" style="font-size:12px;padding:3px 6px;width:auto" onchange="plTaxSave(this.value, null)">${opts}</select>
+    ${showRate?`<span>ставка</span><input id="pl-tax-rate" type="number" min="0" max="100" step="0.1" value="${rate}" placeholder="%" style="width:70px;font-size:12px;padding:3px 6px" onchange="plTaxSave(document.getElementById('pl-tax-regime').value, this.value)"><span>%</span>`:''}
+    ${pl.kpnPaid>0?`<span style="color:var(--text3)">· уплачено КПН за период: ${fmtCurrency(pl.kpnPaid)}</span>`:''}
+    <span id="pl-tax-msg" style="color:var(--red)"></span>
+  </div>`;
+}
+// Строка «Чистая прибыль» в плитке «Прибыль» на Сводке
+function svdNetLine(p){
+  if(['oyr','revenue','fact'].includes(p.incomeTaxSource))
+    return `<div class="svd-cmp">Чистая прибыль: <b style="color:${p.netProfit>=0?'var(--green)':'var(--red)'}">${svdFmt(p.netProfit)}</b> <span style="color:var(--text3)">после процентов и налога</span></div>`;
+  return `<div class="svd-s">Чистая прибыль появится, когда в «Прибыли» выберут режим налога.</div>`;
+}
+
 let _plFcPlans = null;
 async function loadPLFixedCostPlans(){
+  const taxP = plTaxLoad(); // режим налога на прибыль — вместе с планом
+  const mpP = mpLoad(); // план выручки и прибыли по месяцам
   try{ _plFcPlans = await sbFetchAllPages('fixed_costs','select=*') || []; }
   catch(e){ console.warn('⚠️ План постоянных затрат для P&L не загружен:', e.message); _plFcPlans = []; }
+  await taxP; await mpP;
 }
 function plFcPlanSum(fromStr, toStr, payroll){
   const fromYM = (fromStr||'').slice(0,7), toYM = (toStr||'').slice(0,7);
@@ -31702,6 +31784,7 @@ function buildPL(){
         if(!catCode) return; // поставщик без указанной статьи — как и раньше, не учитываем здесь
       }
       if(catCode==='salary') return; // зарплата считается отдельно выше
+      if(plIsInterestCode(catCode) || plIsInterestCode(t.subcategory)) return; // проценты по кредитам — ниже EBIT
       const matchCode = allCatCodes.has(catCode) ? catCode : (allCatCodes.has(t.subcategory) ? t.subcategory : null);
       if(!matchCode) return;
       const top = topLevelCategoryOf(matchCode);
@@ -31736,6 +31819,7 @@ function buildPL(){
       catCode = sup?.expense_category || null;
       if(!catCode) return;
     }
+    if(plIsInterestCode(catCode) || plIsInterestCode(t.subcategory)) return; // проценты по кредитам — ниже EBIT
     const subCode = t.subcategory;
     const topOfSub = subCode ? topLevelCategoryOf(subCode) : null;
     const topOfCat = topLevelCategoryOf(catCode);
@@ -31766,6 +31850,30 @@ function buildPL(){
   const ebit    = grossMargin - fixedTotal;
   const ebitPct = revenue > 0 ? ebit/revenue : 0;
 
+  // ── НИЖЕ EBIT: проценты по кредитам → прибыль до налога → налог на прибыль → чистая прибыль
+  let loanInterest = 0, kpnPaid = 0;
+  plFilteredTx('expense').forEach(t=>{
+    let catCode = t.category;
+    if(catCode==='supplier'){ const sup = findSupplierForName(t.counterparty, t.bin); catCode = sup?.expense_category || null; }
+    if(plIsInterestCode(catCode) || plIsInterestCode(t.subcategory)) loanInterest += t.amount||0;
+    else if(plIsKpnCode(catCode) || plIsKpnCode(t.subcategory)) kpnPaid += t.amount||0;
+  });
+  const profitBeforeTax = ebit - loanInterest;
+  const taxCfg = window._plTax || PL_TAX_DEFAULT;
+  let incomeTax = 0, incomeTaxSource = 'none', taxRate = null;
+  if(taxCfg.regime==='oyr'){
+    taxRate = taxCfg.rate!=null ? taxCfg.rate : 20;
+    incomeTax = profitBeforeTax > 0 ? Math.round(profitBeforeTax*taxRate/100) : 0;
+    incomeTaxSource = 'oyr';
+  } else if(taxCfg.regime==='revenue'){
+    if(taxCfg.rate > 0){ taxRate = taxCfg.rate; incomeTax = Math.round(revenue*taxRate/100); incomeTaxSource = 'revenue'; }
+    else incomeTaxSource = 'norate';
+  } else if(taxCfg.regime==='fact'){
+    incomeTax = kpnPaid; incomeTaxSource = 'fact';
+  }
+  const netProfit    = profitBeforeTax - incomeTax;
+  const netProfitPct = revenue > 0 ? netProfit/revenue : 0;
+
   // ── ДЕБИТОРСКАЯ ЗАДОЛЖЕННОСТЬ ─────────────────────────────────────
   const arOrders = ordersData.filter(o=>o.payment<100&&o.status!=='done');
   const ar = arOrders.reduce((s,o)=>s+orderTotal(o)*(1-o.payment/100), 0);
@@ -31775,6 +31883,7 @@ function buildPL(){
     wageCost, wageActual, wageCostPlan, oprCost,
     grossMargin, grossMarginPct,
     aupSalary, prodTaxes, commercialCost, otherFixed, fixedTotal, purchCost,
+    loanInterest, profitBeforeTax, incomeTax, incomeTaxSource, taxRegime: taxCfg.regime||'', taxRate, kpnPaid, netProfit, netProfitPct,
     ebit, ebitPct, ar, byCat, advMaterialCost, advOprCost, advCommercialCost, advOtherExpense, advUndetermined,
     prodToMaterials, prodToOpr, prodUnclassified,
     payrollLedgerSdelnaya: payrollLedgerSums.sdelnaya, payrollLedgerAup, aupSource, otherFixedSource,
@@ -31928,7 +32037,7 @@ const DIR_PLAIN = {
   '  − Налоги на сдельщиков (СО+СН)':   '  − Налоги с зарплаты рабочих (соцотчисления и соцналог)',
   '  − Налоги на сдельщиков':           '  − Налоги с зарплаты рабочих',
   'Налоги на сдельщиков':               'Налоги с зарплаты рабочих',
-  '= EBIT (операционная прибыль)':      '= Операционная прибыль (до налога на прибыль)',
+  '= EBIT (операционная прибыль)':      '= Операционная прибыль (до процентов и налога)',
 };
 function dirTxt(s){ return (isDirectorView() && DIR_PLAIN[s]) || s; }
 function svdEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -31997,19 +32106,92 @@ function svdCompareRanges(){
 
 // Все данные, которые нужны плиткам, — те же, что грузит раздел «Финансы»
 function svdLoadDeps(){
-  const d=[];
-  if(!_cacheLoaded.money) d.push(loadMoneyFromDB());
-  if(!realizationsData.length && typeof loadRealizationsFromDB==='function') d.push(loadRealizationsFromDB());
-  if(!_expenseCatsLoaded || !_expenseCats.length) d.push(loadExpenseCategories());
-  if(!ordersData.length && typeof loadOrdersFromDB==='function') d.push(loadOrdersFromDB());
-  if(!advanceReports.length && typeof loadAdvancesFromDB==='function') d.push(loadAdvancesFromDB());
-  if(!suppliersData.length && typeof loadSuppliersFromDB==='function') d.push(loadSuppliersFromDB());
-  if(!warehouseData.length && typeof loadWarehouseFromDB==='function') d.push(loadWarehouseFromDB());
-  if(!esfReconInvoices.length) d.push(sbFetchAllPages('incoming_invoices','select=*&order=date.desc').then(data=>{ esfReconInvoices=data||[]; _osvEsfLoaded=true; }));
-  if(!_esfData?.items?.length && typeof initEsfPage==='function') d.push(initEsfPage());
-  if(!_payrollData && typeof initSalaryLedgerPage==='function') d.push(initSalaryLedgerPage());
-  if(_plFcPlans===null) d.push(loadPLFixedCostPlans());
-  return Promise.all(d.map(p=>Promise.resolve(p).catch(e=>console.warn('Сводка: не загрузилось', e&&e.message))));
+  // Повторный вызов во время загрузки ждёт ту же загрузку, а не запускает её второй раз
+  if(window._svdLoadP) return window._svdLoadP;
+  const d=[], items=[];
+  const base=JSON.parse(JSON.stringify(window._sbLoadStat||{}));
+  const add=(label, tables, p)=>{
+    const it={label, tables, state:'wait'}; items.push(it);
+    d.push(Promise.resolve(p).then(()=>{ it.state='ok'; }, e=>{ it.state='err'; console.warn('Сводка: не загрузилось', label, e&&e.message); }));
+  };
+  if(!_cacheLoaded.money) add('Деньги (операции)', ['money_tx'], loadMoneyFromDB());
+  if(!realizationsData.length && typeof loadRealizationsFromDB==='function') add('Продажи (реализации)', ['realizations'], loadRealizationsFromDB());
+  if(!_expenseCatsLoaded || !_expenseCats.length) add('Статьи расходов', [], loadExpenseCategories());
+  if(!ordersData.length && typeof loadOrdersFromDB==='function') add('Заказы и оплаты', ['orders','order_items','payment_history'], loadOrdersFromDB());
+  if(!advanceReports.length && typeof loadAdvancesFromDB==='function') add('Авансовые отчёты', ['advance_reports'], loadAdvancesFromDB());
+  if(!suppliersData.length && typeof loadSuppliersFromDB==='function') add('Поставщики', [], loadSuppliersFromDB());
+  if(!warehouseData.length && typeof loadWarehouseFromDB==='function') add('Склад', [], loadWarehouseFromDB());
+  // Счета ЭСФ раньше читались дважды (для сверки и для раздела ЭСФ) — теперь один раз
+  const esf=[];
+  const needRecon=!esfReconInvoices.length, needEsf=!_esfData?.items?.length && typeof initEsfPage==='function';
+  const reconLoad=()=>sbFetchAllPages('incoming_invoices','select=*&order=date.desc').then(data=>{ esfReconInvoices=data||[]; _osvEsfLoaded=true; });
+  if(needEsf) esf.push(initEsfPage().then(()=>{
+    if(!needRecon || esfReconInvoices.length) return;
+    if(_esfData && Array.isArray(_esfData.invoices)){ esfReconInvoices=_esfData.invoices.map(x=>Object.assign({},x)); _osvEsfLoaded=true; }
+    else return reconLoad();
+  }));
+  else if(needRecon) esf.push(reconLoad());
+  if(esf.length) add('ЭСФ поставщиков', ['incoming_invoices','incoming_invoice_items'], Promise.all(esf));
+  if(!_payrollData && typeof initSalaryLedgerPage==='function') add('Зарплата', ['salary_accruals'], initSalaryLedgerPage());
+  if(_plFcPlans===null) add('План постоянных затрат и налог', [], loadPLFixedCostPlans());
+  if(!items.length) return Promise.resolve([]);
+  window._svdLoad={items, base, t0:Date.now(), finished:false};
+  const p=window._svdLoadP=Promise.all(d).finally(()=>{ window._svdLoadP=null; });
+  return p;
+}
+
+// ── Ход загрузки Сводки ─────────────────────────────────────────
+// Пока данные грузятся, на Сводке видно, что именно грузится и сколько строк уже пришло.
+// Общее окно «Загрузка…» поверх экрана в это время не показывается, чтобы не мигало.
+function svdLoadStatFor(tables, base){
+  let done=0, total=0;
+  (tables||[]).forEach(t=>{
+    const s=(window._sbLoadStat||{})[t]||{done:0,total:0}, b=(base||{})[t]||{done:0,total:0};
+    done+=s.done-b.done; total+=s.total-b.total;
+  });
+  return {done, total};
+}
+function svdProgressHtml(){
+  const L=window._svdLoad; if(!L) return '';
+  const n=L.items.length||1;
+  let sum=0;
+  const rows=L.items.map(it=>{
+    const st=svdLoadStatFor(it.tables, L.base);
+    let frac=0, txt='';
+    if(it.state==='ok'){ frac=1; txt=st.done>0?`${st.done.toLocaleString('ru-RU')} строк`:'готово'; }
+    else if(it.state==='err'){ frac=1; txt='не загрузилось'; }
+    else if(st.total>0){ frac=Math.min(0.95, st.done/st.total); txt=`${st.done.toLocaleString('ru-RU')} из ${st.total.toLocaleString('ru-RU')} строк`; }
+    else txt='жду ответа базы';
+    sum+=frac;
+    const ico=it.state==='ok'?'✓':it.state==='err'?'⚠️':'⏳';
+    const col=it.state==='ok'?'var(--green)':it.state==='err'?'var(--red)':'var(--text2)';
+    return `<div style="display:flex;gap:8px;align-items:baseline"><span style="width:18px;color:${col}">${ico}</span><span style="min-width:190px;color:var(--text2)">${it.label}</span><span style="color:var(--text3)">${txt}</span></div>`;
+  });
+  const pct=Math.round(sum/n*100), sec=Math.round((Date.now()-L.t0)/1000);
+  return `<div style="padding:14px 16px;background:var(--bg3);border-radius:8px;max-width:560px">
+    <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:600;color:var(--text)"><span>Загружаю данные для Сводки…</span><span>${pct}% · ${sec} с</span></div>
+    <div style="height:6px;background:var(--border);border-radius:3px;margin:8px 0 10px;overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--accent);transition:width .3s"></div></div>
+    <div style="font-size:12px;line-height:1.7">${rows.join('')}</div>
+  </div>`;
+}
+function svdProgressRender(){
+  const box=document.getElementById('svd-load'); if(!box) return;
+  const L=window._svdLoad;
+  if(!L || L.finished){ box.innerHTML=''; box.style.display='none'; return; }
+  box.style.display=''; box.innerHTML=svdProgressHtml();
+}
+function svdProgressStart(){
+  clearInterval(window._svdLoadTimer);
+  let pending=false;
+  window._sbOnProgress=()=>{ if(pending) return; pending=true; setTimeout(()=>{ pending=false; svdProgressRender(); }, 150); };
+  window._svdLoadTimer=setInterval(svdProgressRender, 500);
+  svdProgressRender();
+}
+function svdProgressStop(){
+  clearInterval(window._svdLoadTimer); window._svdLoadTimer=null;
+  window._sbOnProgress=null;
+  if(window._svdLoad) window._svdLoad.finished=true;
+  svdProgressRender();
 }
 
 // ── Расчёт шести плиток ──────────────────────────────────────────
@@ -32046,6 +32228,8 @@ function svdCompute(){
   res.arCount=ar.length;
   res.arOverdue=ar.filter(r=>r.overdueDays>0).reduce((s,r)=>s+r.debt,0);
   res.arNoDue=ar.filter(r=>r.overdueDays===null).length;
+  res.arOverdueCount=ar.filter(r=>r.overdueDays>0).length;
+  res.arMaxDays=ar.reduce((m,r)=>Math.max(m, r.overdueDays>0?r.overdueDays:0),0);
 
   // 5. Мы должны — как «Финансы → Долги поставщикам»: по каждому поставщику ЭСФ минус оплаты
   const ap=apTotals(apCollect());
@@ -32063,6 +32247,10 @@ function svdCompute(){
     bal+=di-de; if(bal<0) gap++; if(bal<minB) minB=bal; inc+=di; exp+=de;
   }
   res.cal={start:ev.balance, end:bal, inc, exp, min:minB, gap, noFixed:!(fcPlanData||[]).some(f=>f.approved&&f.plan>0)};
+  // 7. План месяца и предупреждения
+  res.pf=svdPlanFact();
+  try{ res.lateDel=svdLateDeliveries(); }catch(e){ res.lateDel=null; }
+  try{ res.alerts=svdAlerts(res); }catch(e){ console.warn('Сводка: предупреждения не посчитались', e); res.alerts=null; }
   return res;
 }
 
@@ -32109,8 +32297,8 @@ function svdRender(){
     svdPeriodLabel(), cmp(x=>x.revenue), 'Открыть «Прибыль»', '', 'Точно: '+svdExact(p.revenue)+'. Как строка «Выручка от продаж» в P&L.'));
   const estBadge = r.plEst.length ? `<span class="svd-badge" title="${svdEsc('Часть расходов посчитана приблизительно: '+r.plEst.join('; '))}">оценка</span>` : '';
   tiles.push(svdTile('profit','📈 Прибыль', svdFmt(p.ebit), p.ebit>=0?'var(--green)':'var(--red)',
-    `Операционная, ${p.revenue>0?Math.round(p.ebit/p.revenue*100)+'% от выручки':'выручки нет'}`, cmp(x=>x.ebit), 'Открыть «Прибыль»', estBadge,
-    'Точно: '+svdExact(p.ebit)+'. Операционная прибыль (до налога на прибыль) — как в P&L.'));
+    `Операционная, ${p.revenue>0?Math.round(p.ebit/p.revenue*100)+'% от выручки':'выручки нет'}`, cmp(x=>x.ebit)+svdNetLine(p), 'Открыть «Прибыль»', estBadge,
+    'Точно: '+svdExact(p.ebit)+'. Операционная прибыль (до процентов по кредитам и налога на прибыль) — как в P&L.'+(['oyr','revenue','fact'].includes(p.incomeTaxSource)?' Чистая прибыль точно: '+svdExact(p.netProfit)+'.':'')));
   tiles.push(svdTile('ar','🧾 Нам должны', svdFmt(r.ar), r.ar>0?'var(--amber)':'var(--green)',
     `Неоплаченных заказов: ${r.arCount}`,
     `<div class="svd-cmp">Просрочено: <b style="color:${r.arOverdue>0?'var(--red)':'var(--text2)'}">${svdFmt(r.arOverdue)}</b>${r.arNoDue?` <span style="color:var(--text3)">· у ${r.arNoDue} заказов не указан срок оплаты</span>`:''}</div>`,
@@ -32126,7 +32314,10 @@ function svdRender(){
     `<div class="svd-cmp">Самый низкий остаток: <b style="color:${c.min<0?'var(--red)':'var(--text2)'}">${svdFmt(c.min)}</b>${c.gap?` · дней в минусе: ${c.gap}`:''}</div>`+
     (c.noFixed?'<div class="svd-s">Постоянные расходы (аренда, зарплата) в план не внесены — их в прогнозе нет.</div>':''),
     'Открыть «Платёжный календарь»', '', 'Точно: '+svdExact(c.end)+'. Остаток сегодня плюс ожидаемые поступления минус расходы — как Платёжный календарь на 30 дней.'));
+  try{ tiles.splice(3, 0, svdPlanTile(r.pf)); }catch(e){ console.warn('Сводка: плитка плана', e); }
   grid.innerHTML=tiles.join('');
+  const al=document.getElementById('svd-alerts');
+  if(al) al.innerHTML = r.alerts ? svdAlertsHtml(r.alerts) : '';
   const foot=document.getElementById('svd-foot');
   if(foot) foot.innerHTML='Цифры считаются теми же формулами, что и отчёты, в которые ведут плитки. Наведите на плитку, чтобы увидеть точную сумму.';
 }
@@ -32160,8 +32351,18 @@ function svdShow(){
   }
   svdSyncBar();
   const grid=document.getElementById('svd-grid');
-  if(grid && !window._svdLast) grid.innerHTML='<div style="color:var(--text3);font-size:13px;padding:20px">Загружаю данные…</div>';
-  svdLoadDeps().then(()=>{ if(document.getElementById('page-svodka')?.classList.contains('active')){ svdSyncBar(); svdRender(); } });
+  const p=svdLoadDeps();
+  const loading=!!(window._svdLoad && !window._svdLoad.finished);
+  if(loading){
+    // общее окно могло открыться раньше, чем мы узнали, что грузится Сводка
+    const ov=document.getElementById('loading-overlay'); if(ov) ov.style.display='none';
+    if(grid && !window._svdLast) grid.innerHTML='';
+    svdProgressStart();
+  } else if(grid && !window._svdLast) grid.innerHTML='<div style="color:var(--text3);font-size:13px;padding:20px">Считаю…</div>';
+  p.then(()=>{
+    if(loading) svdProgressStop();
+    if(document.getElementById('page-svodka')?.classList.contains('active')){ svdSyncBar(); svdRender(); }
+  });
 }
 
 // ── Переход из плитки в отчёт ───────────────────────────────────
@@ -32216,7 +32417,181 @@ function svdGo(key){
   } else if(key==='cal'){
     showPage('money', svdNavEl('money'));
     showMoneyTab('calendar', monTab('calendar'));
+  } else if(key==='plan'){
+    svdPlanEdit();
+  } else if(key==='bep'){
+    // План и факт постоянных расходов — «Финансы → Точка безубыточности»
+    showPage('finance', svdNavEl('pl'));
+    showFinanceTab('bep', finTab('bep'));
   }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// ПЛАН-ФАКТ МЕСЯЦА И ПРЕДУПРЕЖДЕНИЯ НА СВОДКЕ
+// ══════════════════════════════════════════════════════════════════
+// План выручки и прибыли по месяцам хранится в app_settings (ключ month_plan):
+// {months:{'2026-12':{revenue, profit}}}. Новая таблица не нужна. Запасной вариант — этот компьютер.
+window._monthPlan = (()=>{ try{ const v=JSON.parse(localStorage.getItem('erp_month_plan')||'null'); return v&&v.months?v:{months:{}}; }catch(e){ return {months:{}}; } })();
+async function mpFetch(){
+  const r=await sbFetch('app_settings','select=value&key=eq.month_plan');
+  return (r&&r[0]&&r[0].value&&r[0].value.months) ? r[0].value.months : null;
+}
+async function mpLoad(){
+  try{
+    const m=await mpFetch();
+    if(m){ window._monthPlan={months:m}; try{ localStorage.setItem('erp_month_plan', JSON.stringify(window._monthPlan)); }catch(e){} }
+  }catch(e){}
+}
+function mpGet(ym){ const p=((window._monthPlan||{}).months||{})[ym]; return p&&(p.revenue>0||p.profit) ? p : null; }
+// Сохранить план одного месяца: сначала перечитываем общие планы, чтобы не затереть месяцы, которые ввёл кто-то другой
+async function mpSave(ym, revenue, profit){
+  const rec={revenue:+revenue||0, profit:+profit||0, by:(typeof markUserName==='function'?markUserName():''), at:new Date().toISOString()};
+  let months=Object.assign({}, (window._monthPlan||{}).months||{});
+  try{ const m=await mpFetch(); if(m) months=Object.assign({}, m); }catch(e){}
+  if(rec.revenue>0 || rec.profit) months[ym]=rec; else delete months[ym];
+  window._monthPlan={months};
+  try{ localStorage.setItem('erp_month_plan', JSON.stringify(window._monthPlan)); }catch(e){}
+  try{ await sbUpsert('app_settings',[{key:'month_plan',value:{months},updated_at:new Date().toISOString()}],'key'); return ''; }
+  catch(e){ return 'План сохранён только на этом компьютере: '+e.message; }
+}
+// Месяц плана: выбранный на Сводке месяц, иначе текущий
+function svdPlanYM(){
+  const fp=financePeriod;
+  if(fp && fp.mode==='month' && fp.ym) return fp.ym;
+  return svdIso(svdTodayUTC()).slice(0,7);
+}
+function svdMonthName(ym){ return SVD_MNC[+ym.slice(5)-1]+' '+ym.slice(0,4); }
+function svdPlanFact(){
+  const ym=svdPlanYM(), y=+ym.slice(0,4), m=+ym.slice(5);
+  const from=new Date(Date.UTC(y,m-1,1)), to=new Date(Date.UTC(y,m,0));
+  const pl=svdWithPeriod(from, to, buildPL);
+  const today=svdTodayUTC(), days=to.getUTCDate();
+  const elapsed = today<from ? 0 : today>to ? days : today.getUTCDate();
+  return {ym, plan:mpGet(ym), revenue:pl.revenue, profit:pl.ebit, net:pl.netProfit, days, elapsed,
+          pace: days ? elapsed/days : 0, finished: today>to, future: today<from};
+}
+function svdBar(pct, mark){
+  const w=Math.max(0, Math.min(100, pct));
+  const col = pct>=100 ? 'var(--green)' : (mark!=null && pct < mark*0.9) ? 'var(--amber)' : 'var(--accent)';
+  return `<div style="position:relative;height:6px;background:var(--border);border-radius:3px;margin:3px 0 6px">
+    <div style="height:100%;width:${w}%;background:${col};border-radius:3px"></div>
+    ${mark!=null&&mark>0&&mark<100?`<div title="Сколько должно быть по сегодняшний день" style="position:absolute;top:-3px;left:${mark}%;width:2px;height:12px;background:var(--text2)"></div>`:''}
+  </div>`;
+}
+function svdPlanTile(pf){
+  const name=svdMonthName(pf.ym);
+  if(!pf.plan){
+    return svdTile('plan','🎯 План месяца','не задан','var(--text3)',
+      `${name}: план выручки и прибыли ещё не введён`,
+      `<div class="svd-s">Введите план, и здесь будет видно, сколько выполнено и успеваем ли к концу месяца.</div>`,
+      'Задать план', '', 'План выручки и операционной прибыли на месяц. Хранится в общих настройках ERP.');
+  }
+  const p=pf.plan, mark = (pf.finished||pf.future) ? null : Math.round(pf.pace*100);
+  const rp = p.revenue>0 ? Math.round(pf.revenue/p.revenue*100) : null;
+  const pp = p.profit>0 ? Math.round(pf.profit/p.profit*100) : null;
+  const val = rp!=null ? rp+'% плана' : (pp!=null ? pp+'% плана' : '—');
+  const col = (rp!=null?rp:pp)>=100 ? 'var(--green)' : (mark!=null && (rp!=null?rp:pp) < mark*0.9) ? 'var(--amber)' : 'var(--accent)';
+  let extra='';
+  if(p.revenue>0) extra+=`<div class="svd-cmp">Выручка: <b>${svdFmt(pf.revenue)}</b> из ${svdFmt(p.revenue)}</div>`+svdBar(rp, mark);
+  if(p.profit)    extra+=`<div class="svd-cmp">Прибыль (операционная): <b style="color:${pf.profit>=0?'inherit':'var(--red)'}">${svdFmt(pf.profit)}</b> из ${svdFmt(p.profit)}</div>`+(p.profit>0?svdBar(pp, mark):'');
+  const sub = pf.future ? `${name} ещё не начался` : pf.finished ? `${name} закончился` : `${name}: прошло ${pf.elapsed} из ${pf.days} дней (${mark}%)`;
+  return svdTile('plan','🎯 План месяца', val, col, sub, extra, 'Изменить план', '',
+    'Выручка и операционная прибыль за месяц — те же цифры, что в P&L. Черта на полосе — сколько должно быть по сегодняшний день, если идти ровно.');
+}
+// Окно ввода плана
+function svdPlanEdit(){
+  const ym=svdPlanYM(), p=mpGet(ym)||{};
+  let box=document.getElementById('svd-plan-modal');
+  if(!box){ box=document.createElement('div'); box.id='svd-plan-modal'; document.body.appendChild(box); }
+  box.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10000;display:flex;align-items:center;justify-content:center';
+  box.innerHTML=`<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:18px 20px;width:340px;max-width:92vw">
+    <div style="font-weight:700;font-size:15px;margin-bottom:12px">План на ${svdMonthName(ym).toLowerCase()}</div>
+    <label class="label" style="display:block;font-size:12px;color:var(--text2)">Выручка, ₸</label>
+    <input id="svd-plan-rev" type="number" min="0" step="1000" value="${p.revenue||''}" style="width:100%;margin:4px 0 10px">
+    <label class="label" style="display:block;font-size:12px;color:var(--text2)">Операционная прибыль, ₸</label>
+    <input id="svd-plan-prof" type="number" step="1000" value="${p.profit||''}" style="width:100%;margin:4px 0 6px">
+    <div style="font-size:11px;color:var(--text3);margin-bottom:12px">Чтобы убрать план месяца, очистите оба поля и сохраните. Другой месяц — выберите его в периоде Сводки.</div>
+    <div id="svd-plan-msg" style="font-size:12px;color:var(--red);margin-bottom:8px"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn btn-ghost btn-sm" onclick="document.getElementById('svd-plan-modal').style.display='none'">Отмена</button>
+      <button class="btn btn-primary btn-sm" onclick="svdPlanEditSave('${ym}')">Сохранить</button>
+    </div>
+  </div>`;
+  setTimeout(()=>{ const i=document.getElementById('svd-plan-rev'); if(i) i.focus(); }, 50);
+}
+async function svdPlanEditSave(ym){
+  const rev=document.getElementById('svd-plan-rev')?.value, prof=document.getElementById('svd-plan-prof')?.value;
+  const msg=await mpSave(ym, rev, prof);
+  const m=document.getElementById('svd-plan-msg');
+  if(msg && m){ m.textContent=msg; setTimeout(()=>{ const b=document.getElementById('svd-plan-modal'); if(b) b.style.display='none'; }, 2500); }
+  else { const b=document.getElementById('svd-plan-modal'); if(b) b.style.display='none'; }
+  if(document.getElementById('page-svodka')?.classList.contains('active')) svdRender();
+}
+
+// ── Предупреждения ───────────────────────────────────────────────
+// level: red — просрочка, перерасход, кассовый разрыв; amber — отстаём от плана, сроки доставки; info — не с чем сравнить
+function svdAlerts(res){
+  const A=[], f=svdFmt, ymName=n=>svdMonthName(n).toLowerCase();
+  // 1. Клиенты просрочили оплату
+  if(res.arOverdue>0) A.push({level:'red', go:'ar', text:`Клиенты просрочили оплату: ${res.arOverdueCount} ${svdPl(res.arOverdueCount,'заказ','заказа','заказов')} на ${f(res.arOverdue)}`+(res.arMaxDays>0?`, самая долгая просрочка ${res.arMaxDays} дн.`:'')});
+  // 2. Мы просрочили оплату поставщикам
+  if(res.suppOverdue>0) A.push({level:'red', go:'supp', text:`Мы просрочили оплату поставщикам: ${res.suppOverdueCount} ${svdPl(res.suppOverdueCount,'поставщик','поставщика','поставщиков')} на ${f(res.suppOverdue)} (срок ${res.suppTerm} дн. с даты ЭСФ)`});
+  // 3. Кассовый разрыв в ближайшие 30 дней
+  const c=res.cal;
+  if(c && c.min<0) A.push({level:'red', go:'cal', text:`В ближайшие 30 дней денег может не хватить: остаток опустится до ${f(c.min)}, дней в минусе: ${c.gap}`});
+  // 4. Перерасход против плана постоянных затрат месяца
+  const pf=res.pf, ym=pf.ym;
+  const rows=(_plFcPlans||[]).filter(r=>String(r.period||'').slice(0,7)===ym && +r.plan>0);
+  if(!rows.length){
+    A.push({level:'info', go:'bep', text:`На ${ymName(ym)} нет плана постоянных расходов, поэтому перерасход сравнивать не с чем`});
+  } else {
+    const byCat={};
+    rows.forEach(r=>{ const k=r.category||r.expense_code||r.name; (byCat[k]=byCat[k]||{name:r.name||k, cat:k, plan:0}).plan+=+r.plan||0; });
+    Object.values(byCat).forEach(x=>{
+      const fact=typeof getFCFact==='function' ? getFCFact(x.cat, ym) : 0;
+      if(fact > x.plan) A.push({level:'red', go:'bep', over:fact-x.plan,
+        text:`Перерасход «${svdEsc(x.name)}»: ${f(fact)} при плане ${f(x.plan)} (+${Math.round((fact-x.plan)/x.plan*100)}%)`});
+    });
+  }
+  // 5. Отстаём от плана выручки и прибыли
+  if(pf.plan && !pf.future){
+    const chk=(fact, plan, nom, gen)=>{
+      if(!(plan>0)) return;
+      const pc=Math.round(fact/plan*100);
+      if(pf.finished){ if(fact<plan) A.push({level:'red', go:'plan', text:`План ${gen} за ${ymName(ym)} не выполнен: ${f(fact)} из ${f(plan)} (${pc}%)`}); return; }
+      if(pf.elapsed>=5 && fact < plan*pf.pace*0.9) A.push({level:'amber', go:'plan',
+        text:`${nom} отстаёт от плана: ${pc}% плана, а прошло ${Math.round(pf.pace*100)}% месяца`});
+    };
+    chk(pf.revenue, pf.plan.revenue, 'Выручка', 'выручки');
+    chk(pf.profit, pf.plan.profit, 'Прибыль', 'прибыли');
+  }
+  // 6. Заказы с прошедшей датой доставки, которые не отгружены и не закрыты
+  if(res.lateDel && res.lateDel.count) A.push({level:'amber', go:null,
+    text:`Дата доставки прошла, а заказ не отгружен: ${res.lateDel.count} ${svdPl(res.lateDel.count,'заказ','заказа','заказов')} (${res.lateDel.sample.join(', ')}${res.lateDel.count>res.lateDel.sample.length?' и др.':''})`});
+  const rank={red:0, amber:1, info:2};
+  return A.sort((a,b)=>rank[a.level]-rank[b.level]);
+}
+function svdPl(n, one, few, many){ const m10=n%10, m100=n%100; return m10===1&&m100!==11?one : m10>=2&&m10<=4&&(m100<12||m100>14)?few : many; }
+function svdLateDeliveries(){
+  const today=svdIso(svdTodayUTC()), late=[];
+  (ordersData||[]).forEach(o=>{
+    if(!o.deliveryDate || o.status==='done' || o.status==='cancelled') return;
+    const iso=parseDMY(o.deliveryDate)||''; if(!iso || iso>=today) return;
+    if(orderClosedReason(o)) return;
+    late.push({num:o.num, iso});
+  });
+  late.sort((a,b)=>a.iso<b.iso?-1:1);
+  return {count:late.length, sample:late.slice(0,3).map(x=>x.num)};
+}
+function svdAlertsHtml(A){
+  if(!A.length) return `<div class="svd-alerts" style="border-left:3px solid var(--green)"><b style="color:var(--green)">✓ Срочных сигналов нет</b> <span style="color:var(--text3)">— просрочек, перерасхода и кассового разрыва не видно.</span></div>`;
+  const dot={red:'var(--red)', amber:'var(--amber)', info:'var(--text3)'};
+  const n=A.filter(a=>a.level!=='info').length;
+  return `<div class="svd-alerts">
+    <div style="font-weight:700;font-size:13px;margin-bottom:6px">⚠️ Требует внимания${n?` (${n})`:''}</div>
+    ${A.map(a=>`<div class="svd-alert${a.go?' svd-alert-go':''}" ${a.go?`role="button" tabindex="0" onclick="svdGo('${a.go}')" onkeydown="if(event.key==='Enter')svdGo('${a.go}')"`:''}>
+      <span style="color:${dot[a.level]};font-size:14px;line-height:1">●</span><span>${a.text}</span>${a.go?'<span style="margin-left:auto;color:var(--text3)">→</span>':''}</div>`).join('')}
+  </div>`;
 }
 
 // ── Общий период: вызывается из showPage, setFinancePeriod, setMoneyPeriod ──
@@ -32755,6 +33130,9 @@ function renderMonthlyPL(){
     {key:'commercialCost',label:'  − Коммерческие расходы',    sign:-1},
     {key:'otherFixed',    label:'  − Аренда, ком. услуги, прочее', sign:-1},
     {key:'ebit',          label:'= EBIT (операционная прибыль)', sign:1, bold:true, sep:true},
+    {key:'loanInterest',  label:'  − Проценты по кредитам',    sign:-1},
+    {key:'incomeTax',     label:'  − Налог на прибыль',        sign:-1},
+    {key:'netProfit',     label:'= Чистая прибыль',            sign:1, bold:true, sep:true},
   ];
 
   const rows = lines.map(ln=>({
@@ -33369,6 +33747,8 @@ function renderPL(){
     {label:'Маржинальность',         value:Math.round(pl.grossMarginPct*100)+'%',
                                      color:pl.grossMarginPct>=.3?'var(--green)':pl.grossMarginPct>=.15?'var(--amber)':'var(--red)'},
     {label:'EBIT (опер. прибыль)',   value:fmt(pl.ebit),          color:pl.ebit>=0?'var(--green)':'var(--red)'},
+    {label:'Чистая прибыль',         value:pl.incomeTaxSource==='none'||pl.incomeTaxSource==='norate'?'— режим налога?':fmt(pl.netProfit),
+                                     color:pl.netProfit>=0?'var(--green)':'var(--red)'},
   ];
   const kpiEl=document.getElementById('pl-kpi-row');
   if(kpiEl) kpiEl.innerHTML=kpis.map(k=>`<div class="pl-kpi">
@@ -33387,7 +33767,11 @@ function renderPL(){
     {label:'  − Налоги на сдельщиков (СО+СН)',  value:-pl.prodTaxes,   note:pl.prodTaxes>0?`расчёт от колонки "Сдельная": СО ${+(SO_RATE*100).toFixed(1)}% + СН ${+(SN_RATE*100).toFixed(1)}% (за вычетом СО)`:'нет данных за период'},
     {label:'  − Коммерческие расходы',         value:-pl.commercialCost, note:pl.commercialCost>0?'статья "Коммерческие"'+(pl.advCommercialCost>0?` (+ ${fmt(pl.advCommercialCost)} из авансовых отчётов)`:''):'—'},
     {label:'  − Аренда, ком. услуги, прочее', value:-pl.otherFixed,   note:({tx:'операции по статье «Хозяйственные»', plan:'проведённый план постоянных затрат за месяцы периода', none:'нет данных за период'}[pl.otherFixedSource]||'')+(pl.advOtherExpense>0?` + ${fmt(pl.advOtherExpense)} из авансовых отчётов`:'')},
-    {label:'= EBIT (операционная прибыль)',    value:pl.ebit,          bold:true, sep:true, big:true},
+    {label:'= EBIT (операционная прибыль)',    value:pl.ebit,          bold:true, sep:true},
+    {label:'  − Проценты по кредитам',         value:-pl.loanInterest, note:pl.loanInterest>0?'статья расходов с процентами по кредиту или займу':'нет статьи «Проценты по кредитам» или операций по ней за период'},
+    {label:'= Прибыль до налога',              value:pl.profitBeforeTax, bold:true, sep:true},
+    {label:'  − Налог на прибыль',             value:-pl.incomeTax,    note:plIncomeTaxNote(pl)},
+    {label:'= Чистая прибыль',                 value:pl.netProfit,     bold:true, sep:true, big:true},
   ];
   const stEl=document.getElementById('pl-statement');
   const _dirView=isDirectorView(); // директору: без колонки «Источник данных», вместо неё значок «оценка»
@@ -33408,7 +33792,7 @@ function renderPL(){
       <td style="text-align:right;font-size:11px;color:var(--accent);padding:6px 4px">${pct(Math.abs(r.value))}</td>
       ${_dirView?'':`<td style="font-size:11px;color:var(--text3);padding:6px 4px">${r.note||''}</td>`}
     </tr>`).join('')}</tbody>
-  </table>`;
+  </table>` + plTaxRegimeHtml(pl);
 
   // ── Выручка по направлениям и категориям, расходы по статьям (помесячно + за год) ─
   renderRevenueByChannel();
@@ -33589,6 +33973,10 @@ function exportPLtoExcel(){
     ['  − Коммерческие расходы', -Math.round(pl.commercialCost), pctR(pl.commercialCost)],
     ['  − Аренда, ком. услуги, прочее', -Math.round(pl.otherFixed), pctR(pl.otherFixed)],
     ['= EBIT (операционная прибыль)', Math.round(pl.ebit), pctR(pl.ebit)],
+    ['  − Проценты по кредитам', -Math.round(pl.loanInterest), pctR(pl.loanInterest)],
+    ['= Прибыль до налога', Math.round(pl.profitBeforeTax), pctR(pl.profitBeforeTax)],
+    ['  − Налог на прибыль ('+plIncomeTaxNote(pl).replace(/⚠️\s*/g,'')+')', -Math.round(pl.incomeTax), pctR(pl.incomeTax)],
+    ['= Чистая прибыль', Math.round(pl.netProfit), pctR(pl.netProfit)],
     [],
     ['Дебиторская задолженность (заказы в работе)', Math.round(pl.ar||0)],
   ];
@@ -39028,27 +39416,11 @@ let _cacheLoaded_realiz = false;
 async function loadRealizationsFromDB(){
   if(_cacheLoaded_realiz && realizationsData.length > 0) return true;
   try {
-    const pageSize = 1000;
-    // Грузим первую страницу
-    const page0 = await sbFetch('realizations',
-      `select=*&order=doc_date.desc&limit=${pageSize}&offset=0`);
-    if(!page0 || page0.length===0){
+    // Все страницы одновременно; раньше читалось не больше 5000 строк
+    const all = await sbFetchPagesFast('realizations', 'select=*&order=doc_date.desc,id.asc', 1000, {offset:true});
+    if(!all.length){
       _cacheLoaded_realiz = true;
       return true;
-    }
-    let all = [...page0];
-    // Если есть ещё — грузим параллельно
-    if(page0.length === pageSize){
-      const offsets = [];
-      for(let off=pageSize; off<5000; off+=pageSize) offsets.push(off);
-      const pages = await Promise.all(offsets.map(off=>
-        sbFetch('realizations', `select=*&order=doc_date.desc&limit=${pageSize}&offset=${off}`)
-      ));
-      for(const page of pages){
-        if(!page || page.length===0) break;
-        all = all.concat(page);
-        if(page.length < pageSize) break;
-      }
     }
     // Дедупликация по id
     const seen = new Set();
@@ -40108,6 +40480,8 @@ function periodLabel(){
 function showLoading(title='Загрузка данных...', sub=''){
   const el = document.getElementById('loading-overlay');
   if(!el) return;
+  // На Сводке свой ход загрузки — общее окно поверх экрана не показываем
+  if(window._svdLoad && !window._svdLoad.finished && document.getElementById('page-svodka')?.classList.contains('active')) return;
   el.style.display='flex';
   document.getElementById('loading-title').textContent=title;
   document.getElementById('loading-sub').textContent=sub;
