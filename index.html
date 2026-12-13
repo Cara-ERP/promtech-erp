@@ -2855,6 +2855,7 @@ window.onerror = function(msg, src, line, col){
         <div class="tab" onclick="showMrpTab('board',this)">🗂 Доска этапов</div>
         <div class="tab" onclick="showMrpTab('techcards',this)">📐 Технологические карты</div>
         <div class="tab" onclick="showMrpTab('workload',this)">📊 Загрузка цехов</div>
+        <div class="tab" onclick="showMrpTab('facades',this)">🪟 Фасады и детали</div>
         <div class="tab" onclick="showMrpTab('worklog',this)">📅 Журнал работ</div>
       </div>
 
@@ -2901,7 +2902,7 @@ window.onerror = function(msg, src, line, col){
       <!-- TAB: Производственная доска -->
       <div class="mrp-tab active" id="mrp-shopfloor">
         <div class="section-header" style="margin-bottom:14px">
-          <div style="font-size:13px;color:var(--text3)">Выберите вид деятельности вкладкой, ниже — операции по товарам.</div>
+          <div style="font-size:13px;color:var(--text3)">Выберите вид деятельности вкладкой, ниже — этапы по товарам.</div>
           <button class="btn btn-ghost btn-sm" onclick="tcAssignOpen()" title="Проставить техкарту изделиям, у которых её нет">🧩 Назначить тех. карты</button>
         </div>
         <div class="tabs" id="sf-shop-tabs">
@@ -2910,7 +2911,7 @@ window.onerror = function(msg, src, line, col){
           <div class="tab" onclick="showShopTab('Кровать',this)">Кровать <span class="kanban-count" id="sf-count-Кровать">0</span></div>
           <div class="tab" onclick="showShopTab('Мягкая мебель',this)">Мягкая мебель <span class="kanban-count" id="sf-count-Мягкая_мебель">0</span></div>
           <div class="tab" onclick="showShopTab('Корпусная мебель',this)">Корпусная мебель <span class="kanban-count" id="sf-count-Корпусная_мебель">0</span></div>
-          <div class="tab" onclick="showShopTab('__none__',this)" title="Товары и операции, которым ещё не назначен вид деятельности">❓ Без вида <span class="kanban-count" id="ops-count-none">0</span></div>
+          <div class="tab" onclick="showShopTab('__none__',this)" title="Товары и этапы, которым ещё не назначен вид деятельности">❓ Без вида <span class="kanban-count" id="ops-count-none">0</span></div>
           <div class="tab" onclick="showShopTab('Корпусная мебель с установкой',this)">С установкой <span class="kanban-count" id="sf-count-Корпусная_мебель_с_установкой">0</span></div>
         </div>
         <div id="shopfloor-board-wrap" style="overflow:auto;max-height:70vh;display:none">   <!-- доска скрыта: оставлена только таблица «Операции по товарам» -->
@@ -2920,7 +2921,7 @@ window.onerror = function(msg, src, line, col){
 
         <div class="card" style="margin-top:20px" id="ops-matrix-card">
           <div class="card-header" style="flex-wrap:wrap;gap:8px">
-            <span class="card-title">📊 Операции по товарам — «<span id="ops-cat-name">Стул</span>»</span>
+            <span class="card-title">📊 Этапы по товарам — «<span id="ops-cat-name">Стул</span>»</span>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <div style="display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden">
                 <button class="btn btn-sm" id="ops-btn-done" onclick="opsSetView('done')" style="border-radius:0">✅ Завершённые</button>
@@ -2976,7 +2977,7 @@ window.onerror = function(msg, src, line, col){
             <button class="btn btn-sm" id="brd-tc-yes" onclick="brdSetTc('yes')" style="border-radius:0">С техкартой</button>
             <button class="btn btn-sm" id="brd-tc-no" onclick="brdSetTc('no')" style="border-radius:0">Без техкарты</button>
           </div>
-          <button class="btn btn-ghost btn-sm" onclick="brdGoOps()" title="Открыть вкладку «Производство» (таблица операций по товарам) с теми же видом деятельности и признаком продажи">📊 Операции по товарам →</button>
+          <button class="btn btn-ghost btn-sm" onclick="brdGoOps()" title="Открыть вкладку «Производство» (таблица этапов по товарам) с теми же видом деятельности и признаком продажи">📊 Этапы по товарам →</button>
           <button class="btn btn-ghost btn-sm" onclick="initBoard()">🔄</button>
         </div>
         <div class="tabs" id="brd-acts" style="margin-bottom:10px"></div>
@@ -3108,6 +3109,17 @@ window.onerror = function(msg, src, line, col){
           <thead><tr><th>Срочность</th><th>Заказ</th><th>Товар</th><th>Цех(а) / бригада</th><th>Срок</th></tr></thead>
           <tbody id="workload-tbody"></tbody>
         </table>
+      </div>
+
+      <!-- TAB: Фасады и детали — спецификация модели (SKY/ANY/AIR), раскрой, потребность в МДФ и стекле, выпуск -->
+      <div class="mrp-tab" id="mrp-facades" style="display:none">
+        <div class="tabs" id="fd-subtabs" style="margin-bottom:12px">
+          <div class="tab active" data-sub="specs" onclick="fdSub('specs')">📐 Спецификации моделей</div>
+          <div class="tab" data-sub="cut" onclick="fdSub('cut')">🪚 Раскрой по заказам</div>
+          <div class="tab" data-sub="need" onclick="fdSub('need')">📦 Потребность в материалах</div>
+          <div class="tab" data-sub="cfg" onclick="fdSub('cfg')">⚙️ Правила</div>
+        </div>
+        <div id="fd-body"></div>
       </div>
 
       <!-- TAB: Журнал работ — построчно по проведённым этапам за выбранный
@@ -3540,6 +3552,20 @@ window.onerror = function(msg, src, line, col){
       </div>
     </div>
 
+    <div class="modal-overlay" id="fdSpecModal">
+      <div class="modal" style="max-width:1100px;width:96vw;max-height:92vh;overflow-y:auto">
+        <div class="modal-header">
+          <span class="modal-title" id="fd-spec-title">📐 Спецификация модели</span>
+          <button class="modal-close" onclick="closeModal('fdSpecModal')">✕</button>
+        </div>
+        <div id="fd-spec-body"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap">
+          <button class="btn btn-ghost btn-sm" id="fd-btn-del" style="color:var(--red);margin-right:auto" onclick="fdDeleteSpec()">🗑 Удалить спецификацию</button>
+          <button class="btn btn-ghost" onclick="fdSave(false)">💾 Сохранить черновик</button>
+          <button class="btn btn-primary" onclick="fdSave(true)">✅ Сохранить, проверено</button>
+        </div>
+      </div>
+    </div>
     <div class="modal-overlay" id="semiRelModal">
       <div class="modal" style="max-width:860px;max-height:90vh;overflow-y:auto">
         <div class="modal-header">
@@ -3554,7 +3580,7 @@ window.onerror = function(msg, src, line, col){
           <div class="form-row" style="grid-column:1/-1"><label class="label">Примечание</label><input id="sr-note" type="text" placeholder="Партия, смена…"></div>
         </div>
         <table class="data-table" style="margin-bottom:8px">
-          <thead><tr><th>Полуфабрикат / деталь</th><th>Операция</th><th>Кол-во</th><th title="Снимите галочку, если деталь только оплачивается и на складе её считать не нужно">На склад</th><th>Расценка ₸/шт</th><th>Кто делал</th><th style="text-align:right">Сумма ₸</th><th></th></tr></thead>
+          <thead><tr><th>Полуфабрикат / деталь</th><th>Этап</th><th>Кол-во</th><th title="Снимите галочку, если деталь только оплачивается и на складе её считать не нужно">На склад</th><th>Расценка ₸/шт</th><th>Кто делал</th><th style="text-align:right">Сумма ₸</th><th></th></tr></thead>
           <tbody id="sr-rows"></tbody>
         </table>
         <datalist id="sr-items-list"></datalist>
@@ -8053,11 +8079,11 @@ window.onerror = function(msg, src, line, col){
       <div class="section-header">
         <div>
           <div class="section-title">Журнал выработки</div>
-          <div class="section-sub">Кто, какую операцию и по каким заказам выполнил за месяц. Сумма идёт в сдельную оплату сотрудника.</div>
+          <div class="section-sub">Кто, какой этап и по каким заказам выполнил за месяц. Сумма идёт в сдельную оплату сотрудника.</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <input id="ejp-month" type="month" style="width:auto" onchange="ejpRender()">
-          <input id="ejp-q" type="search" placeholder="🔍 Сотрудник / операция" style="width:200px;font-size:13px" oninput="ejpRender()">
+          <input id="ejp-q" type="search" placeholder="🔍 Сотрудник / этап" style="width:200px;font-size:13px" oninput="ejpRender()">
           <button class="btn btn-ghost btn-sm" onclick="ewOpen()">👤 Выработка сотрудника за месяц</button>
           <button class="btn btn-primary btn-sm" onclick="ejpNew()">＋ Новый журнал</button>
         </div>
@@ -8120,9 +8146,9 @@ window.onerror = function(msg, src, line, col){
 
     <div class="modal-overlay" id="prModal">
       <div class="modal" style="max-width:860px;width:96vw">
-        <div class="modal-header"><div class="modal-title">💰 Расценки: операция × изделие</div><button class="modal-close" onclick="prClose()">✕</button></div>
-        <div class="section-sub" style="margin-bottom:8px;line-height:1.5">Расценка за 1 шт по операции для конкретного изделия. При применении технологической карты расценка этапа берётся отсюда (название этапа должно совпадать с названием операции). Если для изделия расценки нет, остаётся расценка из техкарты.</div>
-        <div class="tabs" style="margin-bottom:8px"><div class="tab active" id="pr-tab-op" onclick="prSetMode('op')">По операции</div><div class="tab" id="pr-tab-item" onclick="prSetMode('item')">По изделию</div></div>
+        <div class="modal-header"><div class="modal-title">💰 Расценки: этап × изделие</div><button class="modal-close" onclick="prClose()">✕</button></div>
+        <div class="section-sub" style="margin-bottom:8px;line-height:1.5">Расценка за 1 шт по этапу для конкретного изделия. При применении технологической карты расценка этапа берётся отсюда (название этапа в техкарте должно совпадать с названием этапа здесь). Если для изделия расценки нет, остаётся расценка из техкарты.</div>
+        <div class="tabs" style="margin-bottom:8px"><div class="tab active" id="pr-tab-op" onclick="prSetMode('op')">По этапу</div><div class="tab" id="pr-tab-item" onclick="prSetMode('item')">По изделию</div></div>
         <div id="pr-body"></div>
         <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:10px">
           <span id="pr-dirty" style="font-size:12px;color:var(--amber)"></span>
@@ -8136,10 +8162,10 @@ window.onerror = function(msg, src, line, col){
       <div class="modal" style="max-width:1000px;width:97vw">
         <div class="modal-header"><div class="modal-title">📒 Выработка по заказам — сотрудник за месяц</div><button class="modal-close" onclick="ejClose()">✕</button></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
-          <button class="btn btn-primary btn-sm" onclick="ejNew()" title="Очистить поля и выбрать другого сотрудника / операцию">＋ Новый журнал</button>
+          <button class="btn btn-primary btn-sm" onclick="ejNew()" title="Очистить поля и выбрать другого сотрудника / этап">＋ Новый журнал</button>
           <label style="font-size:11px;color:var(--text3)">Сотрудник<br><input id="ej-emp" list="ej-emp-list" placeholder="выберите или впишите…" style="font-size:13px;width:220px" onchange="ejLoad()"></label><datalist id="ej-emp-list"></datalist>
           <label style="font-size:11px;color:var(--text3)">Месяц<br><input id="ej-month" type="month" style="font-size:13px;width:auto" onchange="ejLoad()"></label>
-          <label style="font-size:11px;color:var(--text3)">Операция<br><select id="ej-op" style="font-size:13px;width:auto;max-width:240px" onchange="ejOpChange(this)"></select></label>
+          <label style="font-size:11px;color:var(--text3)">Этап<br><select id="ej-op" style="font-size:13px;width:auto;max-width:240px" onchange="ejOpChange(this)"></select></label>
           <span id="ej-state"></span>
         </div>
         <div id="ej-list" style="margin-bottom:10px"></div>
@@ -8387,11 +8413,11 @@ window.onerror = function(msg, src, line, col){
       <!-- ТАРИФЫ -->
       <div id="hr-tab-tariffs" style="display:none">
         <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center">
-          <span style="font-size:13px;color:var(--text2)">Тарифная сетка — ставки за операцию (₸/шт):</span>
-          <button class="btn btn-ghost btn-sm" onclick="addTariffRow()">+ Добавить операцию</button>
+          <span style="font-size:13px;color:var(--text2)">Тарифная сетка — ставки за этап (₸/шт):</span>
+          <button class="btn btn-ghost btn-sm" onclick="addTariffRow()">+ Добавить этап</button>
         </div>
         <table class="data-table" style="max-width:600px">
-          <thead><tr><th>Операция</th><th>Разряд</th><th>Ставка ₸/шт</th><th></th></tr></thead>
+          <thead><tr><th>Этап</th><th>Разряд</th><th>Ставка ₸/шт</th><th></th></tr></thead>
           <tbody id="tariff-tbody"></tbody>
         </table>
       </div>
@@ -9113,7 +9139,7 @@ window.onerror = function(msg, src, line, col){
           <div style="font-size:22px;font-weight:700;color:var(--accent)" id="pw-kpi-fot">₸0</div>
         </div>
         <div class="card" style="padding:14px 16px">
-          <div style="font-size:11px;color:var(--text3);margin-bottom:4px">📦 Всего операций</div>
+          <div style="font-size:11px;color:var(--text3);margin-bottom:4px">📦 Всего этапов</div>
           <div style="font-size:22px;font-weight:700" id="pw-kpi-ops">0</div>
         </div>
         <div class="card" style="padding:14px 16px">
@@ -9153,7 +9179,7 @@ window.onerror = function(msg, src, line, col){
             <th style="width:32px">#</th>
             <th>Сотрудник</th>
             <th>Цех / Вид деятельности</th>
-            <th style="text-align:right">Операций (шт)</th>
+            <th style="text-align:right">Этапов (шт)</th>
             <th style="text-align:right">План</th>
             <th style="min-width:120px">Прогресс</th>
             <th style="text-align:right">Начислено</th>
@@ -9171,7 +9197,7 @@ window.onerror = function(msg, src, line, col){
         </div>
         <table class="data-table">
           <thead><tr>
-            <th>Дата</th><th>Операция</th><th>Заказ</th>
+            <th>Дата</th><th>Этап</th><th>Заказ</th>
             <th style="text-align:right">Кол-во</th>
             <th style="text-align:right">Ставка ₸/шт</th>
             <th style="text-align:right;color:var(--green)">Сумма</th>
@@ -9184,11 +9210,11 @@ window.onerror = function(msg, src, line, col){
       <div class="card" style="padding:0">
         <div style="padding:12px 16px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border)">
           <span style="font-weight:600">⚙️ Тарифная сетка</span>
-          <button class="btn btn-ghost btn-sm" onclick="addTariffRow()">+ Операция</button>
+          <button class="btn btn-ghost btn-sm" onclick="addTariffRow()">+ Этап</button>
         </div>
         <table class="data-table">
           <thead><tr>
-            <th>Операция</th><th>Этап</th>
+            <th>Этап</th><th>Стадия</th>
             <th style="text-align:center">Разряд</th>
             <th style="text-align:right">Ставка (₸/шт)</th><th></th>
           </tr></thead>
@@ -9567,7 +9593,7 @@ window.onerror = function(msg, src, line, col){
     </div>
     <div id="wage-form-error" style="color:var(--red);font-size:13px;margin-bottom:8px;min-height:18px"></div>
     <div class="form-row cols-2"><div><label class="label">Сотрудник</label><select id="wage-emp"></select></div><div><label class="label">Дата</label><input id="wage-date" type="date"></div></div>
-    <div class="form-row cols-2"><div><label class="label">Операция</label><select id="wage-op" onchange="calcWage()"></select></div><div><label class="label">Количество (шт)</label><input type="number" placeholder="0" id="wage-qty" min="1" oninput="calcWage()"></div></div>
+    <div class="form-row cols-2"><div><label class="label">Этап</label><select id="wage-op" onchange="calcWage()"></select></div><div><label class="label">Количество (шт)</label><input type="number" placeholder="0" id="wage-qty" min="1" oninput="calcWage()"></div></div>
     <div style="background:var(--bg3);border-radius:8px;padding:14px;margin:12px 0;text-align:center">
       <div style="font-size:12px;color:var(--text3)">Начислено</div>
       <div style="font-size:28px;font-family:'IBM Plex Mono',monospace;font-weight:500;color:var(--green)" id="wage-calc">₸0</div>
@@ -19142,7 +19168,7 @@ async function brgSetFlag(k,on){
   if(!on){
     const has=k==='ops'?jobs.filter(j=>j.op):jobs.filter(j=>j.pct!=null&&j.pct!=='');
     if(has.length){
-      if(!confirm((k==='ops'?'В таблице есть заполненные операции (':'В таблице есть индивидуальные проценты (')+has.length+' строк). Если убрать галочку, они будут очищены'+(k==='pct'?' и у всех изделий станет общий процент':'')+'. Продолжить?')){ renderBrigades(); return; }
+      if(!confirm((k==='ops'?'В таблице есть заполненные этапы (':'В таблице есть индивидуальные проценты (')+has.length+' строк). Если убрать галочку, они будут очищены'+(k==='pct'?' и у всех изделий станет общий процент':'')+'. Продолжить?')){ renderBrigades(); return; }
       has.forEach(j=>{ if(k==='ops') j.op=''; else delete j.pct; }); brgSyncPool(); brgMarkDirty();
     }
   }
@@ -19309,11 +19335,11 @@ function brgJobsHtml(){
     '<datalist id="brg-op-list">'+brgStageNames().map(n=>'<option value="'+E(n)+'"></option>').join('')+'</datalist>'+
     '<datalist id="brg-stage-list">'+brgStageNames().map(n=>'<option value="'+E(n)+'"></option>').join('')+'</datalist>'+
     '<datalist id="brg-ord-list">'+ords.map(o=>'<option value="'+E(o.num)+'">'+E(o.customer||'')+'</option>').join('')+'</datalist>'+
-    '<label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:8px;padding:6px 10px;border:1px solid var(--border);border-radius:8px" title="При проведении расчёта изделия из журнала будут оприходованы на «Склад полуфабрикатов» и появятся в журнале выпуска. Для работ и операций снимите галочку в их строке."><input type="checkbox" style="width:auto;margin:0"'+(_brg.stockAll?' checked':'')+dis+' onchange="brgStockAll(this.checked)"> <b>Изделия этого журнала — на Склад полуфабрикатов</b> <span style="color:var(--text3)">(одна галочка на весь журнал; работы и операции отметьте в строке как «не на склад»)</span></label>'+
+    '<label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:8px;padding:6px 10px;border:1px solid var(--border);border-radius:8px" title="При проведении расчёта изделия из журнала будут оприходованы на «Склад полуфабрикатов» и появятся в журнале выпуска. Для работ и этапов снимите галочку в их строке."><input type="checkbox" style="width:auto;margin:0"'+(_brg.stockAll?' checked':'')+dis+' onchange="brgStockAll(this.checked)"> <b>Изделия этого журнала — на Склад полуфабрикатов</b> <span style="color:var(--text3)">(одна галочка на весь журнал; работы и этапы отметьте в строке как «не на склад»)</span></label>'+
     '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px;padding:6px 10px;border:1px dashed var(--border);border-radius:8px"><b>Особенности этой бригады:</b>'+
-      '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Показывает колонку «Операция» и кнопку ⧉ — одно изделие можно вводить несколько раз (спинка, сидушка…). Обычно нужно столярному цеху."><input type="checkbox" style="width:auto;margin:0"'+(fOp?' checked':'')+dis+' onchange="brgSetFlag(\'ops\',this.checked)"> Есть услуги / операции по изделиям</label>'+
+      '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Показывает колонку «Этап» и кнопку ⧉ — одно изделие можно вводить несколько раз (спинка, сидушка…). Обычно нужно столярному цеху."><input type="checkbox" style="width:auto;margin:0"'+(fOp?' checked':'')+dis+' onchange="brgSetFlag(\'ops\',this.checked)"> Есть услуги / этапы по изделиям</label>'+
       '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Показывает колонку «% в пул»: у разных изделий свой процент (например 10% и 13%). Обычно нужно мягкой мебели. Без галочки у всех изделий общий процент."><input type="checkbox" style="width:auto;margin:0"'+(fPct?' checked':'')+dis+' onchange="brgSetFlag(\'pct\',this.checked)"> Разные % по изделиям</label></div>'+
-    '<div style="overflow-x:auto"><table class="data-table" style="min-width:'+(700+(fOp?150:0)+(fPct?100:0))+'px"><thead><tr><th style="min-width:120px">Заказ</th><th style="min-width:260px">Изделие</th>'+(fOp?'<th title="Какую операцию делала бригада по этому изделию: спинка, сидушка и т. д. Одно изделие можно вводить несколько раз — кнопка ⧉">Операция</th>':'')+'<th style="text-align:right;width:80px">Кол-во</th><th style="text-align:right;width:120px" title="Цена для расчёта сдельной (не цена продажи)">Цена для ЗП, ₸</th><th style="text-align:right">Сумма, ₸</th>'+(fPct?'<th style="text-align:right;width:90px" title="Какая доля суммы изделия идёт в пул бригады. Пусто — общий процент (100 − «минус, %»). Например 10 или 13.">% в пул</th>':'')+'<th style="text-align:right">В пул, ₸</th><th title="Перенести строку в другой месяц">Месяц</th><th></th></tr></thead><tbody>';
+    '<div style="overflow-x:auto"><table class="data-table" style="min-width:'+(700+(fOp?150:0)+(fPct?100:0))+'px"><thead><tr><th style="min-width:120px">Заказ</th><th style="min-width:260px">Изделие</th>'+(fOp?'<th title="Какой этап делала бригада по этому изделию: спинка, сидушка и т. д. Одно изделие можно вводить несколько раз — кнопка ⧉">Этап</th>':'')+'<th style="text-align:right;width:80px">Кол-во</th><th style="text-align:right;width:120px" title="Цена для расчёта сдельной (не цена продажи)">Цена для ЗП, ₸</th><th style="text-align:right">Сумма, ₸</th>'+(fPct?'<th style="text-align:right;width:90px" title="Какая доля суммы изделия идёт в пул бригады. Пусто — общий процент (100 − «минус, %»). Например 10 или 13.">% в пул</th>':'')+'<th style="text-align:right">В пул, ₸</th><th title="Перенести строку в другой месяц">Месяц</th><th></th></tr></thead><tbody>';
   (m.jobs||[]).forEach((j,i)=>{
     const o=(ordersData||[]).find(x=>x.num===j.order);
     let itemCell;
@@ -19322,7 +19348,7 @@ function brgJobsHtml(){
         o.items.map((it,k)=>'<option value="'+k+'"'+(j.itemIdx===k?' selected':'')+'>'+(k+1)+'. '+E(it.name)+' ×'+(it.qty||1)+'</option>').join('')+'</select>';
     } else itemCell='<input type="text" value="'+E(j.item||'')+'" placeholder="Изделие" style="width:100%;min-width:240px;font-size:12px"'+dis+' onchange="brgJobText('+i+',this.value)">';
     h+='<tr><td><input list="brg-ord-list" type="text" value="'+E(j.order||'')+'" title="'+E((j.order||'')+(o&&o.customer?' — '+o.customer:''))+'" placeholder="МО-…" style="width:120px;font-size:12px"'+dis+' onchange="brgJobOrder('+i+',this.value)">'+(o?'<div style="font-size:11px;color:var(--text3)">'+E(o.customer||'')+'</div>':'')+(j.marked?'<div style="font-size:11px;color:var(--green)">✓ в листе '+E(String(j.marked).split('-').reverse().join('.'))+'</div>':'')+'</td>'+
-      '<td>'+itemCell+(j.wh?'<div style="font-size:11px;color:var(--green)">✓ на складе полуфабрикатов ×'+E(j.wh.qty)+'</div>':(_brg.stockAll?'<label style="font-size:11px;color:var(--text3);display:inline-flex;gap:4px;align-items:center;margin-top:2px" title="Снимите галочку для работы / операции, которая не изделие"><input type="checkbox" style="width:auto;margin:0"'+(j.stock?' checked':'')+dis+' onchange="brgJobStock('+i+',this.checked)"> на склад</label>':''))+'</td>'+
+      '<td>'+itemCell+(j.wh?'<div style="font-size:11px;color:var(--green)">✓ на складе полуфабрикатов ×'+E(j.wh.qty)+'</div>':(_brg.stockAll?'<label style="font-size:11px;color:var(--text3);display:inline-flex;gap:4px;align-items:center;margin-top:2px" title="Снимите галочку для работы / этапа, который не изделие"><input type="checkbox" style="width:auto;margin:0"'+(j.stock?' checked':'')+dis+' onchange="brgJobStock('+i+',this.checked)"> на склад</label>':''))+'</td>'+
       (fOp?'<td><input list="brg-op-list" type="text" value="'+E(j.op||'')+'" placeholder="напр. спинка" style="width:130px;font-size:12px"'+dis+' onchange="brgJobOp('+i+',this.value)"></td>':'')+
       '<td style="text-align:right"><input type="text" inputmode="decimal" value="'+(j.qty||'')+'" style="width:60px;text-align:right"'+dis+' onchange="brgJobQty('+i+',this.value)"></td>'+
       '<td style="text-align:right"><input type="text" inputmode="decimal" value="'+(j.price||'')+'" placeholder="0" style="width:100px;text-align:right"'+dis+' onchange="brgJobPrice('+i+',this.value)"></td>'+
@@ -19330,7 +19356,7 @@ function brgJobsHtml(){
       (fPct?'<td style="text-align:right"><input type="text" inputmode="decimal" value="'+(j.pct==null||j.pct===''?'':j.pct)+'" placeholder="'+(Math.round(brgJobShare(m,{})*1000)/10)+'" style="width:64px;text-align:right"'+dis+' onchange="brgJobPct('+i+',this.value)"></td>':'')+
       '<td id="brg-jq-'+i+'" style="text-align:right;font-family:monospace"></td>'+
       '<td><input type="month" value="'+E(m.period)+'" title="Выберите другой месяц — строка переедет туда" style="font-size:12px;width:130px"'+dis+' onchange="brgJobMonth('+i+',this.value)"></td>'+
-      '<td style="white-space:nowrap">'+(ed?(fOp?'<span style="cursor:pointer;margin-right:8px" title="Ещё одна операция по этому же изделию" onclick="brgJobDup('+i+')">⧉</span>':'')+'<span style="cursor:pointer;color:var(--red)" onclick="brgJobDel('+i+')">✕</span>':'')+'</td></tr>';
+      '<td style="white-space:nowrap">'+(ed?(fOp?'<span style="cursor:pointer;margin-right:8px" title="Ещё один этап по этому же изделию" onclick="brgJobDup('+i+')">⧉</span>':'')+'<span style="cursor:pointer;color:var(--red)" onclick="brgJobDel('+i+')">✕</span>':'')+'</td></tr>';
   });
  if(ed) h+='<tr><td colspan="'+nCols+'" style="background:var(--surface2,rgba(127,127,127,.06))"><input id="brg-new-order" list="brg-ord-list" type="text" placeholder="＋ Введите № заказа и нажмите Enter — добавятся все его изделия" style="width:100%;max-width:520px;font-size:12px" onchange="brgJobNewOrder(this.value)"> <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;white-space:nowrap" title="Для любого заказа показывать список изделий с галочками (в заказах больше '+PICK_LIMIT+' позиций список показывается всегда)"><input id="brg-pick-always" type="checkbox" style="width:auto;margin:0"'+(_brg.pickAlways?' checked':'')+' onchange="_brg.pickAlways=this.checked"> выбирать изделия вручную</label> <button class="btn btn-ghost btn-sm" onclick="brgJobAdd()">＋ Пустая строка</button></td></tr>';
   if(!(m.jobs||[]).length) h+='<tr><td colspan="'+nCols+'" style="text-align:center;color:var(--text3);padding:14px">Нажмите «＋ Заказ / изделие» и впишите номер заказа — подставятся все его изделия, лишние удалите кнопкой ✕. Проставьте цены для ЗП.</td></tr>';
@@ -19385,7 +19411,7 @@ function brgSetMode(i,v){
 function brgSetSalary(i,v){ _brg.month.rows[i].salary = _brgNum(v); brgMarkDirty(); brgRefresh(); }
 function brgSetPool(v){ _brg.month.pool = _brgNum(v); brgMarkDirty(); brgRefresh(); }
 function brgSetExtra(v){ _brg.month.extra = _brgNum(v); brgMarkDirty(); brgRefresh(); }
-function brgStageNames(){ const set=new Set(); try{ Object.values(prodProgress||{}).forEach(p=>(p.stages||[]).forEach(x=>{ if(x.stage) set.add(String(x.stage).trim()); })); }catch(e){} try{ (techCardsData||[]).forEach(c=>(c.stages||[]).forEach(t=>{ if(t.name) set.add(String(t.name).trim()); })); }catch(e){} return [...set].sort(); }
+function brgStageNames(){ const set=new Set(); try{ Object.values(prodProgress||{}).forEach(p=>(p.stages||[]).forEach(x=>{ if(x.stage) set.add(String(x.stage).trim()); })); }catch(e){} try{ (techCardsData||[]).forEach(c=>(c.stages||[]).forEach(t=>{ if(t.name) set.add(String(t.name).trim()); })); }catch(e){} try{ if(typeof wsAllOpNames==='function') wsAllOpNames().forEach(n=>{ if(n) set.add(String(n).trim()); }); }catch(e){} return [...set].sort(); }
 function brgSetStageName(v){ v=String(v||'').trim(); (_brg.month.jobs||[]).forEach(j=>{ if(v) j.stageName=v; else delete j.stageName; }); brgMarkDirty(); }
 function brgSetNote(v){ _brg.month.note = v; brgMarkDirty(); }
 function brgSetDays(i,v){ _brg.month.rows[i].days = _brgNum(v); brgMarkDirty(); brgRefresh(); }
@@ -19761,7 +19787,7 @@ function printBrigade(){
   const sheetHtml=sheet ? `<h3>Основание пула — выполненные работы за ${E(per)}</h3><table><thead><tr><th>Дата</th><th>Заказ</th><th>Изделие</th><th>Этап</th><th class="r">Сумма в пул</th></tr></thead><tbody>${
     sheet.map(x=>`<tr><td>${E(String(x.date||'').split('-').reverse().join('.'))}</td><td>${E(x.order)}</td><td>${E(x.item)}</td><td>${E(x.stage)}</td><td class="r">${f(x.share)}</td></tr>`).join('')
   }<tr class="tot"><td colspan="4">Итого</td><td class="r">${f(sheet.reduce((t,x)=>t+(+x.share||0),0))}</td></tr></tbody></table>` : '';
-  const jobsHtml=((m.jobs||[]).length) ? `<h3>${m.pool_source==='orders'?'Основание пула — выполненные':'Выполненные'} заказы за ${E(per)}</h3><table><thead><tr><th>Заказ</th><th>Изделие</th>${brgFlags(m).ops?'<th>Операция</th>':''}<th class="r">Кол-во</th><th class="r">Цена для ЗП, ₸</th><th class="r">Сумма, ₸</th>${m.pool_source==='orders'?'<th class="r">% в пул</th><th class="r">В пул, ₸</th>':''}</tr></thead><tbody>${
+  const jobsHtml=((m.jobs||[]).length) ? `<h3>${m.pool_source==='orders'?'Основание пула — выполненные':'Выполненные'} заказы за ${E(per)}</h3><table><thead><tr><th>Заказ</th><th>Изделие</th>${brgFlags(m).ops?'<th>Этап</th>':''}<th class="r">Кол-во</th><th class="r">Цена для ЗП, ₸</th><th class="r">Сумма, ₸</th>${m.pool_source==='orders'?'<th class="r">% в пул</th><th class="r">В пул, ₸</th>':''}</tr></thead><tbody>${
     m.jobs.map(j=>`<tr><td>${E(j.order)}</td><td>${E(j.item)}</td>${brgFlags(m).ops?`<td>${E(j.op||'')}</td>`:''}<td class="r">${j.qty}</td><td class="r">${f(j.price)}</td><td class="r">${f((+j.qty||0)*(+j.price||0))}</td>${m.pool_source==='orders'?`<td class="r">${Math.round(brgJobShare(m,j)*1000)/10}%</td><td class="r">${f(brgJobPool(m,j))}</td>`:''}</tr>`).join('')
   }<tr class="tot"><td colspan="${4+(brgFlags(m).ops?1:0)}">Итого</td><td class="r">${f(brgJobsTotal(m))}</td>${m.pool_source==='orders'?`<td></td><td class="r">${f(brgJobsStep1(m))}</td>`:''}</tr></tbody></table>` : '';
   const html=`<!doctype html><html><head><meta charset="utf-8"><title>Расчёт бригады ${E(b.name)} — ${E(per)}</title><style>
@@ -19927,7 +19953,7 @@ mrp: { title:'Производство',
    orders:{ name:'Производственные заказы', what:'Все товарные позиции, находящиеся в производстве.',
      how:['Фильтры «Все позиции / В очереди / В работе / Готово» меняют список. Поиск — по товару или номеру заказа.','«📥 Задания (Excel)» выгружает задания для цехов. «📤 Загрузить факт» загружает файл с фактом выполнения.'] },
    shopfloor:{ name:'🏭 Производство', what:'Отчёт по выработке в разрезе вида деятельности (Стул, Стол, Кровать, Мягкая мебель, Корпусная мебель).',
-     how:['Переключайте вид деятельности вкладками. «📥 Выгрузить в Excel» сохраняет отчёт.','📊 «Операции по товарам»: переключатель «✅ Завершённые / 🛠 Незавершённые». Завершённые — отправленные покупателю товары с операциями в выбранном месяце. Незавершённые — товары, которые ещё не ушли; пустая ячейка значит, что операцию товар ещё не проходил. В ячейке: исполнитель (или бригада), дата, количество.'] },
+     how:['Переключайте вид деятельности вкладками. «📥 Выгрузить в Excel» сохраняет отчёт.','📊 «Этапы по товарам»: переключатель «✅ Завершённые / 🛠 Незавершённые». Завершённые — отправленные покупателю товары с этапами в выбранном месяце. Незавершённые — товары, которые ещё не ушли; пустая ячейка значит, что этот этап товар ещё не проходил. В ячейке: исполнитель (или бригада), дата, количество.'] },
    worksheet:{ name:'📋 Рабочий лист производства', what:'Главный рабочий экран цеха: по каждой позиции заказа — цех, этапы, исполнители, материалы, техкарта и статус.',
      how:['В открытой позиции кнопка «📐 Заполнить по техкарте» создаёт сразу все этапы шаблона (цех, расценка, количество) и сразу предлагает выбрать исполнителя на каждый этап из участников цеха (если в цехе один участник — он подставляется сам). В карточке этапа исполнитель добавляется одним выбором из списка. Если в техкарте указан полуфабрикат, при «▶️ Начать работу» он спишется со склада автоматически.','«+ За 3 дня / за неделю / за месяц / за год» подтягивает заказы за период, пропуская завершённые, отменённые и уже отгруженные; «+ Заказ» добавляет заказ вручную (для закрытого заказа программа спросит подтверждение). У таких позиций в таблице стоит метка «🚚».','Откройте позицию: добавьте этапы, укажите способ оплаты (по расценке или % от суммы), назначьте исполнителей и КТУ каждого.','В этапе можно выбрать «Бригаду» вместо исполнителей: тогда личных начислений нет, а сумма этапа идёт в месячный пул бригады (раздел «Бригады»).','«▶️ Начать работу» отмечает старт этапа, «✅ Завершить работу» проводит его и начисляет сдельную. «↩ Снять с завершения» отменяет начисления.','«📤 Импорт Excel» и «📥 Экспорт Excel» переносят лист. «🗑 Очистить лист» стирает весь рабочий лист — используйте осторожно.'] },
    board:{ name:'🗂 Доска этапов', what:'Все позиции и их этапы на одном экране: канбан и таблица. Данные те же, что в Рабочем листе производства.',
@@ -19936,7 +19962,14 @@ mrp: { title:'Производство',
    workload:{ name:'📊 Загрузка цехов', what:'Незавершённые этапы по цехам и срочности.',
      how:['Показывает только то, что реально назначено в рабочем листе. Сверху самые срочные позиции по сроку отправки.'] },
    worklog:{ name:'📅 Журнал работ', what:'Журнал завершённых этапов: дата, цех, исполнитель, заказ, изделие, работа.',
-     how:['Фильтры по номеру заказа и изделию. «📥 Excel» выгружает журнал.'] }
+     how:['Фильтры по номеру заказа и изделию. «📥 Excel» выгружает журнал.'] },
+   facades:{ name:'🪟 Фасады и детали', what:'Рамочные фасады и бока корпусной мебели SKY, ANY, AIR: спецификация модели, раскрой для столярки, потребность в МДФ и стекле, выпуск на склад полуфабрикатов.',
+     how:['«📐 Спецификации моделей»: откройте модель и один раз внесите её фасады и бока (X×Y, шт на изделие, ширина планки, МДФ рамы, что в раме). Ниже каждой детали сразу видно, какие планки, филёнки и стекло получаются.',
+          'Деталь не по правилу (например, боковина NEO) — снимите «по формуле» и введите её части вручную. Перемычки, малые вставки, стекло боков и полки добавляются строками «＋ строка».',
+          '«🪚 Раскрой по заказам»: позиции SKY, ANY, AIR в незакрытых заказах, сводный список планок по толщине МДФ и ширине с погонными метрами, филёнки и стекло по размерам. «📥 Excel» и «🖨 Печать» — для столярки.',
+          '«📦 Потребность в материалах»: м² МДФ рамы, МДФ филёнки и стекла против остатка склада; при нехватке «📝 Заявка в закупку».',
+          '«🪵» в раскрое открывает «Выпуск полуфабрикатов» с готовыми строками фасадов и боков: выберите, кто делал, и проведите.',
+          '«⚙️ Правила»: шип по коллекциям, запас на распил, какие позиции склада считать и сколько м² в одной единице.'] }
   }},
 
 finance: { title:'Финансы',
@@ -19969,7 +20002,7 @@ hr: { title:'Сотрудники',
    wage:{ name:'🔨 Сдельная выработка', what:'Выработка сотрудников и начисление по ней.', how:['«+ Добавить выработку» вносит выработку сотрудника.'] },
    payroll:{ name:'📊 Зарплатная ведомость', what:'Сводная ведомость начислений, удержаний и выдачи по месяцам.', how:['Подробности — в разделе «Зарплатная ведомость» меню.'] },
    timesheet:{ name:'📅 Табель', what:'Отметки присутствия сотрудников по дням.', how:['«✓ Отметки» — явка, отпуск, больничный, выходной, прогул. «⏱ Часы» — время прихода и ухода.'] },
-   tariffs:{ name:'⚙️ Тарифы', what:'Расценки сдельных операций по разрядам.', how:['«+ Добавить операцию» вносит операцию, разряд и ставку ₸ за штуку.'] },
+   tariffs:{ name:'⚙️ Тарифы', what:'Расценки сдельных этапов по разрядам.', how:['«+ Добавить этап» вносит этап, разряд и ставку ₸ за штуку.'] },
    salon_commissions:{ name:'💰 Комиссии салонов', what:'Условия комиссий продавцов салонов.', how:['Настройте проценты комиссии; они используются при расчёте зарплаты продавцов.'] },
    users:{ name:'🔐 Пользователи', what:'Учётные записи для входа в систему.',
      how:['«+ Новый пользователь» создаёт логин, пароль, роль и набор доступных разделов.','«🔑 Выдать 6-значные коды» создаёт новые коды сотрудникам без кода или с 4-значным; старые коды перестают работать.'] }
@@ -19984,8 +20017,8 @@ accruals: { title:'Начисления ЗП',
   how:['🗑 в конце строки удаляет начисление (например, лишний дубль). Строки, у которых есть точно такая же копия (сотрудник, дата, сумма), подсвечены и помечены «⚠ дубль»: оставьте одну, вторую удалите.','«+ Начисление» вносит начисление вручную: сотрудник, месяц, оклад, сдельная, премия, удержания. «🔄 Заполнить по карточке» подставляет оклад из карточки.','«📊 Начислить оклад» создаёт оклады за месяц всем сотрудникам с окладом (проверьте рабочие и фактические дни).','«🏖 Отпускные / Больничные» рассчитывает отпускные и больничные.','«📋 История» показывает предыдущие начисления сотрудника.'] },
 
 wages: { title:'Сдельная оплата',
-  about:'Выработка производственного персонала и начисления по ней: кто, какую операцию и в каком количестве выполнил.',
-  how:['«+ Внести выработку» добавляет выработку: сотрудник, дата, операция, заказ, количество и ставка.','«+ Операция» добавляет операцию в справочник расценок.','Для бригад с месячным пулом и КТУ используйте раздел «Бригады».'] },
+  about:'Выработка производственного персонала и начисления по ней: кто, какой этап и в каком количестве выполнил.',
+  how:['«+ Внести выработку» добавляет выработку: сотрудник, дата, этап, заказ, количество и ставка.','«+ Этап» добавляет этап в справочник расценок.','Для бригад с месячным пулом и КТУ используйте раздел «Бригады».'] },
 
 workshops_admin: { title:'Цеха и участники',
   about:'Справочник цехов: список цехов и кто в них работает. Цеха используются в рабочем листе, журнале работ, загрузке цехов и выпуске полуфабрикатов.',
@@ -20279,9 +20312,9 @@ async function ejOpen(){
   document.getElementById('ej-emp-list').innerHTML=[...names].sort().map(n=>`<option value="${_brgEsc(n)}">`).join('')+(_sr.brigades||[]).map(b=>`<option value="👥 ${_brgEsc(b.name)}">`).join('');
   const mi=document.getElementById('ej-month'); if(!mi.value) mi.value=new Date().toISOString().slice(0,7);
   const ops=wsAllOpNames(); const cur=document.getElementById('ej-op').value;
-  document.getElementById('ej-op').innerHTML='<option value="">— операция —</option>'+ops.map(o=>`<option value="${_brgEsc(o)}" ${o===cur?'selected':''}>${_brgEsc(o)}</option>`).join('')+'<option value="__new">＋ Другая операция…</option>';
+  document.getElementById('ej-op').innerHTML='<option value="">— этап —</option>'+ops.map(o=>`<option value="${_brgEsc(o)}" ${o===cur?'selected':''}>${_brgEsc(o)}</option>`).join('')+'<option value="__new">＋ Другой этап…</option>';
   _ej.rec=null; _ej.dirty=false;
-  document.getElementById('ej-body').innerHTML='<div class="section-sub" style="padding:10px">Выберите сотрудника, месяц и операцию — откроется журнал. Или откройте уже заведённый журнал из списка выше.</div>';
+  document.getElementById('ej-body').innerHTML='<div class="section-sub" style="padding:10px">Выберите сотрудника, месяц и этап — откроется журнал. Или откройте уже заведённый журнал из списка выше.</div>';
   showModal('ejModal'); ejRenderList();
 }
 function ejClose(){ if(_ej.dirty && !confirm('Есть несохранённые изменения. Закрыть без сохранения?')) return; closeModal('ejModal'); if(document.getElementById('page-ejournal')?.classList.contains('active')) ejpRender(); }
@@ -20315,7 +20348,7 @@ async function ejpRender(){
       const noRate=(r.jobs||[]).filter(j=>!(+j.rate>0)).length;
       return '<tr style="cursor:pointer" onclick="ejpOpen('+JSON.stringify(r.emp_name).replace(/"/g,'&quot;')+','+JSON.stringify(r.operation||'').replace(/"/g,'&quot;')+')"><td>'+E(who)+'</td><td>'+E(r.operation||'')+'</td><td style="text-align:right">'+(r.jobs||[]).length+(noRate?' <span style="color:var(--amber,#f5a623)" title="строк без расценки">⚠'+noRate+'</span>':'')+'</td><td style="text-align:right;font-family:monospace">₸'+_ejMoney(t)+'</td><td>'+(r.status==='posted'?'<span class="badge badge-green">Проведено'+(r.posted_date?' '+E(r.posted_date):'')+'</span>':'<span class="badge badge-amber">Черновик</span>')+'</td></tr>';
     }).join('');
-    box.innerHTML='<div class="card" style="padding:0;overflow:auto"><table class="data-table"><thead><tr><th>Сотрудник / участники</th><th>Операция</th><th style="text-align:right">Строк</th><th style="text-align:right">Сумма, ₸</th><th>Статус</th></tr></thead><tbody>'
+    box.innerHTML='<div class="card" style="padding:0;overflow:auto"><table class="data-table"><thead><tr><th>Сотрудник / участники</th><th>Этап</th><th style="text-align:right">Строк</th><th style="text-align:right">Сумма, ₸</th><th>Статус</th></tr></thead><tbody>'
       +(tr||'<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:18px">За этот месяц журналов нет. Нажмите «＋ Новый журнал».</td></tr>')
       +(rows.length?'<tr style="font-weight:700;border-top:2px solid var(--border)"><td colspan="3">Итого</td><td style="text-align:right;font-family:monospace">₸'+_ejMoney(sum)+'</td><td></td></tr>':'')
       +'</tbody></table></div>';
@@ -20331,12 +20364,12 @@ async function ejpNew(){
 function ejNew(){
   if(_ej.dirty && _ej.rec) ejSave(true);
   document.getElementById('ej-emp').value=''; document.getElementById('ej-op').value=''; _ej.rec=null; _ej.dirty=false;
-  document.getElementById('ej-body').innerHTML='<div class="section-sub" style="padding:10px">Выберите сотрудника (из списка или впишите имя), месяц и операцию — откроется новый журнал.</div>';
+  document.getElementById('ej-body').innerHTML='<div class="section-sub" style="padding:10px">Выберите сотрудника (из списка или впишите имя), месяц и этап — откроется новый журнал.</div>';
   document.getElementById('ej-emp').focus();
 }
 function ejOpChange(sel){
   if(sel.value==='__new'){
-    const n=(prompt('Название операции (как в расценках / этапах):')||'').trim();
+    const n=(prompt('Название этапа (как в расценках и в цехах):')||'').trim();
     if(!n){ sel.value=''; return; }
     let o=[...sel.options].find(x=>x.value===n);
     if(!o){ o=document.createElement('option'); o.value=n; o.textContent=n; sel.insertBefore(o, sel.lastElementChild); }
@@ -20356,7 +20389,7 @@ async function ejLoad(){
   }
   const body=document.getElementById('ej-body');
   if(!emp||!per){ return; }
-  if(!op){ body.innerHTML='<div class="section-sub" style="padding:10px">Выберите операцию.</div>'; return; }
+  if(!op){ body.innerHTML='<div class="section-sub" style="padding:10px">Выберите этап.</div>'; return; }
   body.innerHTML='<div style="padding:14px;color:var(--text3)">Загрузка…</div>';
   try{
     const rows=await sbFetch('emp_jobs',`select=*&emp_name=eq.${encodeURIComponent(emp)}&period=eq.${per}&operation=eq.${encodeURIComponent(op)}`)||[];
@@ -20441,7 +20474,7 @@ async function ejSyncRates(fromPost){
 function ejRecalcRates(quiet){
   const r=_ej.rec; if(!r||r.status==='posted') return; let n=0;
   r.jobs.forEach(j=>{ const rt=ejRateFor(r,j); if(rt!=null && (!(+j.rate>0) || j.rateAuto)){ j.rate=rt; j.rateAuto=true; n++; } });
-  ejMarkDirty(); ejRender(); if(!n && !quiet) alert('Расценок по этой операции для изделий журнала не найдено. Заполните их в «Цеха и участники → Расценки по изделиям».');
+  ejMarkDirty(); ejRender(); if(!n && !quiet) alert('Расценок по этому этапу для изделий журнала не найдено. Заполните их в «Цеха и участники → Расценки по изделиям».');
 }
 // Участники: если несколько сотрудников работают вместе — сумма делится по КТУ (как у этапа с несколькими исполнителями)
 function ejParts(r){ return (r.team&&r.team.length)?r.team:[{name:r.emp_name,ktu:1}]; }
@@ -20491,13 +20524,13 @@ function ejRender(){
       '<td style="text-align:center"><input type="checkbox" style="width:auto"'+(j.noStage||!j.order?' checked':'')+(posted||!r.link_stage||!j.order?' disabled':'')+' onchange="ejNoStage('+i+',this.checked)"></td>'+
       '<td>'+(posted?'':'<span style="cursor:pointer;color:var(--red)" onclick="ejDel('+i+')">✕</span>')+'</td></tr>';
   });
-  if(!posted) h+='<tr><td colspan="7" style="background:var(--surface2,rgba(127,127,127,.06))"><input id="ej-new-order" list="ej-ord-list" type="text" placeholder="＋ Введите № заказа и нажмите Enter — добавятся все его изделия" style="width:100%;max-width:520px;font-size:12px" onchange="ejAddOrder(this.value)"> <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;white-space:nowrap"><input id="ej-pick-always" type="checkbox" style="width:auto;margin:0"> выбирать изделия вручную</label> <button class="btn btn-ghost btn-sm" onclick="ejAddFree()" title="Строка для изделия или детали, которая сделана не по заказу покупателя">＋ Изделие без заказа</button> <button class="btn btn-ghost btn-sm" onclick="ejRecalcRates()" title="Заново подставить расценки по операции и изделию">🔄 Расценки</button></td></tr>';
+  if(!posted) h+='<tr><td colspan="7" style="background:var(--surface2,rgba(127,127,127,.06))"><input id="ej-new-order" list="ej-ord-list" type="text" placeholder="＋ Введите № заказа и нажмите Enter — добавятся все его изделия" style="width:100%;max-width:520px;font-size:12px" onchange="ejAddOrder(this.value)"> <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;white-space:nowrap"><input id="ej-pick-always" type="checkbox" style="width:auto;margin:0"> выбирать изделия вручную</label> <button class="btn btn-ghost btn-sm" onclick="ejAddFree()" title="Строка для изделия или детали, которая сделана не по заказу покупателя">＋ Изделие без заказа</button> <button class="btn btn-ghost btn-sm" onclick="ejRecalcRates()" title="Заново подставить расценки по этапу и изделию">🔄 Расценки</button></td></tr>';
   if(!r.jobs.length) h+='<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:14px">Журнал пуст. Впишите номер заказа в строке выше.</td></tr>';
   h+='<tr style="font-weight:700;border-top:2px solid var(--border)"><td colspan="4">Итого сдельная <span id="ej-warn" style="font-weight:400;font-size:12px;color:var(--amber,#f5a623)"></span></td><td id="ej-total" style="text-align:right;font-family:monospace;color:var(--green)"></td><td colspan="2"></td></tr></tbody></table></div>'+
     '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><input type="text" value="'+E(r.note||'')+'" placeholder="Примечание" style="flex:1;min-width:200px;font-size:12px"'+dis+' onchange="ejSetNote(this.value)">'+
     (posted?'<button class="btn btn-ghost" style="color:var(--amber)" onclick="ejUnpost()">↩ Снять проведение</button>':'<button class="btn btn-ghost" onclick="ejSave()">💾 Сохранить</button><button class="btn btn-primary" onclick="ejPost()">✅ Провести начисление</button>')+
     (posted?'':'<button class="btn btn-ghost" title="Расценки, которые вы поставили в журнале, попадут в справочник с историей «с даты»" onclick="ejSyncRates()">💾 Расценки → справочник</button>')+'<button class="btn btn-ghost" onclick="ejPrint()">🖨 Печать</button></div>'+
-    '<div style="font-size:11px;color:var(--text3);margin-top:6px">При проведении сотруднику создаётся одна сдельная запись в Зарплатной ведомости (последним днём месяца). Расценки берутся из «Цеха и участники → 💰 Расценки по изделиям» по паре «операция + изделие».</div>';
+    '<div style="font-size:11px;color:var(--text3);margin-top:6px">При проведении сотруднику создаётся одна сдельная запись в Зарплатной ведомости (последним днём месяца). Расценки берутся из «Цеха и участники → 💰 Расценки по изделиям» по паре «этап + изделие».</div>';
   body.innerHTML=h; ejRefresh();
   if(_ej.focus){ _ej.focus=false; const ne=document.getElementById('ej-new-order'); if(ne) ne.focus(); }
   if(_ej.focusFree){ _ej.focusFree=false; for(let i=r.jobs.length-1;i>=0;i--){ if(!r.jobs[i].order){ const fe=document.getElementById('ej-free-'+i); if(fe) fe.focus(); break; } } }
@@ -20542,7 +20575,7 @@ async function ejPost(){
   if(!(await ejSyncRates(true))) return;
   const nr=r.jobs.filter(j=>!(+j.rate>0)).length;
   const shares=ejShares(r,total);
-  if(!confirm('Провести выработку «'+r.emp_name+'» за '+r.period+'?\n\nОперация: '+r.operation+'\nСтрок: '+r.jobs.length+(nr?' (без расценки: '+nr+')':'')+'\nСумма сдельной: '+fmtCurrency(total)+(shares.length>1?'\nДелится по КТУ:\n'+shares.map(x=>'  '+x.name+' (КТУ '+x.ktu+') — '+fmtCurrency(x.amount)).join('\n'):'')+(r.link_stage?'\n\nЭтап «'+r.operation+'» будет отмечен выполненным в рабочем листе и на доске.':''))) return;
+  if(!confirm('Провести выработку «'+r.emp_name+'» за '+r.period+'?\n\nЭтап: '+r.operation+'\nСтрок: '+r.jobs.length+(nr?' (без расценки: '+nr+')':'')+'\nСумма сдельной: '+fmtCurrency(total)+(shares.length>1?'\nДелится по КТУ:\n'+shares.map(x=>'  '+x.name+' (КТУ '+x.ktu+') — '+fmtCurrency(x.amount)).join('\n'):'')+(r.link_stage?'\n\nЭтап «'+r.operation+'» будет отмечен выполненным в рабочем листе и на доске.':''))) return;
   if(!(await ejSave(true))) return;
   const date=_brgLastDay(r.period);
   try{
@@ -20578,7 +20611,7 @@ function ejPrint(){
   @page{size:A4;margin:14mm} body{font:12px/1.4 Arial,sans-serif;color:#000;margin:0} h2{margin:0 0 2px;font-size:16px} .sub{color:#444;margin-bottom:10px}
   table{border-collapse:collapse;width:100%;margin-bottom:8px} th,td{border:1px solid #444;padding:4px 6px} th{background:#eee;text-align:left} .r{text-align:right;white-space:nowrap} .tot td{font-weight:700;background:#f4f4f4}
   .foot{margin-top:26px;display:flex;gap:40px} .foot div{flex:1;border-top:1px solid #000;padding-top:3px;font-size:11px;color:#333}</style></head><body>
-  <h2>Выработка по заказам за ${E(per)}</h2><div class="sub"><b>${E(r.emp_name)}</b> · операция: ${E(r.operation)} · ${r.status==='posted'?'проведено '+fd(r.posted_date):'черновик'}</div>
+  <h2>Выработка по заказам за ${E(per)}</h2><div class="sub"><b>${E(r.emp_name)}</b> · этап: ${E(r.operation)} · ${r.status==='posted'?'проведено '+fd(r.posted_date):'черновик'}</div>
   <table><thead><tr><th>№</th><th>Заказ</th><th>Изделие</th><th class="r">Кол-во</th><th class="r">Расценка, ₸</th><th class="r">Сумма, ₸</th></tr></thead><tbody>
   ${r.jobs.map((j,i)=>`<tr><td>${i+1}</td><td>${E(j.order)}</td><td>${E(j.item)}</td><td class="r">${j.qty}</td><td class="r">${f(j.rate)}</td><td class="r">${f((+j.qty||0)*(+j.rate||0))}</td></tr>`).join('')}
   <tr class="tot"><td colspan="5">Итого сдельная за месяц</td><td class="r">${f(total)}</td></tr></tbody></table>
@@ -20668,7 +20701,7 @@ function ewRender(){
       <div class="card" style="padding:10px 14px"><div style="font-size:11px;color:var(--text3)">${diff>0?'Не начислено':(diff<0?'Начислено больше':'Расхождений нет')}</div><div style="font-size:20px;font-weight:700;color:${diff?'var(--amber)':'var(--text)'}">${diff?'₸'+f(Math.abs(diff)):'—'}</div></div>
     </div>
     <div style="font-weight:600;font-size:13px;margin:6px 0">Итого по деталям и работам</div>
-    <table class="data-table"><thead><tr><th style="text-align:left">Деталь / работа</th><th style="text-align:left">Операция</th><th style="text-align:right">Кол-во</th><th style="text-align:right">Расценка</th><th style="text-align:right">Сумма ₸</th></tr></thead><tbody>
+    <table class="data-table"><thead><tr><th style="text-align:left">Деталь / работа</th><th style="text-align:left">Этап</th><th style="text-align:right">Кол-во</th><th style="text-align:right">Расценка</th><th style="text-align:right">Сумма ₸</th></tr></thead><tbody>
     ${groups.map(g=>`<tr><td>${E(g.name)}${g.src==='order'?' <span class="badge badge-blue" style="font-size:10px">заказ</span>':''}</td><td style="font-size:12px">${E(g.op)}</td><td style="text-align:right">${g.src==='release'?g.qty:'—'}</td><td style="text-align:right">${g.rate?f(g.rate):'—'}</td><td style="text-align:right;font-weight:600">${f(g.amount)}</td></tr>`).join('')||'<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:16px">За этот месяц работ нет. Проверьте, что выпуски проведены и в них выбран этот сотрудник.</td></tr>'}
     <tr style="font-weight:700"><td colspan="2">Итого</td><td style="text-align:right">${qty||''}</td><td></td><td style="text-align:right">${f(total)}</td></tr></tbody></table>
     <div style="font-weight:600;font-size:13px;margin:14px 0 6px">По дням</div>
@@ -20689,7 +20722,7 @@ function ewPrint(){
   </style></head><body>
   <h2>Выработка за ${E(per)}</h2><div class="sub"><b>${E(_ew.emp)}</b> · сдельная оплата</div>
   <h3>Итого по деталям и работам</h3>
-  <table><thead><tr><th>Деталь / работа</th><th>Операция</th><th class="r">Кол-во</th><th class="r">Расценка</th><th class="r">Сумма ₸</th></tr></thead><tbody>
+  <table><thead><tr><th>Деталь / работа</th><th>Этап</th><th class="r">Кол-во</th><th class="r">Расценка</th><th class="r">Сумма ₸</th></tr></thead><tbody>
   ${groups.map(g=>`<tr><td>${E(g.name)}</td><td>${E(g.op)}</td><td class="r">${g.src==='release'?g.qty:''}</td><td class="r">${g.rate?f(g.rate):''}</td><td class="r">${f(g.amount)}</td></tr>`).join('')}
   <tr class="tot"><td colspan="4">Итого сдельная за месяц</td><td class="r">${f(total)}</td></tr></tbody></table>
   <h3>По дням</h3>
@@ -20831,6 +20864,24 @@ async function wsLoadWorkshops(){
   }catch(e){ console.warn('Цеха: используется встроенный список', e.message); }
 }
 setTimeout(wsLoadWorkshops, 1500);
+// Названия этапов из техкарт и рабочего листа, которых нет ни в одном цехе (только просмотр)
+function wsUnknownStageNames(){
+  const known=new Set((typeof wsAllOpNames==='function'?wsAllOpNames():[]).map(n=>String(n).trim().toLowerCase()));
+  const skip=new Set(['работа бригады']);
+  const cnt={};
+  const add=(n,src)=>{ n=String(n||'').trim(); if(!n) return; const k=n.toLowerCase(); if(known.has(k)||skip.has(k)) return; (cnt[n]=cnt[n]||{tc:0,ws:0})[src]++; };
+  try{ (techCardsData||[]).forEach(c=>(c.stages||[]).forEach(t=>add(t.name,'tc'))); }catch(e){}
+  try{ Object.values(prodProgress||{}).forEach(p=>(p.stages||[]).forEach(x=>add(x.stage,'ws'))); }catch(e){}
+  return Object.entries(cnt).map(([name,c])=>({name,tc:c.tc,ws:c.ws})).sort((a,b)=>(b.tc+b.ws)-(a.tc+a.ws)||a.name.localeCompare(b.name,'ru'));
+}
+function wsUnknownStagesHtml(){
+  const list=wsUnknownStageNames(); if(!list.length) return '';
+  const E=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  return '<details class="card" style="padding:12px 16px;margin-top:12px"><summary style="cursor:pointer;font-size:13px;font-weight:600">⚠️ Этапы, которых нет в списках цехов: '+list.length+'</summary>'+
+    '<div class="section-sub" style="margin:6px 0">Эти названия встречаются в техкартах или в рабочем листе, но не добавлены ни в один цех. Для них не подставится расценка «этап × изделие» и журнал выработки не отметит их выполненными. Переименуйте этап в техкарте или добавьте название в нужный цех.</div>'+
+    '<table class="data-table" style="font-size:12px"><thead><tr><th>Этап</th><th style="text-align:right">В техкартах</th><th style="text-align:right">В рабочем листе</th></tr></thead><tbody>'+
+    list.map(r=>'<tr><td>'+E(r.name)+'</td><td style="text-align:right">'+(r.tc||'—')+'</td><td style="text-align:right">'+(r.ws||'—')+'</td></tr>').join('')+'</tbody></table></details>';
+}
 function wsRenderAdmin(){
   const el = document.getElementById('ws-admin-body'); if(!el) return;
   wsLoadWorkshops().then(async ()=>{
@@ -20854,17 +20905,24 @@ function wsRenderAdmin(){
           <input id="ws-add-${w.id}" list="ws-emp-list" placeholder="Добавить сотрудника…" style="font-size:12px;flex:1">
           <button class="btn btn-ghost btn-sm" onclick="wsAddMember('${w.id}')">＋</button>
         </div>
-        <div style="font-size:11px;color:var(--text3);margin-bottom:6px">Операции цеха (${((_wsMeta[w.id]||{}).operations||[]).length})</div>
+        <div style="font-size:11px;color:var(--text3);margin-bottom:6px">Этапы цеха (${((_wsMeta[w.id]||{}).operations||[]).length})</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
           ${((_wsMeta[w.id]||{}).operations||[]).map((n,i)=>`<span class="badge badge-purple" style="font-size:11px">${String(n).replace(/</g,'&lt;')} <a href="#" onclick="event.preventDefault();wsRemoveOp('${w.id}',${i})" style="margin-left:4px;text-decoration:none">✕</a></span>`).join('')||'<span style="font-size:11px;color:var(--text3)">Не заданы</span>'}
         </div>
         <div style="display:flex;gap:6px">
-          <input id="ws-op-${w.id}" list="ws-op-list" placeholder="Добавить операцию…" style="font-size:12px;flex:1">
+          <input id="ws-op-${w.id}" list="ws-op-list" placeholder="Добавить этап…" style="font-size:12px;flex:1">
           <button class="btn btn-ghost btn-sm" onclick="wsAddOp('${w.id}')">＋</button>
         </div>
       </div>`; }).join('')+'</div>'
       +'<datalist id="ws-op-list">'+wsAllOpNames().map(n=>`<option value="${String(n).replace(/"/g,'&quot;')}">`).join('')+'</datalist>'
-      +'<datalist id="ws-emp-list">'+(employeesData||[]).map(e=>`<option value="${e.name}">`).join('')+'</datalist>';
+      +'<datalist id="ws-emp-list">'+(employeesData||[]).map(e=>`<option value="${e.name}">`).join('')+'</datalist>'
+      +'<div id="ws-unknown-stages"></div>';
+    // справка о несовпадающих названиях этапов (только просмотр; техкарты и рабочий лист подгружаются при необходимости)
+    (async()=>{ try{
+      if(!(techCardsData||[]).length) techCardsData = await sbFetchAllPages('tech_cards','select=*') || [];
+      if(typeof miEnsureProgress==='function') await miEnsureProgress();
+      const box=document.getElementById('ws-unknown-stages'); if(box) box.innerHTML=wsUnknownStagesHtml();
+    }catch(e){ console.warn('Цеха: справка по этапам', e.message); } })();
   });
 }
 async function wsSaveMembers(id){
@@ -20884,7 +20942,7 @@ function wsGuessByOp(name){
 }
 async function wsSaveOps(id){
   try{ await sbPatch('workshops',`id=eq.${id}`,{operations:_wsMeta[id].operations}); }
-  catch(e){ alert('Не удалось сохранить операции. Выполните workshops_operations.sql в Supabase. ('+e.message+')'); }
+  catch(e){ alert('Не удалось сохранить этапы. Выполните workshops_operations.sql в Supabase. ('+e.message+')'); }
   wsRenderAdmin();
 }
 async function wsAddOp(id){
@@ -21075,7 +21133,7 @@ function prRender(){
   const E = x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
   if(_prMissing){ body.innerHTML = '<div style="color:var(--red);font-size:13px;padding:12px">Таблица расценок не создана. Выполните файл <code>piece_rates.sql</code> в Supabase и откройте окно заново.</div>'; return; }
   const ops = wsAllOpNames();
-  if(!ops.length){ body.innerHTML='<div style="padding:12px;color:var(--text3)">Нет операций. Сначала добавьте операции в карточках цехов.</div>'; return; }
+  if(!ops.length){ body.innerHTML='<div style="padding:12px;color:var(--text3)">Нет этапов. Сначала добавьте этапы в карточках цехов.</div>'; return; }
   if(_pr.mode==='op'){
     const q = prNorm(_pr.q), on = prNorm(_pr.op);
     // Список изделий операции: уже имеющие расценку + добавленные вручную в этой сессии
@@ -21118,9 +21176,9 @@ function prRender(){
   } else {
     const models = prModels();
     body.innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input id="pr-model" list="pr-model-list" value="${E(_pr.model)}" placeholder="Начните вводить название изделия…" style="font-size:13px;flex:1" onchange="_pr.model=this.value;prRender()"><datalist id="pr-model-list">${models.map(m=>`<option value="${E(m.name)}">`).join('')}</datalist></div>`
-      + (_pr.model ? `<div style="max-height:52vh;overflow:auto"><table class="data-table"><thead><tr style="position:sticky;top:0;background:var(--bg2)"><th style="text-align:left">Операция</th><th style="text-align:right">Расценка, ₸/шт</th></tr></thead><tbody>${
+      + (_pr.model ? `<div style="max-height:52vh;overflow:auto"><table class="data-table"><thead><tr style="position:sticky;top:0;background:var(--bg2)"><th style="text-align:left">Этап</th><th style="text-align:right">Расценка, ₸/шт</th></tr></thead><tbody>${
         ops.map(o=>{ const mm=(catalogData||[]).find(p=>prNorm(p.name)===prNorm(_pr.model)); const cr=mm&&mm.category&&_prates?_prates.get(prCatKey(o,mm.category)):null; return `<tr><td style="font-size:12px">${E(o)}</td><td style="text-align:right"><input type="number" min="0" step="any" value="${E(prCur(o,_pr.model))}" ${cr?`placeholder="${+cr.rate}"`:''} data-op="${E(o)}" style="width:110px;font-size:12px;text-align:right" onchange="prEdit(this.dataset.op,_pr.model,this.value)">${cr?`<div style="font-size:10px;color:var(--text3)">по виду «${E(mm.category)}»: ${+cr.rate}</div>`:''}</td></tr>`; }).join('')
-      }</tbody></table></div>` : '<div class="section-sub">Выберите изделие, чтобы увидеть и задать расценки по всем операциям.</div>');
+      }</tbody></table></div>` : '<div class="section-sub">Выберите изделие, чтобы увидеть и задать расценки по всем этапам.</div>');
   }
   prUpdDirty();
 }
@@ -21134,7 +21192,7 @@ function prAddModel(){
 }
 function prRemoveModel(item){
   const k=prKey(_pr.op,item), on=prNorm(_pr.op);
-  if(_prates&&_prates.get(k) && !confirm('Убрать «'+item+'» из операции? Сохранённая расценка будет удалена при сохранении.')) return;
+  if(_prates&&_prates.get(k) && !confirm('Убрать «'+item+'» из этапа? Сохранённая расценка будет удалена при сохранении.')) return;
   _pr.removed.add(k);
   if(_pr.added[on]) _pr.added[on]=_pr.added[on].filter(x=>prNorm(x)!==prNorm(item));
   prEdit(_pr.op,item,''); prRender();
@@ -21144,7 +21202,7 @@ function prFillShown(){
   document.querySelectorAll('#pr-body .pr-in').forEach(i=>{ i.value=v; prEdit(_pr.op, i.dataset.item, v); });
 }
 function prCopyShown(){
-  const from = document.getElementById('pr-copy-from')?.value; if(!from){ alert('Выберите операцию, откуда копировать.'); return; }
+  const from = document.getElementById('pr-copy-from')?.value; if(!from){ alert('Выберите этап, откуда копировать.'); return; }
   let n=0; const fo=prNorm(from), on=prNorm(_pr.op);
   if(_prates) _prates.forEach(r=>{ if(prNorm(r.operation)!==fo) return;
     (_pr.added[on]=_pr.added[on]||[]);
@@ -21152,7 +21210,7 @@ function prCopyShown(){
     _pr.removed.delete(on+'|'+prNorm(r.item_name));
     if(prCur(_pr.op,r.item_name)==='') prEdit(_pr.op,r.item_name,String(+r.rate));
     n++; });
-  if(!n){ alert('У операции «'+from+'» нет сохранённых расценок.'); return; }
+  if(!n){ alert('У этапа «'+from+'» нет сохранённых расценок.'); return; }
   prRender();
 }
 async function prSave(){
@@ -21355,7 +21413,7 @@ function brdPartChip(s){
   const ic=s.posted?'✅':s.started?'🔨':'○';
   const who=s.brigade?('👥 '+(s.brigadeName||'бригада')):((s.assignees||[]).map(a=>String(a.name).trim().split(/\s+/)[0]).join(', '));
   const warn=(!s.posted && !s.brigade && !who);
-  return `<div style="font-size:11px;${warn?'color:var(--amber)':'color:var(--text2)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis" ${s.syn?'title="Операция из журнала выработки (за месяц) — править в журнале"':''}>${ic} ${warn?'⚠ без исполнителя':brdEsc(who)} · ${+s.qty||0} шт${s.syn?' 📒':''}</div>`;
+  return `<div style="font-size:11px;${warn?'color:var(--amber)':'color:var(--text2)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis" ${s.syn?'title="Этап из журнала выработки (за месяц) — править в журнале"':''}>${ic} ${warn?'⚠ без исполнителя':brdEsc(who)} · ${+s.qty||0} шт${s.syn?' 📒':''}</div>`;
 }
 function renderBoard(){
   const body=document.getElementById('brd-body'); if(!body) return;
@@ -21489,7 +21547,7 @@ function brdMoveCard(key,col){
 // ── Окно этапа (части, исполнители, начать, завершить) ──
 function brdOpenStage(key, name, mode){
   const r=brdRowByKey(key); if(!r) return;
-  { r.groups=brdGroups(r); const g=r.groups.find(x=>x.name===name); if(g && !g.idx.length){ brdToast('Эта операция внесена через журнал выработки — править её нужно в журнале.'); return; } if(!r.groups.some(x=>x.idx.length)){ brdToast('У позиции нет этапов рабочего листа. Все операции внесены через журнал выработки.'); return; } }
+  { r.groups=brdGroups(r); const g=r.groups.find(x=>x.name===name); if(g && !g.idx.length){ brdToast('Этот этап внесён через журнал выработки — править его нужно в журнале.'); return; } if(!r.groups.some(x=>x.idx.length)){ brdToast('У позиции нет этапов рабочего листа. Все этапы внесены через журнал выработки.'); return; } }
   if(!name){ r.groups=brdGroups(r); const ci=brdCurGroup(r); name=(r.groups[Math.min(ci,r.groups.length-1)]||{}).name; }
   _brdDlg={key,name,mode:mode||'edit'}; _pwbCurrentItemKey=key;
   brdDlgRender(); showModal('brdStageModal');
@@ -22469,7 +22527,7 @@ function renderTariffs(){
 }
 
 function addTariffRow(){
-  tariffData.unshift({id:tariffSeq++, op:'Новая операция', grade:1, rate:0});
+  tariffData.unshift({id:tariffSeq++, op:'Новый этап', grade:1, rate:0});
   renderTariffs();
 }
 function deleteTariffRow(id){
@@ -22870,7 +22928,7 @@ function showPieceDetail(empName){
   let total=0;
   tbody.innerHTML = `<tr style="font-size:11px;background:var(--bg3)">
     <th style="padding:6px 12px">Дата</th>
-    <th style="padding:6px 12px">Операция</th>
+    <th style="padding:6px 12px">Этап</th>
     <th style="padding:6px 12px">Цех</th>
     <th style="padding:6px 12px">Заказ</th>
     <th style="padding:6px 12px">Изделие</th>
@@ -22886,7 +22944,7 @@ function showPieceDetail(empName){
       <td style="font-size:12px">${it.itemName}</td>
       <td style="text-align:right;font-family:monospace;font-weight:600;color:var(--green)">${fmt(it.amount)}</td>
     </tr>`;
-  }).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--text3);padding:16px">Нет проведённых операций за этот период</td></tr>`)
+  }).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--text3);padding:16px">Нет проведённых этапов за этот период</td></tr>`)
   +`<tr style="font-weight:700;background:var(--bg3)">
     <td colspan="5" style="padding:8px 12px">Итого начислено</td>
     <td style="text-align:right;font-family:monospace;color:var(--green);padding:8px 12px">${fmt(total)}</td>
@@ -24515,9 +24573,16 @@ function showMrpTab(tab, el){
   if(tab==='techcards') initTechCardsTab();
   if(tab==='workload'){
     renderWorkshopLoad();
-    if(!realizationsData.length && typeof loadRealizationsFromDB==='function') loadRealizationsFromDB().then(()=>renderWorkshopLoad()).catch(()=>{});
+    (async()=>{ try{
+      if(!_wsLoaded && typeof wsLoadWorkshops==='function') await wsLoadWorkshops();   // ваш список цехов из базы
+      if(!ordersData.length && typeof loadOrdersFromDB==='function') await loadOrdersFromDB();
+      if(typeof miEnsureProgress==='function') await miEnsureProgress();
+      renderWorkshopLoad();
+      if(!(realizationsData||[]).length && typeof loadRealizationsFromDB==='function'){ await loadRealizationsFromDB(); renderWorkshopLoad(); }
+    }catch(e){ console.warn('Загрузка цехов: не удалось подгрузить данные', e.message); } })();
   }
   if(tab==='worklog') renderWorkLog();
+  if(tab==='facades') fdInit();
 }
 
 // Журнал работ — построчно: каждая строка это один проведённый этап одного
@@ -24686,6 +24751,7 @@ function renderWorkshopLoad(){
     if(actF && item.category!==actF) return;
     if(!showClosed && orderClosedReason(order)) return;
     const workshops = [...new Set(openStages.map(s=>s.workshop).filter(Boolean))];
+    const noWs = openStages.some(s=>!s.workshop && !s.brigade);   // этап без цеха (и не бригадный)
     const deadlineIso = parseDMY(item.date||'')||'';
     let urgency='none', urgencyLabel='Без срока', urgencyClass='badge-blue';
     if(deadlineIso){
@@ -24695,21 +24761,27 @@ function renderWorkshopLoad(){
     }
     const brigs = [];
     openStages.forEach(s=>{ if(s.brigade && !brigs.find(b=>String(b.id)===String(s.brigade))) brigs.push({id:s.brigade,name:s.brigadeName||'бригада'}); });
-    pending.push({orderNum, item, workshops, brigs, deadlineIso, urgency, urgencyLabel, urgencyClass});
+    pending.push({orderNum, item, workshops, noWs, brigs, deadlineIso, urgency, urgencyLabel, urgencyClass});
   });
-  if(!window._pwbBrigades && typeof loadPwbBrigades==='function') loadPwbBrigades().then(()=>{ try{ renderWorkshopLoad(); }catch(e){} });
+  if(!window._pwbBrigades && !window._pwbBrigadesLoading && typeof loadPwbBrigades==='function') loadPwbBrigades().then(()=>{ try{ renderWorkshopLoad(); }catch(e){} });
 
   // По цехам
   const byWorkshop = {};
   PIECE_WORKSHOPS.forEach(w=>{ byWorkshop[w.id]={...w, total:0, overdue:0, soon:0}; });
   pending.forEach(p=>{
     p.workshops.forEach(wid=>{
-      if(!byWorkshop[wid]) return;
+      if(!byWorkshop[wid]) byWorkshop[wid]={id:wid, name:wid+' (нет в списке цехов)', icon:'❓', total:0, overdue:0, soon:0};
       byWorkshop[wid].total++;
       if(p.urgency==='overdue') byWorkshop[wid].overdue++;
       if(p.urgency==='soon') byWorkshop[wid].soon++;
     });
   });
+  // «Без цеха» — позиции с незакрытым этапом, у которого цех не указан
+  const noWsList = pending.filter(p=>p.noWs);
+  if(noWsList.length){
+    byWorkshop.__none__ = {id:'__none__', name:'Без цеха', icon:'📍', total:noWsList.length,
+      overdue:noWsList.filter(p=>p.urgency==='overdue').length, soon:noWsList.filter(p=>p.urgency==='soon').length};
+  }
 
   grid.innerHTML = Object.values(byWorkshop).map(w=>`
     <div class="card" style="padding:14px 16px">
@@ -24759,7 +24831,7 @@ function renderWorkshopLoad(){
       <td><span class="badge ${p.urgencyClass}" style="font-size:11px">${p.urgencyLabel}</span></td>
       <td style="font-family:monospace;color:var(--accent)">${p.orderNum}</td>
       <td>${posBadge(posNo(p.orderNum,p.item))}${p.item.name}</td>
-      <td>${[...p.workshops.map(wid=>PIECE_WORKSHOPS.find(w=>w.id===wid)?.name||wid), ...p.brigs.map(b=>'👥 '+b.name)].join(', ')||'—'}</td>
+      <td>${[...p.workshops.map(wid=>PIECE_WORKSHOPS.find(w=>w.id===wid)?.name||wid), ...(p.noWs?['📍 Без цеха']:[]), ...p.brigs.map(b=>'👥 '+b.name)].join(', ')||'—'}</td>
       <td>${p.deadlineIso?p.item.date:'—'}</td>
     </tr>`).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:20px">Нет незавершённых этапов</td></tr>';
 }
@@ -25776,7 +25848,7 @@ function renderMarginReport(){
       </td>
       <td style="font-family:'IBM Plex Mono',monospace;color:var(--text2)">
         ${m.totalWageCost>0
-          ?`<span title="${m.wageBreakdown?m.wageBreakdown.length+' операций':''}">${fmtCurrency(m.totalWageCost)}</span>`
+          ?`<span title="${m.wageBreakdown?m.wageBreakdown.length+' этапов':''}">${fmtCurrency(m.totalWageCost)}</span>`
           :'<span style="color:var(--amber)">нет норм</span>'}
       </td>
       <td style="font-family:'IBM Plex Mono',monospace">${fmtCurrency(m.totalMaterialCost+m.totalWageCost)}</td>
@@ -25805,7 +25877,7 @@ function openMarginDetail(orderNum, itemIdx){
   if(m.wageBreakdown && m.wageBreakdown.length){
     html+=`<table class="data-table" style="margin-bottom:16px;font-size:12px">
       <thead><tr>
-        <th>Операция</th><th style="text-align:center">Разряд</th>
+        <th>Этап</th><th style="text-align:center">Разряд</th>
         <th style="text-align:right">Кол-во</th>
         <th style="text-align:right">Тариф ₸/шт</th>
         <th style="text-align:right">Сумма на ед.</th>
@@ -29398,7 +29470,7 @@ function openPayrollCard(staffId, period, dateFrom, dateTo){
         </tr>`:''}
         ${wageItems.length?wageItems.map(it=>`<tr>
           <td>Сдельно</td>
-          <td style="color:var(--text2)">${it.op||'Операция'} · ${it.qty||0} шт × ₸${it.rate||0} ${it.orderNum?'('+it.orderNum+')':''}</td>
+          <td style="color:var(--text2)">${it.op||'Этап'} · ${it.qty||0} шт × ₸${it.rate||0} ${it.orderNum?'('+it.orderNum+')':''}</td>
           <td style="text-align:right;font-family:'IBM Plex Mono',monospace">${fmtCurrency((it.qty||0)*(it.rate||0))}</td>
         </tr>`).join('')
         :row.piecework>0?`<tr>
@@ -29522,7 +29594,7 @@ function exportPayrollCardExcel(){
 
   if(wageItems.length){
     wageItems.forEach(it=>{
-      rows.push(['Сдельно', (it.op||'Операция')+' · '+(it.qty||0)+' шт × ₸'+(it.rate||0)+
+      rows.push(['Сдельно', (it.op||'Этап')+' · '+(it.qty||0)+' шт × ₸'+(it.rate||0)+
         (it.orderNum?' ('+it.orderNum+')':''), fmt((it.qty||0)*(it.rate||0))]);
     });
   } else if(row.piecework>0){
@@ -29600,7 +29672,7 @@ function exportPayrollCardPdf(){
       ${staff.salary>0?`<tr><td>Оклад</td><td>${monthNames[pm]} ${py}</td><td class="r">${fmt(staff.salary)}</td></tr>`:''}
       ${wageItems.length ? wageItems.map(it=>`<tr>
         <td>Сдельно</td>
-        <td>${it.op||'Операция'} · ${it.qty||0} шт × ₸${it.rate||0}${it.orderNum?' ('+it.orderNum+')':''}</td>
+        <td>${it.op||'Этап'} · ${it.qty||0} шт × ₸${it.rate||0}${it.orderNum?' ('+it.orderNum+')':''}</td>
         <td class="r">${fmt((it.qty||0)*(it.rate||0))}</td>
       </tr>`).join('') : row.piecework>0?`<tr>
         <td>Сдельно</td><td>Выработка за ${monthNames[pm]}</td>
@@ -45341,7 +45413,7 @@ function opsJournalOps(){
     else free.push(Object.assign({order:ord,name:j.item||'(без названия)'},o));
   };
   (J.bm||[]).forEach(m=>(m.jobs||[]).forEach(j=>add(j,{stage:j.stageName||bn[m.brigade_id]||'Бригада',who:[],brigade:bn[m.brigade_id]||'бригада',date:m.period,monthOnly:true,qty:+j.qty||0,posted:true,mark:m.brigade_id+'|'+m.period})));
-  (J.ej||[]).forEach(r=>(r.jobs||[]).forEach(j=>add(j,{stage:r.operation||'Операция',who:(r.team&&r.team.length?r.team.map(x=>x.name):[r.emp_name]).filter(Boolean),brigade:'',date:r.period,monthOnly:true,qty:+j.qty||0,posted:true,mark:'e|'+r.emp_name+'|'+r.period+'|'+r.operation})));
+  (J.ej||[]).forEach(r=>(r.jobs||[]).forEach(j=>add(j,{stage:r.operation||'Этап',who:(r.team&&r.team.length?r.team.map(x=>x.name):[r.emp_name]).filter(Boolean),brigade:'',date:r.period,monthOnly:true,qty:+j.qty||0,posted:true,mark:'e|'+r.emp_name+'|'+r.period+'|'+r.operation})));
   return {byKey,free};
 }
 function opsStrictCat(name){
@@ -45429,19 +45501,19 @@ function opsRender(){
   const {cols,list,month,dg}=opsBuild();
   const hint=document.getElementById('ops-hint');
   if(hint) hint.innerHTML=_opsView==='done'
-    ? 'В «Завершённых» нужна <b>фактически сделанная операция</b> (рабочий лист, «Журнал выработки», бригады). Здесь — товары, <b>отправленные покупателю</b>, с операцией в выбранном месяце. Операции других месяцев показаны бледно. Строки журнала без заказа показываются по названию товара.'
-    : '<b>Все товары, которые ещё не ушли покупателю</b> (даже без операций). Ненужный товар (заказ отменён, давно висит) можно убрать кнопкой «🙈 Убрать из списка» — вернуть через «показать убранные». В ячейках — кто, когда и сколько сделал; <b>пустая ячейка</b> — товар эту операцию ещё не проходил. ⏳ — операция начата, но не закрыта.';
+    ? 'В «Завершённых» нужен <b>фактически сделанный этап</b> (рабочий лист, «Журнал выработки», бригады). Здесь — товары, <b>отправленные покупателю</b>, с этапом в выбранном месяце. Этапы других месяцев показаны бледно. Строки журнала без заказа показываются по названию товара.'
+    : '<b>Все товары, которые ещё не ушли покупателю</b> (даже без этапов). Ненужный товар (заказ отменён, давно висит) можно убрать кнопкой «🙈 Убрать из списка» — вернуть через «показать убранные». В ячейках — кто, когда и сколько сделал; <b>пустая ячейка</b> — товар этот этап ещё не проходил. ⏳ — этап начат, но не закрыт.';
   window._opsShown=list.map(x=>x.r._key);
   if(hint && _opsView==='open' && list.length){ hint.innerHTML+='<div style="margin-top:8px"><button class="btn btn-ghost btn-sm" onclick="opsHideAll()" title="Убрать из списка все товары, которые сейчас показаны (учитывается поиск)">🙈 Убрать все показанные ('+list.length+')</button> <span style="font-size:11px;color:var(--text3)">Сначала введите в поиск, например «МО-», чтобы убрать только нужные.</span></div>'; }
   if(hint && sfActiveCategory==='__none__'){ hint.innerHTML+='<div style="margin-top:8px;padding:8px 10px;background:var(--bg3);border-radius:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Назначить вид деятельности:</b> <select id="ops-bulk-cat" style="font-size:12px"><option value="">— выберите —</option>'+(productCategories||[]).map(c=>'<option value="'+opsEsc(c)+'">'+opsEsc(c)+'</option>').join('')+'</select><button class="btn btn-primary btn-sm" onclick="opsBulkSetCat()">Присвоить отмеченным</button><button class="btn btn-ghost btn-sm" onclick="opsChkAll(true)">Отметить все</button><button class="btn btn-ghost btn-sm" onclick="opsChkAll(false)">Снять</button><span style="font-size:11px;color:var(--text3)">или выберите вид в списке под названием товара</span></div>'; }
   if(!list.length){
     const mm=month?month.slice(5)+'.'+month.slice(0,4):'';
-    box.innerHTML='<div style="padding:20px;color:var(--text3);font-size:13px"><div style="text-align:center;margin-bottom:12px">'+(_opsView==='done'?'Нет отправленных товаров с операциями за выбранный месяц.':'Незавершённых товаров нет.')+'</div>'+
+    box.innerHTML='<div style="padding:20px;color:var(--text3);font-size:13px"><div style="text-align:center;margin-bottom:12px">'+(_opsView==='done'?'Нет отправленных товаров с этапами за выбранный месяц.':'Незавершённых товаров нет.')+'</div>'+
       '<div style="background:var(--bg3);border-radius:8px;padding:10px 14px;font-size:12px;line-height:1.7;max-width:640px;margin:0 auto"><b>Почему может быть пусто — «'+opsEsc(sfActiveCategory)+'»:</b><br>'+
       '• позиций в заказах: <b>'+dg.all+'</b>'+(dg.noTc?', из них без тех. карты: <b>'+dg.noTc+'</b>':'')+'<br>'+
       '• с тех. картой: <b>'+dg.tc+'</b>, отправлено покупателю: <b>'+dg.shipped+'</b>'+(dg.realLoaded?'':' <span style="color:var(--amber)">(реализации ещё не загружены — откройте «Продажи → Реализация» и вернитесь)</span>')+'<br>'+
-      '• с закрытыми операциями в рабочем листе: <b>'+dg.withOps+'</b>, из них в '+mm+': <b>'+dg.inMonth+'</b>'+(_opsView==='done'?' (отправленных: <b>'+dg.shippedInMonth+'</b>)':'')+'<br>'+
-      '<span style="color:var(--text3)">Операции попадают сюда из рабочего листа (и из «Журнала выработки», если у строки указан заказ и позиция и включена отметка этапов). Если в журнале строки без заказа, товар определить нельзя.</span></div></div>'; return; }
+      '• с закрытыми этапами в рабочем листе: <b>'+dg.withOps+'</b>, из них в '+mm+': <b>'+dg.inMonth+'</b>'+(_opsView==='done'?' (отправленных: <b>'+dg.shippedInMonth+'</b>)':'')+'<br>'+
+      '<span style="color:var(--text3)">Этапы попадают сюда из рабочего листа (и из «Журнала выработки», если у строки указан заказ и позиция и включена отметка этапов). Если в журнале строки без заказа, товар определить нельзя.</span></div></div>'; return; }
   const th='position:sticky;top:0;background:var(--bg2);z-index:2;white-space:nowrap;font-size:11px;padding:6px 8px;border-bottom:1px solid var(--border)';
   let h='<table class="data-table" style="font-size:12px;border-collapse:separate;border-spacing:0"><thead><tr><th style="'+th+';left:0;z-index:3;min-width:230px;text-align:left">Заказ · товар</th><th style="'+th+'">Кол-во</th>'+cols.map(c=>'<th style="'+th+';min-width:150px">'+opsEsc(c.name)+'</th>').join('')+'</tr></thead><tbody>';
   const tot=cols.map(()=>0);
@@ -45463,7 +45535,7 @@ function opsExport(){
   const rows=[['Заказ','Покупатель','Товар','Кол-во'].concat(cols.map(c=>c.name))];
   list.forEach(x=>rows.push([x.r.order.num,(typeof resolveCustomerName==='function'?resolveCustomerName(x.r.order):x.r.order.customer),x.r.item.name,+x.r.item.qty||1].concat(cols.map(c=>opsCellText(x.ops.filter(o=>jmNorm(o.stage)===c.key),month,_opsView).map(t=>t.txt).join('\n')))));
   const ws=XLSX.utils.aoa_to_sheet(rows); ws['!cols']=[{wch:10},{wch:22},{wch:30},{wch:8}].concat(cols.map(()=>({wch:30})));
-  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Операции');
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Этапы');
   XLSX.writeFile(wb,'Operacii_'+sfActiveCategory.replace(/\s+/g,'_')+'_'+(_opsView==='done'?month:'nezaversh')+'.xlsx');
 }
 function renderShopFloor(){
@@ -47686,14 +47758,14 @@ function renderOrderModalProduction(){
       if(!ops||!ops.length){
         body.innerHTML=`<div style="text-align:center;padding:30px;color:var(--text3)">
           <div style="font-size:28px;margin-bottom:8px">🏭</div>
-          По этому заказу нет зафиксированных производственных операций
+          По этому заказу нет зафиксированных производственных этапов
         </div>`;
         return;
       }
       const fmt = n=>'₸'+Math.round(n).toLocaleString('ru-RU');
       body.innerHTML=`<table class="data-table">
         <thead><tr>
-          <th>Сотрудник</th><th>Операция</th>
+          <th>Сотрудник</th><th>Этап</th>
           <th style="text-align:right">Кол-во</th>
           <th style="text-align:right">Ставка</th>
           <th style="text-align:right">Сумма</th>
@@ -48660,6 +48732,524 @@ function populateClientPersonSelect(){
     + personsData.filter(p=>!linkedIds.has(p.id)).map(p=>`<option value="${p.id}">${p.name} (${p.type})</option>`).join('');
   document.getElementById('cli-seller-select').value='';
   document.getElementById('client-form-error').textContent='';
+}
+
+// ══════ Производство → «Фасады и детали»: спецификация модели → раскрой → потребность → выпуск ══════
+// Правила рамочной детали (фасад / бок) из таблицы «Детали фасадов SKY ANY NEO», лист «Разбор»:
+//   вертикальная планка  = X + 10, ширина = планка, 2 шт на деталь
+//   горизонтальная планка = Y − 2 × планка + шип (SKY/AIR/NEO 40, ANY 30), 2 шт на деталь
+//   филёнка / стекло в раму = (X − 2 × планка + шип) × (горизонтальная − 1), 1 шт на деталь
+// Спецификации хранятся в app_settings: одна строка на модель (ключ facade_spec:SKY_V3), правила — ключ facade_cfg.
+// Пока модель не сохранена, для SKY V3 и ANY V3 показывается черновик из таблицы (в базу ничего не пишется).
+const FD_COLLS = ['SKY','ANY','AIR','NEO'];
+const FD_MAIN_COLLS = ['SKY','ANY','AIR'];
+const FD_DEF_CFG = { shoulder:{SKY:40,ANY:30,AIR:40,NEO:40}, verAdd:10, filGap:1, waste:{frame:10,mdf:10,glass:0}, map:null, unitM2:{} };
+const FD_MAT_LABEL = { frame:'МДФ рамы', mdf:'МДФ филёнки', glass:'Стекло' };
+let _fd = { specs:{}, cfg:JSON.parse(JSON.stringify(FD_DEF_CFG)), loaded:false, sub:'specs', edit:null, excl:new Set(), showNeo:false, q:'' };
+const _fdE = v => String(v==null?'':v).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const _fdN = n => (Math.round((+n||0)*100)/100).toLocaleString('ru-RU');
+
+// Код модели из названия: «Витрина SKY V3 Ш1085…» → «SKY V3», «ANY-K17» → «ANY K17», «NEO BENT VN10» → «NEO VN10»
+function fdCode(name){
+  const s=String(name||'').toUpperCase().replace(/СКАЙ/g,'SKY').replace(/ЭНИ/g,'ANY').replace(/ЭЙР/g,'AIR').replace(/НЕО/g,'NEO');
+  const m=s.match(/(?:^|[^A-Z])(SKY|ANY|AIR|NEO)(?:\s+BENT)?[\s\-]*(KS|KN|VN|SN|K|V|S)[\s\-]*(\d{1,2})([FP])?(?![0-9])/);
+  return m ? (m[1]+' '+m[2]+m[3]+(m[4]||'')) : '';
+}
+function fdKey(code){ return 'facade_spec:'+String(code).replace(/\s+/g,'_'); }
+// Габариты из названия: Ш1085xГ443xВ2110 / L1340*W490*H2150 / 610*520*630
+function fdDims(name){
+  const s=String(name||'');
+  let m=s.match(/Ш\s*(\d{3,4})\s*[xх×*]\s*Г\s*(\d{3,4})\s*[xх×*]\s*В\s*(\d{3,4})/i) || s.match(/L\s*(\d{3,4})\s*[xх×*]\s*W\s*(\d{3,4})\s*[xх×*]\s*H\s*(\d{3,4})/i) || s.match(/(?:^|\D)(\d{3,4})\s*[xх×*]\s*(\d{3,4})\s*[xх×*]\s*(\d{3,4})(?!\d)/);
+  return m ? {w:+m[1], d:+m[2], h:+m[3]} : null;
+}
+function fdDimsTxt(d){ return d ? `Ш${d.w}×Г${d.d}×В${d.h}` : '—'; }
+
+// Черновики из таблицы (лист «Разбор» и ответы на листе «Вопросы»): только то, что прямо видно в таблице.
+// Остальные детали (нижние боковины, полки, стекло боковин) пользователь добавляет сам.
+const FD_TABLE_DRAFTS = {
+  'SKY V3': { note:'Черновик из таблицы «Детали фасадов SKY ANY NEO» (заказ SKY-V3). Проверьте перечень и количество деталей: нижние боковины, полки и размер стекла в боках в таблице не указаны.',
+    parts:[
+      {name:'Фасад верхний (стекло)', kind:'фасад', x:1355, y:447, qty:2, plank:75, frame:'', fill:'glass', fillThk:4, formula:true, extras:[]},
+      {name:'Фасад нижний (МДФ)', kind:'фасад', x:352, y:447, qty:2, plank:75, frame:'', fill:'mdf', fillThk:8, formula:true, extras:[]},
+      {name:'Бок высокий (малая вставка)', kind:'бок', x:1715, y:380, qty:2, plank:75, frame:'', fill:'none', fillThk:8, formula:true, extras:[
+        {name:'Перемычка', mat:'frame', thk:'', len:270, wid:80, qty:4},
+        {name:'Малая филёнка внизу', mat:'mdf', thk:8, len:270, wid:290, qty:2},
+        {name:'Стекло боковины (размер уточнить)', mat:'glass', thk:4, len:0, wid:0, qty:2}]} ]},
+  'ANY V3': { note:'Черновик из таблицы «Детали фасадов SKY ANY NEO» (заказ ANY-V3). Проверьте перечень и количество деталей: нижние боковины, полки и размер стекла в боках в таблице не указаны; толщина стекла ANY в таблице не названа (стоит 4 мм).',
+    parts:[
+      {name:'Фасад верхний (стекло)', kind:'фасад', x:1476, y:447, qty:2, plank:70, frame:'', fill:'glass', fillThk:4, formula:true, extras:[]},
+      {name:'Фасад нижний (МДФ)', kind:'фасад', x:352, y:447, qty:2, plank:70, frame:'', fill:'mdf', fillThk:8, formula:true, extras:[]},
+      {name:'Бок высокий (малая вставка)', kind:'бок', x:1834, y:380, qty:2, plank:70, frame:'', fill:'none', fillThk:8, formula:true, extras:[
+        {name:'Перемычка', mat:'frame', thk:'', len:270, wid:75, qty:2},
+        {name:'Малая филёнка внизу', mat:'mdf', thk:8, len:290, wid:270, qty:2},
+        {name:'Стекло боковины (размер уточнить)', mat:'glass', thk:4, len:0, wid:0, qty:2}]} ]},
+};
+
+async function fdLoad(force){
+  if(_fd.loaded && !force) return;
+  try{
+    const rows = await sbFetch('app_settings','select=key,value,updated_at&key=like.facade_*') || [];
+    _fd.specs={};
+    rows.forEach(r=>{
+      if(r.key==='facade_cfg' && r.value) _fd.cfg=fdMergeCfg(r.value);
+      else if(String(r.key).startsWith('facade_spec:') && r.value && r.value.code) _fd.specs[r.value.code]=r.value;
+    });
+    _fd.loadErr='';
+  }catch(e){ _fd.loadErr=e.message; }
+  _fd.loaded=true;
+}
+function fdMergeCfg(v){
+  const c=JSON.parse(JSON.stringify(FD_DEF_CFG));
+  if(v.shoulder) Object.assign(c.shoulder, v.shoulder);
+  ['verAdd','filGap'].forEach(k=>{ if(v[k]!=null && v[k]!=='') c[k]=+v[k]; });
+  if(v.waste) Object.assign(c.waste, v.waste);
+  if(v.map) c.map=v.map;
+  if(v.unitM2) c.unitM2=v.unitM2;
+  return c;
+}
+function fdSpec(code){ return _fd.specs[code] || null; }
+function fdDraft(code){
+  const d=FD_TABLE_DRAFTS[code]; if(!d) return null;
+  return { code, status:'table', note:d.note, parts:JSON.parse(JSON.stringify(d.parts)), unsaved:true };
+}
+// Спецификация для расчёта: сохранённая или (если её нет) черновик из таблицы
+function fdSpecOrDraft(code){ return fdSpec(code) || fdDraft(code); }
+
+// ── Расчёт деталей ──
+function fdShoulder(p, coll){ return (p.shoulder!=null && p.shoulder!=='') ? +p.shoulder : (+(_fd.cfg.shoulder[coll])||0); }
+function fdPartPieces(p, coll){
+  const out=[], q=+p.qty||0, cfg=_fd.cfg;
+  if(p.formula!==false){
+    const P=+p.plank||0, X=+p.x||0, Y=+p.y||0, sh=fdShoulder(p, coll);
+    const ver=X+(+cfg.verAdd||0), gor=Y-2*P+sh;
+    out.push({role:'ver', name:'Вертикальная планка', mat:'frame', thk:p.frame||'', len:ver, wid:P, qty:2*q});
+    out.push({role:'gor', name:'Горизонтальная планка', mat:'frame', thk:p.frame||'', len:gor, wid:P, qty:2*q});
+    if(p.fill==='mdf' || p.fill==='glass')
+      out.push({role:'fil', name:p.fill==='glass'?'Стекло в раму':'Филёнка', mat:p.fill, thk:p.fillThk||'', len:X-2*P+sh, wid:gor-(+cfg.filGap||0), qty:q});
+  }
+  (p.extras||[]).forEach(e=>{
+    const thk = e.thk==='shelf' ? ((+e.len>900||+e.wid>900)?8:6) : e.thk;
+    out.push({role:'ext', name:e.name||'Деталь', mat:e.mat||'frame', thk:thk||'', len:+e.len||0, wid:+e.wid||0, qty:+e.qty||0});
+  });
+  return out.map(x=>Object.assign(x,{part:p.name||'', kind:p.kind||'', bad:!(x.len>0&&x.wid>0)}));
+}
+function fdSpecPieces(spec, code){
+  const coll=String(code).split(' ')[0];
+  return (spec.parts||[]).flatMap(p=>fdPartPieces(p, coll));
+}
+
+// ── Изделия в работе ──
+function fdWorkItems(){
+  const list=[];
+  (ordersData||[]).forEach(o=>{
+    if(typeof orderClosedReason==='function' && orderClosedReason(o)) return;
+    (o.items||[]).forEach((it,idx)=>{
+      const code=fdCode(it.name); if(!code) return;
+      const coll=code.split(' ')[0];
+      if(!FD_MAIN_COLLS.includes(coll) && !(coll==='NEO' && _fd.showNeo)) return;
+      const key=itemKeyOf(o.num, idx);
+      const pp=(typeof prodProgress!=='undefined')?prodProgress[key]:null;
+      if(pp && pp.completed) return;
+      if(['done','cancelled'].includes(it.status)) return;
+      const spec=fdSpecOrDraft(code);
+      const cat=fdCatalogFor(code);
+      const dims=fdDims(it.name), cdims=cat&&cat.dims;
+      const nonstd = !!(dims && cdims && (dims.w!==cdims.w || dims.d!==cdims.d || dims.h!==cdims.h)) || /нестанд|по эскизу/i.test(it.name);
+      list.push({key, orderNum:o.num, idx, name:it.name, qty:+it.qty||1, code, coll, spec, nonstd, date:it.date||'', customer:o.customer||''});
+    });
+  });
+  return list;
+}
+// Модели каталога по коду (главная — из категории «Коллекция …»)
+function fdCatalogModels(){
+  const map={};
+  (catalogData||[]).forEach(p=>{
+    if(p.active===false) return;
+    const code=fdCode(p.name); if(!code) return;
+    const coll=code.split(' ')[0]; if(!FD_COLLS.includes(coll)) return;
+    if(/кровать|стол|стул|пуф|банкетк|табурет|кухн|консол|реставрац/i.test(p.name)) return;
+    const main=/^Коллекция /i.test(p.category||'');
+    const cur=map[code];
+    if(!cur || (main && !cur.main)) map[code]={code, coll, product:p.name, category:p.category||'', main, dims:fdDims(p.name), others:cur?[...(cur.others||[]), cur.product]:[]};
+    else cur.others.push(p.name);
+  });
+  return map;
+}
+function fdCatalogFor(code){ if(!_fd._cat) _fd._cat=fdCatalogModels(); return _fd._cat[code]||null; }
+
+// ── Сводный раскрой ──
+function fdCutList(items){
+  const planks={}, sheets={}, issues=[];
+  items.forEach(w=>{
+    if(!w.spec){ return; }
+    fdSpecPieces(w.spec, w.code).forEach(pc=>{
+      const n=pc.qty*w.qty; if(!n) return;
+      if(pc.bad){ issues.push(`${w.orderNum} · ${w.code}: «${pc.part} — ${pc.name}» без размера`); return; }
+      if(!pc.thk) issues.push(`${w.orderNum} · ${w.code}: «${pc.part}» — не указана толщина (${FD_MAT_LABEL[pc.mat]||pc.mat})`);
+      if(pc.mat==='frame'){
+        const g=(pc.thk||'?')+'|'+pc.wid; const G=planks[g]||(planks[g]={thk:pc.thk||'?', wid:pc.wid, rows:{}, m:0, m2:0});
+        const r=G.rows[pc.len]||(G.rows[pc.len]={len:pc.len, qty:0, src:new Set()});
+        r.qty+=n; r.src.add(w.orderNum); G.m+=pc.len*n/1000; G.m2+=pc.len*pc.wid*n/1e6;
+      } else {
+        const g=pc.mat+'|'+(pc.thk||'?'); const G=sheets[g]||(sheets[g]={mat:pc.mat, thk:pc.thk||'?', rows:{}, m2:0, qty:0});
+        const a=Math.max(pc.len,pc.wid), b=Math.min(pc.len,pc.wid), k=a+'×'+b;
+        const r=G.rows[k]||(G.rows[k]={a, b, qty:0, src:new Set()});
+        r.qty+=n; r.src.add(w.orderNum); G.m2+=pc.len*pc.wid*n/1e6; G.qty+=n;
+      }
+    });
+  });
+  return {planks, sheets, issues:[...new Set(issues)]};
+}
+// Потребность по материалам, м²: ключ frame:22 / mdf:8 / glass:4
+function fdNeeds(cut){
+  const need={};
+  Object.values(cut.planks).forEach(G=>{ const k='frame:'+G.thk; need[k]=(need[k]||0)+G.m2; });
+  Object.values(cut.sheets).forEach(G=>{ const k=G.mat+':'+G.thk; need[k]=(need[k]||0)+G.m2; });
+  return need;
+}
+function fdMatLabel(k){ const [m,t]=k.split(':'); return (FD_MAT_LABEL[m]||m)+' '+(t==='?'?'(толщина не указана)':t+' мм'); }
+// Сколько м² в одной единице складской позиции
+function fdUnitM2(w){
+  const ov=_fd.cfg.unitM2&&_fd.cfg.unitM2[w.name]; if(ov!=null && ov!=='') return {v:+ov, how:'вручную'};
+  const n=String(w.name||'');
+  const sh=n.match(/(\d)[,.]?(\d{2,3})\s*[xх×*]\s*(\d)[,.]?(\d{2,3})/);
+  if(/мдф/i.test(n) && sh){ const a=+(sh[1]+'.'+sh[2]), b=+(sh[3]+'.'+sh[4]); if(a>1&&a<4&&b>1&&b<4) return {v:Math.round(a*b*1000)/1000, how:'лист '+a+'×'+b+' м'}; }
+  if(/мдф/i.test(n) && /(^|\D)2800\D+2070/.test(n.replace(/\s/g,''))) return {v:5.796, how:'лист 2,8×2,07 м'};
+  if(/мдф/i.test(n)) return {v:5.796, how:'лист 2,8×2,07 м (принято)'};
+  const pc=n.match(/(\d{3,4})\s*[*xх×]\s*(\d{3,4})/);
+  if(/стекл/i.test(n) && pc) return {v:Math.round(+pc[1]*+pc[2]/1e6*1000)/1000, how:'кусок '+pc[1]+'×'+pc[2]};
+  return {v:1, how:'считаю 1 ед. = 1 м²'};
+}
+// Какие позиции склада подходят к материалу (по названию); пользователь может поправить список в «Правилах»
+function fdAutoMatch(key, w){
+  const [m,t]=key.split(':'); const n=String(w.name||'').toLowerCase(); if(t==='?') return false;
+  if(['wh_finished','wh_semi'].includes(w.warehouse_id)) return false;
+  const re=new RegExp('(^|[^0-9])0?'+t+'\\s*(мм|м\\b|х|x|\\(|$)');
+  if(m==='glass') return /стекл/.test(n) && re.test(n) && !/сверл|клей|средств|фильтр|подъ|петл|навес|креплен|пластин|прокл/.test(n);
+  return /мдф/.test(n) && re.test(n) && !/ламин|изделия|шпон|фасад|панел|деталь|сидени|спинк|портал|склад/.test(n);
+}
+function fdStockItems(key){
+  const named=_fd.cfg.map && _fd.cfg.map[key];
+  return (warehouseData||[]).filter(w=> named ? named.includes(w.name) : fdAutoMatch(key, w));
+}
+function fdStockM2(key){ return fdStockItems(key).reduce((t,w)=>t+(+w.qty||0)*fdUnitM2(w).v,0); }
+
+// ── Экран ──
+async function fdInit(){
+  const box=document.getElementById('fd-body'); if(box && !_fd.loaded) box.innerHTML='<div style="padding:16px;color:var(--text3)">Загрузка каталога, заказов и склада…</div>';
+  try{
+    await Promise.all([
+      fdLoad(),
+      (!catalogData.length && typeof loadCatalogFromDB==='function') ? loadCatalogFromDB() : null,
+      (!ordersData.length && typeof loadOrdersFromDB==='function') ? loadOrdersFromDB() : null,
+      (!warehouseData.length && typeof loadWarehouseFromDB==='function') ? loadWarehouseFromDB() : null,
+    ]);
+    if(typeof miEnsureProgress==='function') await miEnsureProgress();
+    if(!(realizationsData||[]).length && typeof loadRealizationsFromDB==='function') await loadRealizationsFromDB();
+  }catch(e){ console.warn('Фасады и детали: не удалось подгрузить данные', e.message); }
+  _fd._cat=null;
+  fdRender();
+}
+function fdSub(t){ _fd.sub=t; fdRender(); }
+function fdRender(){
+  const box=document.getElementById('fd-body'); if(!box) return;
+  document.querySelectorAll('#fd-subtabs .tab').forEach(x=>x.classList.toggle('active', x.dataset.sub===_fd.sub));
+  const err=_fd.loadErr?`<div style="color:var(--red);font-size:12px;margin-bottom:8px">Не удалось прочитать спецификации из базы: ${_fdE(_fd.loadErr)}</div>`:'';
+  if(_fd.sub==='specs') box.innerHTML=err+fdRenderSpecs();
+  else if(_fd.sub==='cut') box.innerHTML=err+fdRenderCut();
+  else if(_fd.sub==='need') box.innerHTML=err+fdRenderNeed();
+  else if(_fd.sub==='cfg') box.innerHTML=err+fdRenderCfg();
+}
+function fdStatusBadge(spec){
+  if(!spec) return '<span class="badge" style="background:var(--surface2,#eee);color:var(--text3)">нет</span>';
+  if(spec.status==='table') return '<span class="badge badge-amber" title="Из вашей таблицы, ещё не сохранено">черновик из таблицы</span>';
+  if(spec.status==='checked') return '<span class="badge badge-green">проверено</span>';
+  return '<span class="badge badge-amber">черновик</span>';
+}
+function fdRenderSpecs(){
+  const cat=fdCatalogModels(); _fd._cat=cat;
+  const work=fdWorkItems(); const inWork={}; work.forEach(w=>{ inWork[w.code]=(inWork[w.code]||0)+w.qty; });
+  const codes=new Set([...Object.keys(cat), ...Object.keys(_fd.specs), ...Object.keys(inWork)]);
+  const q=(_fd.q||'').toLowerCase();
+  const rows=[...codes].filter(c=>{ const coll=c.split(' ')[0]; return (FD_MAIN_COLLS.includes(coll) || (_fd.showNeo && coll==='NEO')); })
+    .filter(c=>!q || (c+' '+((cat[c]||{}).product||'')).toLowerCase().includes(q))
+    .sort((a,b)=>{ const ca=a.split(' '), cb=b.split(' '); return FD_COLLS.indexOf(ca[0])-FD_COLLS.indexOf(cb[0]) || ca[1].localeCompare(cb[1],'ru',{numeric:true}); });
+  const cnt={all:rows.length, done:rows.filter(c=>_fd.specs[c]).length, checked:rows.filter(c=>_fd.specs[c]&&_fd.specs[c].status==='checked').length};
+  const head=`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <input type="text" placeholder="Поиск модели…" value="${_fdE(_fd.q)}" style="width:180px;font-size:12px" onchange="_fd.q=this.value;fdRender()">
+      <label style="font-size:12px;display:flex;gap:4px;align-items:center"><input type="checkbox" style="width:auto;margin:0" ${_fd.showNeo?'checked':''} onchange="_fd.showNeo=this.checked;fdRender()"> показать NEO</label>
+      <span style="font-size:12px;color:var(--text3)">Моделей: ${cnt.all}, со спецификацией: ${cnt.done}, проверено: ${cnt.checked}</span></div>
+    <div class="section-sub" style="margin-bottom:10px">Один раз на модель внесите рамочные детали (фасады и бока: X×Y, количество на изделие, ширина планки, толщина МДФ рамы, что в раме). Программа сама разложит их на планки, филёнки и стекло. Где деталь не по правилу (например, боковина NEO), снимите галочку «по формуле» и введите детали вручную.</div>`;
+  const tr=rows.map(c=>{
+    const m=cat[c]||{}; const spec=fdSpecOrDraft(c);
+    const nParts=spec?(spec.parts||[]).length:0;
+    return `<tr style="cursor:pointer" onclick="fdOpen('${_fdE(c)}')"><td style="font-weight:600;white-space:nowrap">${_fdE(c)}</td><td style="font-size:12px">${_fdE(m.product||'— нет в каталоге —')}</td>
+      <td style="font-size:12px;white-space:nowrap">${fdDimsTxt(m.dims)}</td><td style="text-align:right">${nParts||''}</td><td>${fdStatusBadge(spec)}</td>
+      <td style="text-align:right">${inWork[c]?'<b>'+inWork[c]+'</b>':''}</td><td><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();fdOpen('${_fdE(c)}')">✎</button></td></tr>`;
+  }).join('');
+  return head+`<div class="card" style="padding:0;overflow:auto"><table class="data-table"><thead><tr><th>Модель</th><th>Изделие по каталогу</th><th>Габарит</th><th style="text-align:right">Деталей</th><th>Спецификация</th><th style="text-align:right" title="Штук в незакрытых заказах">В работе</th><th></th></tr></thead><tbody>${tr||'<tr><td colspan="7" style="color:var(--text3);padding:14px">Модели не найдены.</td></tr>'}</tbody></table></div>`;
+}
+
+// ── Редактор спецификации ──
+function fdOpen(code){
+  const cat=fdCatalogFor(code)||{};
+  const base=fdSpec(code) || fdDraft(code) || {code, status:'new', parts:[], note:''};
+  _fd.edit=JSON.parse(JSON.stringify(base)); _fd.edit.code=code; _fd.edit.product=cat.product||base.product||''; _fd.edit.dims=cat.dims||base.dims||null;
+  if(!_fd.edit.parts.length) fdAddPart(true);
+  document.getElementById('fd-spec-title').textContent='📐 Спецификация '+code;
+  showModal('fdSpecModal'); fdRenderEdit();
+}
+function fdNewPart(formula){
+  const coll=String(_fd.edit.code).split(' ')[0];
+  return {name:formula?'Фасад':'Деталь вручную', kind:'фасад', x:'', y:'', qty:2, plank:coll==='ANY'?70:75, frame:'', fill:formula?'mdf':'none', fillThk:8, formula:formula!==false, shoulder:'', extras:formula?[]:[{name:'Деталь', mat:'frame', thk:'', len:'', wid:'', qty:1}]};
+}
+function fdAddPart(formula){ _fd.edit.parts.push(fdNewPart(formula)); fdRenderEdit(); }
+function fdSetP(i,f,v){
+  const p=_fd.edit.parts[i]; if(!p) return;
+  if(['x','y','qty','plank','frame','fillThk','shoulder'].includes(f)) v = v===''?'':+v;
+  p[f]=v;
+  if(f==='fill'){ p.fillThk = v==='glass'?4:((p.plank==45 && String(_fd.edit.code).startsWith('ANY'))?12:8); }
+  if(f==='plank' && p.fill==='mdf' && String(_fd.edit.code).startsWith('ANY')) p.fillThk = (+v===45)?12:8;
+  fdRenderEdit();
+}
+function fdSetE(i,j,f,v){ const e=_fd.edit.parts[i].extras[j]; if(['len','wid','qty'].includes(f)) v=v===''?'':+v; e[f]=v; fdRenderEdit(); }
+function fdAddExtra(i){ _fd.edit.parts[i].extras=_fd.edit.parts[i].extras||[]; _fd.edit.parts[i].extras.push({name:'', mat:'frame', thk:'', len:'', wid:'', qty:1}); fdRenderEdit(); }
+function fdDelExtra(i,j){ _fd.edit.parts[i].extras.splice(j,1); fdRenderEdit(); }
+function fdDelPart(i){ if(!confirm('Убрать деталь «'+(_fd.edit.parts[i].name||'')+'»?')) return; _fd.edit.parts.splice(i,1); fdRenderEdit(); }
+function fdCopyPart(i){ _fd.edit.parts.splice(i+1,0,JSON.parse(JSON.stringify(_fd.edit.parts[i]))); fdRenderEdit(); }
+function fdThkOpts(mat, sel, allowShelf){
+  const o = mat==='glass' ? ['4','5','6','8'] : (mat==='mdf' ? ['6','8','10','12','16'] : ['18','22','28']);
+  return `<option value="">—</option>`+o.map(t=>`<option value="${t}" ${String(sel)===t?'selected':''}>${t} мм</option>`).join('')+(allowShelf&&mat==='glass'?`<option value="shelf" ${sel==='shelf'?'selected':''}>полка: 6 до 900, 8 свыше</option>`:'');
+}
+function fdRenderEdit(){
+  const s=_fd.edit, coll=String(s.code).split(' ')[0];
+  const inp=(i,f,v,w,t)=>`<input type="${t||'number'}" value="${_fdE(v)}" style="width:${w||64}px;font-size:12px" onchange="fdSetP(${i},'${f}',this.value)">`;
+  const parts=s.parts.map((p,i)=>{
+    const pcs=fdPartPieces(p, coll);
+    const calc=pcs.map(c=>`<tr style="${c.bad?'color:var(--red)':''}"><td>${_fdE(c.name)}</td><td>${FD_MAT_LABEL[c.mat]||c.mat} ${c.thk?_fdE(c.thk==='shelf'?'':c.thk)+' мм':'<span style="color:var(--amber,#c80)">толщина?</span>'}</td><td style="text-align:right">${c.bad?'нет размера':c.len+' × '+c.wid}</td><td style="text-align:right">${c.qty}</td></tr>`).join('');
+    const ext=(p.extras||[]).map((e,j)=>`<tr>
+        <td><input type="text" value="${_fdE(e.name)}" style="width:150px;font-size:12px" placeholder="Перемычка…" onchange="fdSetE(${i},${j},'name',this.value)"></td>
+        <td><select style="font-size:12px" onchange="fdSetE(${i},${j},'mat',this.value)">${Object.entries(FD_MAT_LABEL).map(([k,l])=>`<option value="${k}" ${e.mat===k?'selected':''}>${l}</option>`).join('')}</select></td>
+        <td><select style="font-size:12px" onchange="fdSetE(${i},${j},'thk',this.value)">${fdThkOpts(e.mat,e.thk,true)}</select></td>
+        <td><input type="number" value="${_fdE(e.len)}" style="width:62px;font-size:12px" onchange="fdSetE(${i},${j},'len',this.value)"> × <input type="number" value="${_fdE(e.wid)}" style="width:56px;font-size:12px" onchange="fdSetE(${i},${j},'wid',this.value)"></td>
+        <td><input type="number" value="${_fdE(e.qty)}" style="width:46px;font-size:12px" onchange="fdSetE(${i},${j},'qty',this.value)"></td>
+        <td><button class="btn btn-ghost btn-sm" onclick="fdDelExtra(${i},${j})">✕</button></td></tr>`).join('');
+    return `<div class="card" style="padding:10px 12px;margin-bottom:10px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <div><div class="label">Деталь</div><input type="text" value="${_fdE(p.name)}" style="width:190px;font-size:12px" onchange="fdSetP(${i},'name',this.value)"></div>
+        <div><div class="label">Вид</div><select style="font-size:12px" onchange="fdSetP(${i},'kind',this.value)">${['фасад','бок','другое'].map(k=>`<option ${p.kind===k?'selected':''}>${k}</option>`).join('')}</select></div>
+        <div><div class="label">Шт на изделие</div>${inp(i,'qty',p.qty,52)}</div>
+        <label style="font-size:12px;display:flex;gap:4px;align-items:center" title="Снимите, если деталь не по правилу — тогда все её части вводятся вручную ниже"><input type="checkbox" style="width:auto;margin:0" ${p.formula!==false?'checked':''} onchange="fdSetP(${i},'formula',this.checked)"> по формуле</label>
+        ${p.formula!==false?`
+        <div><div class="label">X, мм</div>${inp(i,'x',p.x)}</div><div><div class="label">Y, мм</div>${inp(i,'y',p.y)}</div>
+        <div><div class="label">Планка</div><select style="font-size:12px" onchange="fdSetP(${i},'plank',this.value)">${[45,70,75,80,85].map(v=>`<option value="${v}" ${+p.plank===v?'selected':''}>${v}</option>`).join('')}</select></div>
+        <div><div class="label">МДФ рамы</div><select style="font-size:12px" onchange="fdSetP(${i},'frame',this.value)">${fdThkOpts('frame',p.frame)}</select></div>
+        <div><div class="label">В раме</div><select style="font-size:12px" onchange="fdSetP(${i},'fill',this.value)"><option value="mdf" ${p.fill==='mdf'?'selected':''}>филёнка МДФ</option><option value="glass" ${p.fill==='glass'?'selected':''}>стекло</option><option value="none" ${p.fill==='none'?'selected':''}>ничего / вручную</option></select></div>
+        ${(p.fill==='mdf'||p.fill==='glass')?`<div><div class="label">Толщина</div><select style="font-size:12px" onchange="fdSetP(${i},'fillThk',this.value)">${fdThkOpts(p.fill,p.fillThk)}</select></div>`:''}
+        <div><div class="label" title="Пусто — по коллекции (${coll}: ${_fd.cfg.shoulder[coll]} мм)">Шип</div>${inp(i,'shoulder',p.shoulder,52)}</div>`:''}
+        <div style="margin-left:auto"><button class="btn btn-ghost btn-sm" title="Копия детали" onclick="fdCopyPart(${i})">⧉</button><button class="btn btn-ghost btn-sm" onclick="fdDelPart(${i})">✕</button></div>
+      </div>
+      <div style="font-size:11px;color:var(--text3);margin:8px 0 2px">${p.formula!==false?'Дополнительно к раме (перемычки, малые вставки, стекло, полки)':'Детали вручную'} — количество на одно изделие:</div>
+      ${ext?`<table class="data-table" style="font-size:12px"><tbody>${ext}</tbody></table>`:''}
+      <button class="btn btn-ghost btn-sm" onclick="fdAddExtra(${i})">＋ строка</button>
+      <table class="data-table" style="font-size:12px;margin-top:6px;background:var(--surface2,#f7f7f7)"><thead><tr><th>Получается (на 1 изделие)</th><th>Материал</th><th style="text-align:right">Длина × ширина, мм</th><th style="text-align:right">Шт</th></tr></thead><tbody>${calc||'<tr><td colspan="4" style="color:var(--text3)">—</td></tr>'}</tbody></table>
+    </div>`;
+  }).join('');
+  const others=Object.keys(_fd.specs).filter(c=>c!==s.code).sort();
+  document.getElementById('fd-spec-body').innerHTML=`
+    <div style="font-size:13px;margin-bottom:6px"><b>${_fdE(s.product||s.code)}</b> · ${fdDimsTxt(s.dims)} · ${fdStatusBadge(s.status==='new'?null:s)}</div>
+    ${s.note?`<div style="font-size:12px;color:var(--amber,#b26a00);margin-bottom:8px">${_fdE(s.note)}</div>`:''}
+    <div style="font-size:11px;color:var(--text3);margin-bottom:10px">Правило рамы: вертикальная = X + ${_fd.cfg.verAdd}; горизонтальная = Y − 2 × планка + шип; филёнка / стекло = (X − 2 × планка + шип) × (горизонтальная − ${_fd.cfg.filGap}). Шип: ${FD_COLLS.map(c=>c+' '+_fd.cfg.shoulder[c]).join(', ')} мм (меняется в «Правилах»).</div>
+    ${parts}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="btn btn-ghost btn-sm" onclick="fdAddPart(true)">＋ Рамочная деталь</button>
+      <button class="btn btn-ghost btn-sm" onclick="fdAddPart(false)">＋ Деталь вручную</button>
+      ${others.length?`<select style="font-size:12px;width:auto" onchange="if(this.value)fdCopyFrom(this.value);this.value=''"><option value="">Скопировать детали из…</option>${others.map(c=>`<option>${_fdE(c)}</option>`).join('')}</select>`:''}
+    </div>
+    <div class="form-row" style="margin-top:10px"><label class="label">Примечание</label><input type="text" value="${_fdE(s.note||'')}" onchange="_fd.edit.note=this.value"></div>`;
+  document.getElementById('fd-btn-del').style.display = fdSpec(s.code)?'':'none';
+}
+function fdCopyFrom(code){
+  const src=fdSpec(code); if(!src) return;
+  if(_fd.edit.parts.length && !confirm('Заменить детали этой модели деталями из '+code+'? Размеры потом поправите.')) return;
+  _fd.edit.parts=JSON.parse(JSON.stringify(src.parts||[])); fdRenderEdit();
+}
+async function fdSave(checked){
+  const s=_fd.edit; if(!s) return;
+  const parts=(s.parts||[]).filter(p=>p.formula===false ? (p.extras||[]).length : (p.x||p.y));
+  if(!parts.length){ alert('Добавьте хотя бы одну деталь с размерами.'); return; }
+  const bad=parts.flatMap(p=>fdPartPieces(p, s.code.split(' ')[0]).filter(c=>c.bad||c.len<0||c.wid<0).map(c=>(p.name||'деталь')+': '+c.name));
+  if(checked && bad.length && !confirm('У некоторых частей нет размера:\n'+bad.slice(0,8).join('\n')+'\n\nВсё равно отметить спецификацию проверенной?')) return;
+  const val={code:s.code, product:s.product||'', dims:s.dims||null, parts, note:s.note||'', status:checked?'checked':'draft',
+    by:(typeof markUserName==='function'?markUserName():''), at:new Date().toISOString(), source:s.status==='table'?'таблица':(s.source||'')};
+  try{
+    await sbUpsert('app_settings',[{key:fdKey(s.code), value:val, updated_at:val.at}],'key');
+    _fd.specs[s.code]=val; closeModal('fdSpecModal'); fdRender();
+  }catch(e){ alert('Не удалось сохранить спецификацию: '+e.message); }
+}
+async function fdDeleteSpec(){
+  const s=_fd.edit; if(!s || !fdSpec(s.code)) return;
+  if(!confirm('Удалить спецификацию '+s.code+'? Заказы этой модели перестанут попадать в раскрой.')) return;
+  try{ await sbDelete('app_settings','key=eq.'+encodeURIComponent(fdKey(s.code))); delete _fd.specs[s.code]; closeModal('fdSpecModal'); fdRender(); }
+  catch(e){ alert('Не удалось удалить: '+e.message); }
+}
+
+// ── Раскрой по заказам ──
+function fdSelected(){ return fdWorkItems().filter(w=>w.spec && !_fd.excl.has(w.key)); }
+function fdToggle(key, on){ if(on) _fd.excl.delete(key); else _fd.excl.add(key); fdRender(); }
+function fdRenderCut(){
+  const items=fdWorkItems(); const sel=items.filter(w=>w.spec && !_fd.excl.has(w.key));
+  const cut=fdCutList(sel);
+  const itemsTr=items.map(w=>`<tr>
+      <td><input type="checkbox" style="width:auto;margin:0" ${w.spec?'':'disabled'} ${(w.spec&&!_fd.excl.has(w.key))?'checked':''} onchange="fdToggle('${_fdE(w.key)}',this.checked)"></td>
+      <td style="white-space:nowrap">${_fdE(w.orderNum)}</td><td style="font-size:12px">${_fdE(w.name)}${w.nonstd?' <span class="badge badge-red" title="Размер в заказе не как в каталоге — проверьте детали">нестандарт</span>':''}</td>
+      <td style="text-align:right">${w.qty}</td><td>${_fdE(w.code)}</td>
+      <td>${w.spec?fdStatusBadge(w.spec):`<button class="btn btn-ghost btn-sm" onclick="fdOpen('${_fdE(w.code)}')">Заполнить спецификацию</button>`}</td>
+      <td>${w.spec?`<button class="btn btn-ghost btn-sm" title="Оформить выпуск фасадов и боков этой позиции на склад полуфабрикатов" onclick="fdRelease(['${_fdE(w.key)}'])">🪵</button>`:''}</td></tr>`).join('');
+  const plankTr=Object.values(cut.planks).sort((a,b)=>String(a.thk).localeCompare(String(b.thk),'ru',{numeric:true})||b.wid-a.wid).map(G=>
+    `<tr style="background:var(--surface2,#f4f4f4);font-weight:600"><td colspan="2">МДФ ${_fdE(G.thk)} мм · планка ${G.wid} мм</td><td style="text-align:right">${_fdN(G.m)} пог. м</td><td style="text-align:right">${_fdN(G.m2)} м²</td></tr>`+
+    Object.values(G.rows).sort((a,b)=>b.len-a.len).map(r=>`<tr><td style="padding-left:20px">${r.len} мм</td><td style="text-align:right">${r.qty} шт</td><td style="text-align:right">${_fdN(r.len*r.qty/1000)}</td><td style="font-size:11px;color:var(--text3)">${_fdE([...r.src].join(', '))}</td></tr>`).join('')).join('');
+  const sheetTr=Object.values(cut.sheets).sort((a,b)=>a.mat.localeCompare(b.mat)||String(a.thk).localeCompare(String(b.thk),'ru',{numeric:true})).map(G=>
+    `<tr style="background:var(--surface2,#f4f4f4);font-weight:600"><td colspan="2">${FD_MAT_LABEL[G.mat]} ${_fdE(G.thk)} мм</td><td style="text-align:right">${G.qty} шт</td><td style="text-align:right">${_fdN(G.m2)} м²</td></tr>`+
+    Object.values(G.rows).sort((a,b)=>b.a-a.a||b.b-a.b).map(r=>`<tr><td style="padding-left:20px">${r.a} × ${r.b} мм</td><td style="text-align:right">${r.qty} шт</td><td style="text-align:right">${_fdN(r.a*r.b*r.qty/1e6)} м²</td><td style="font-size:11px;color:var(--text3)">${_fdE([...r.src].join(', '))}</td></tr>`).join('')).join('');
+  const noSpec=items.filter(w=>!w.spec).length;
+  return `<div class="section-sub" style="margin-bottom:8px">Позиции SKY, ANY, AIR в незакрытых заказах (без завершённых в производстве и отгруженных). Снимите галочку, чтобы не включать позицию в раскрой.${noSpec?` <b style="color:var(--red)">Без спецификации: ${noSpec}</b> — их детали не посчитаны.`:''}</div>
+    <div class="card" style="padding:0;overflow:auto;margin-bottom:14px"><table class="data-table"><thead><tr><th></th><th>Заказ</th><th>Позиция</th><th style="text-align:right">Шт</th><th>Модель</th><th>Спецификация</th><th></th></tr></thead><tbody>${itemsTr||'<tr><td colspan="7" style="color:var(--text3);padding:14px">Нет позиций SKY, ANY, AIR в работе.</td></tr>'}</tbody></table></div>
+    ${cut.issues.length?`<div style="font-size:12px;color:var(--red);margin-bottom:10px">⚠ ${cut.issues.slice(0,12).map(_fdE).join('<br>⚠ ')}${cut.issues.length>12?'<br>… ещё '+(cut.issues.length-12):''}</div>`:''}
+    <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+      <button class="btn btn-ghost btn-sm" onclick="fdExportCut()" ${sel.length?'':'disabled'}>📥 Excel для столярки</button>
+      <button class="btn btn-ghost btn-sm" onclick="fdPrintCut()" ${sel.length?'':'disabled'}>🖨 Печать</button>
+      <button class="btn btn-ghost btn-sm" onclick="fdRelease(fdSelected().map(w=>w.key))" ${sel.length?'':'disabled'}>🪵 Выпуск всех отмеченных на склад полуфабрикатов</button></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px">
+      <div class="card" style="padding:0;overflow:auto"><div style="padding:10px 12px;font-weight:600">Планки (столярка)</div><table class="data-table" style="font-size:12px"><thead><tr><th>Длина</th><th style="text-align:right">Кол-во</th><th style="text-align:right">Пог. м</th><th>Заказы</th></tr></thead><tbody>${plankTr||'<tr><td colspan="4" style="color:var(--text3)">—</td></tr>'}</tbody></table></div>
+      <div class="card" style="padding:0;overflow:auto"><div style="padding:10px 12px;font-weight:600">Филёнки и стекло</div><table class="data-table" style="font-size:12px"><thead><tr><th>Размер</th><th style="text-align:right">Кол-во</th><th style="text-align:right">Площадь</th><th>Заказы</th></tr></thead><tbody>${sheetTr||'<tr><td colspan="4" style="color:var(--text3)">—</td></tr>'}</tbody></table></div>
+    </div>`;
+}
+function fdCutRows(){
+  const sel=fdSelected(), cut=fdCutList(sel), rows=[];
+  Object.values(cut.planks).forEach(G=>Object.values(G.rows).sort((a,b)=>b.len-a.len).forEach(r=>rows.push({'Что':'Планка','Материал':'МДФ '+G.thk+' мм','Ширина, мм':G.wid,'Длина, мм':r.len,'Кол-во, шт':r.qty,'Пог. м':Math.round(r.len*r.qty)/1000,'Площадь, м²':Math.round(r.len*G.wid*r.qty/1e3)/1e3,'Заказы':[...r.src].join(', ')})));
+  Object.values(cut.sheets).forEach(G=>Object.values(G.rows).sort((a,b)=>b.a-a.a).forEach(r=>rows.push({'Что':G.mat==='glass'?'Стекло':'Филёнка','Материал':FD_MAT_LABEL[G.mat]+' '+G.thk+' мм','Ширина, мм':r.b,'Длина, мм':r.a,'Кол-во, шт':r.qty,'Пог. м':'','Площадь, м²':Math.round(r.a*r.b*r.qty/1e3)/1e3,'Заказы':[...r.src].join(', ')})));
+  return {sel, cut, rows};
+}
+function fdExportCut(){
+  const {sel, rows}=fdCutRows(); if(!rows.length){ alert('Раскрой пуст.'); return; }
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Раскрой');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sel.map(w=>({'Заказ':w.orderNum,'Позиция':w.name,'Шт':w.qty,'Модель':w.code,'Спецификация':w.spec.status==='checked'?'проверено':(w.spec.status==='table'?'черновик из таблицы':'черновик'),'Нестандарт':w.nonstd?'да':''}))), 'Позиции');
+  XLSX.writeFile(wb, 'Раскрой_фасадов_'+new Date().toISOString().slice(0,10)+'.xlsx');
+}
+function fdPrintCut(){
+  const {sel, rows}=fdCutRows(); if(!rows.length){ alert('Раскрой пуст.'); return; }
+  const th=Object.keys(rows[0]);
+  const html=`<html><head><meta charset="utf-8"><title>Раскрой фасадов</title><style>body{font-family:Arial;font-size:12px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:3px 5px}th{background:#eee}</style></head><body>
+    <h3>Раскрой фасадов и боков · ${new Date().toLocaleDateString('ru-RU')}</h3><div>Позиции: ${sel.map(w=>_fdE(w.orderNum+' '+w.code+' ×'+w.qty)).join('; ')}</div><br>
+    <table><tr>${th.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${th.map(h=>`<td>${_fdE(r[h])}</td>`).join('')}</tr>`).join('')}</table></body></html>`;
+  const win=window.open('','_blank'); if(!win){ alert('Браузер не дал открыть окно печати.'); return; }
+  win.document.write(html); win.document.close(); setTimeout(()=>{ try{ win.print(); }catch(e){} },300);
+}
+
+// ── Потребность в материалах ──
+function fdRenderNeed(){
+  const sel=fdSelected(), cut=fdCutList(sel), need=fdNeeds(cut);
+  const keys=Object.keys(need).sort();
+  const tr=keys.map(k=>{
+    const [m]=k.split(':'); const w=+(_fd.cfg.waste[m]||0);
+    const n=need[k]*(1+w/100), st=fdStockM2(k), short=Math.max(0,n-st);
+    const items=fdStockItems(k);
+    const unit=items.length?fdUnitM2(items[0]):null; const per=unit&&unit.v>0?unit.v:0;
+    const shortUnits = per ? Math.ceil(short/per) : 0;
+    return `<tr><td>${_fdE(fdMatLabel(k))}</td><td style="text-align:right">${_fdN(need[k])}</td><td style="text-align:right">${w?'+'+w+'%':''}</td><td style="text-align:right;font-weight:600">${_fdN(n)}</td>
+      <td style="text-align:right" title="${_fdE(items.map(x=>x.name+': '+x.qty+' '+x.unit).join('\n'))}">${_fdN(st)}<div style="font-size:10px;color:var(--text3)">${items.length?items.length+' поз. склада':'нет позиций'}</div></td>
+      <td style="text-align:right;${short>0?'color:var(--red);font-weight:700':''}">${short>0?_fdN(short)+(per&&m!=='glass'?'<div style="font-size:10px">≈ '+shortUnits+' лист.</div>':''):'хватает'}</td>
+      <td>${short>0 && !k.endsWith(':?')?`<button class="btn btn-ghost btn-sm" onclick="fdRequest('${_fdE(k)}',${Math.round(short*100)/100},${shortUnits})">📝 Заявка в закупку</button>`:''}</td></tr>`;
+  }).join('');
+  return `<div class="section-sub" style="margin-bottom:8px">Сколько материала нужно на отмеченные в «Раскрое» позиции (${sel.length}) и сколько есть на складе. Планки считаются по площади полос (длина × ширина), к ней добавляется запас на распил из «Правил». Какие позиции склада учитываются и сколько м² в одной единице — тоже в «Правилах».</div>
+    ${cut.issues.length?`<div style="font-size:12px;color:var(--red);margin-bottom:8px">⚠ Есть детали без размера или толщины (${cut.issues.length}) — см. «Раскрой». Они не посчитаны или стоят в строке «толщина не указана».</div>`:''}
+    <div class="card" style="padding:0;overflow:auto"><table class="data-table"><thead><tr><th>Материал</th><th style="text-align:right">Нужно, м²</th><th style="text-align:right">Запас</th><th style="text-align:right">С запасом, м²</th><th style="text-align:right">На складе, м²</th><th style="text-align:right">Не хватает, м²</th><th></th></tr></thead>
+    <tbody>${tr||'<tr><td colspan="7" style="color:var(--text3);padding:14px">Нет отмеченных позиций со спецификацией.</td></tr>'}</tbody></table></div>`;
+}
+async function fdRequest(key, shortM2, units){
+  const [m,t]=key.split(':');
+  const name = m==='glass' ? ('Стекло '+t+' мм') : ('МДФ '+t+' мм (лист 2800×2070)');
+  const qty = (m==='glass' || !units) ? shortM2 : units, unit=(m==='glass'||!units)?'м²':'лист';
+  const orders=[...new Set(fdSelected().map(w=>w.orderNum))].join(', ');
+  if(!confirm(`Создать заявку в Закупки?\n\n${name}: ${qty} ${unit}\nДля заказов: ${orders}`)) return;
+  try{
+    const res=await sbInsert('material_requests',{material_name:name, qty, unit, order_num:'', item_name:'Фасады и детали: '+orders, workshop:'', requested_by:(typeof markUserName==='function'?markUserName():''), status:'requested'});
+    if(typeof materialRequestsData!=='undefined' && res) materialRequestsData.unshift(res);
+    alert('Заявка создана: Закупки → Заявки и закупки.');
+  }catch(e){ alert('Не удалось создать заявку: '+e.message); }
+}
+
+// ── Правила и материалы ──
+function fdRenderCfg(){
+  const c=_fd.cfg;
+  const keys=new Set(['frame:18','frame:22','frame:28','mdf:8','mdf:12','glass:4','glass:6','glass:8', ...Object.keys(c.map||{})]);
+  const mapHtml=[...keys].sort().map(k=>{
+    const auto=!(c.map&&c.map[k]);
+    const cand=(warehouseData||[]).filter(w=>{ const [m,t]=k.split(':'); const n=String(w.name||'').toLowerCase(); return (m==='glass'?/стекл/.test(n):/мдф/.test(n)) && new RegExp('(^|[^0-9])0?'+t+'\\s*(мм|м\\b|х|x|\\(|$)').test(n); });
+    const chosen=new Set(fdStockItems(k).map(w=>w.name));
+    const names=[...new Map(cand.map(w=>[w.name,w])).values()];
+    return `<div class="card" style="padding:8px 12px;margin-bottom:8px"><div style="font-weight:600;font-size:13px">${_fdE(fdMatLabel(k))} <span style="font-weight:400;font-size:11px;color:var(--text3)">${auto?'подобрано по названию':'выбрано вручную'} · на складе ${_fdN(fdStockM2(k))} м²</span></div>
+      ${names.map(w=>{ const u=fdUnitM2(w); return `<div style="display:flex;gap:6px;align-items:center;font-size:12px;margin-top:3px"><input type="checkbox" style="width:auto;margin:0" ${chosen.has(w.name)?'checked':''} data-fdk="${_fdE(k)}" data-fdn="${_fdE(w.name)}">
+        <span style="flex:1">${_fdE(w.name)} — ${_fdE(w.qty)} ${_fdE(w.unit)}</span>
+        <span style="color:var(--text3)">м² в 1 ед.:</span><input type="number" step="0.001" style="width:70px;font-size:12px" value="${_fdE((c.unitM2||{})[w.name]??'')}" placeholder="${u.v}" title="${_fdE(u.how)}" data-fdu="${_fdE(w.name)}"></div>`; }).join('')||'<div style="font-size:12px;color:var(--text3)">На складе нет позиций с таким названием.</div>'}</div>`;
+  }).join('');
+  return `<div class="card" style="padding:12px;margin-bottom:12px">
+      <div style="font-weight:600;margin-bottom:6px">Правила рамы</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;font-size:12px">
+        ${FD_COLLS.map(k=>`<div><div class="label">Шип ${k}, мм</div><input id="fd-cfg-sh-${k}" type="number" value="${c.shoulder[k]}" style="width:64px"></div>`).join('')}
+        <div><div class="label">Вертикальная = X +</div><input id="fd-cfg-ver" type="number" value="${c.verAdd}" style="width:64px"></div>
+        <div><div class="label">Филёнка Y = горизонтальная −</div><input id="fd-cfg-gap" type="number" value="${c.filGap}" style="width:64px"></div>
+        ${Object.keys(FD_MAT_LABEL).map(m=>`<div><div class="label">Запас ${FD_MAT_LABEL[m]}, %</div><input id="fd-cfg-w-${m}" type="number" value="${c.waste[m]}" style="width:64px"></div>`).join('')}
+      </div>
+      <div style="font-size:11px;color:var(--text3);margin-top:6px">Шип в формуле — суммарный запас на два шипа. По таблице: SKY и NEO 40, ANY 30. Для AIR поставлено 40, как у SKY (по вашему ответу «шип у скай, эйр, нео 15 мм»). Запас на распил 10% — условный, поправьте под свой распил.</div>
+    </div>
+    <div style="font-weight:600;margin:6px 0">Какие позиции склада считать и сколько м² в одной единице</div>
+    <div style="font-size:12px;color:var(--text3);margin-bottom:8px">МДФ на складе учтён листами 2,8 × 2,07 м = 5,796 м². «Изделия из стекла» приходят по ЭСФ дробным количеством, поэтому считаю их в м². Если это не так — впишите м² в одной единице.</div>
+    ${mapHtml}
+    <button class="btn btn-primary btn-sm" onclick="fdSaveCfg()">💾 Сохранить правила</button> <button class="btn btn-ghost btn-sm" onclick="fdResetMap()">Подбирать позиции склада по названию</button>`;
+}
+async function fdSaveCfg(){
+  const g=id=>document.getElementById(id);
+  const c=JSON.parse(JSON.stringify(_fd.cfg));
+  FD_COLLS.forEach(k=>{ const v=g('fd-cfg-sh-'+k); if(v && v.value!=='') c.shoulder[k]=+v.value; });
+  if(g('fd-cfg-ver').value!=='') c.verAdd=+g('fd-cfg-ver').value;
+  if(g('fd-cfg-gap').value!=='') c.filGap=+g('fd-cfg-gap').value;
+  Object.keys(FD_MAT_LABEL).forEach(m=>{ const v=g('fd-cfg-w-'+m); if(v && v.value!=='') c.waste[m]=+v.value; });
+  const map={}; document.querySelectorAll('#fd-body input[data-fdk]').forEach(x=>{ const k=x.dataset.fdk; map[k]=map[k]||[]; if(x.checked) map[k].push(x.dataset.fdn); });
+  c.map=map;
+  const um={}; document.querySelectorAll('#fd-body input[data-fdu]').forEach(x=>{ if(x.value!=='') um[x.dataset.fdu]=+x.value; }); c.unitM2=um;
+  try{ await sbUpsert('app_settings',[{key:'facade_cfg', value:c, updated_at:new Date().toISOString()}],'key'); _fd.cfg=c; fdRender(); alert('Правила сохранены.'); }
+  catch(e){ alert('Не удалось сохранить правила: '+e.message); }
+}
+function fdResetMap(){ _fd.cfg.map=null; fdRender(); }
+
+// ── Выпуск фасадов и боков на склад полуфабрикатов (через «Выпуск полуфабрикатов») ──
+async function fdRelease(keys){
+  const items=fdWorkItems().filter(w=>w.spec && keys.includes(w.key)); if(!items.length){ alert('Нет позиций со спецификацией.'); return; }
+  const rows={};
+  items.forEach(w=>(w.spec.parts||[]).forEach(p=>{
+    if(!(+p.qty>0)) return;
+    const fill = p.formula===false ? '' : (p.fill==='glass'?' стекло':(p.fill==='mdf'?' МДФ':''));
+    const kind = p.kind==='бок'?'Бок':(p.kind==='фасад'?'Фасад':(p.name||'Деталь'));
+    const name = p.formula===false ? `${kind} ${w.code} ${p.name||''}`.trim() : `${kind} ${w.code} ${p.x}×${p.y}${fill}`;
+    rows[name]=(rows[name]||0)+(+p.qty)*w.qty;
+  }));
+  try{
+    if(typeof _wsLoaded!=='undefined' && !_wsLoaded && typeof wsLoadWorkshops==='function') await wsLoadWorkshops();
+    if(!_sr.list.length && !_sr.missing){
+      try{ _sr.list=(await sbFetch('semi_releases','select=*&order=date.desc,id.desc&limit=300'))||[]; }catch(e){ _sr.missing=true; }
+      try{ _sr.brigades=(await sbFetch('brigades','select=id,name&active=eq.true&order=name'))||[]; }catch(e){}
+    }
+  }catch(e){}
+  openSemiRelease(null);
+  const ws=(PIECE_WORKSHOPS||[]).find(w=>/столяр/i.test(w.name||''));
+  if(ws){ const s=document.getElementById('sr-ws'); s.value=ws.id; if(s.onchange) s.onchange(); }
+  _sr.rows=Object.entries(rows).map(([name,qty])=>({name, qty, unit:'шт', rate:0, who:''}));
+  document.getElementById('sr-note').value='Фасады и бока по заказам: '+[...new Set(items.map(w=>w.orderNum))].join(', ');
+  srRenderRows();
+  _sr.rows.forEach((r,i)=>{ try{ srAutoRate(i); }catch(e){} });
 }
 
 if(typeof diagLog==='function') diagLog('✅✅✅ Основной скрипт ДОЧИТАН ДО КОНЦА — showPage='+(typeof showPage));
