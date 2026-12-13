@@ -2233,6 +2233,7 @@ function doLoginOk(u, role, _typedLogin){
     if(!m)return;
     it.style.display=role.pages.indexOf(m[1])>=0?'':'none';
   });
+  try{ navHideEmptySections(); }catch(e){}
   // Сводка директора: короткое меню и общий период — только для директора
   window._sharedPeriodSet=false; window._svdReturn=null;
   try{ dirMenuApply(); }catch(e){}
@@ -2291,6 +2292,17 @@ function doLogout(){
   document.getElementById('login-password').value='';
   var err=document.getElementById('login-error');
   if(err)err.textContent='';
+}
+
+// Раздел меню, в котором у роли не осталось ни одного пункта, скрываем вместе с заголовком
+function navHideEmptySections(){
+  var secs=document.querySelectorAll('#sidebar .nav-section');
+  for(var i=0;i<secs.length;i++){
+    if(secs[i].id==='nav-dir') continue;
+    var items=secs[i].querySelectorAll('.nav-item[onclick]'), vis=false;
+    for(var j=0;j<items.length;j++){ if(items[j].style.display!=='none'){ vis=true; break; } }
+    secs[i].style.display = (items.length && !vis) ? 'none' : '';
+  }
 }
 
 // ── Сводка директора: короткое меню (только для директора; другим ролям ничего не меняется) ──
@@ -2615,7 +2627,7 @@ window.onerror = function(msg, src, line, col){
     </div>
   </div>
 
-  <div class="nav-section">
+  <div class="nav-section" id="nav-manage">
     <div class="nav-label">Управление</div>
     <div class="nav-item" onclick="showPage('finance',this)">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
@@ -2649,6 +2661,10 @@ window.onerror = function(msg, src, line, col){
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
       <span>Отчёт салонов</span>
     </div>
+  </div>
+
+  <div class="nav-section" id="nav-staff">
+    <div class="nav-label">Персонал</div>
     <div class="nav-item" onclick="showPage('hr',this)">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
       <span>Сотрудники</span>
