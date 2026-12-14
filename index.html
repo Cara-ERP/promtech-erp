@@ -8241,7 +8241,13 @@ window.onerror = function(msg, src, line, col){
           <div class="section-sub" id="reconcile-sub">Взаиморасчёты и задолженности</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <div class="tabs" style="margin:0;gap:4px">
+          <div class="tabs" id="rc-view-tabs" style="margin:0;gap:4px">
+            <div class="tab active" id="rc-vt-act" onclick="rcView('act',this)">📑 Акт сверки</div>
+            <div class="tab" id="rc-vt-orders" onclick="rcView('orders',this)">📦 Заказы и предоплата</div>
+          </div>
+          <div id="rc-period-ctl" style="display:none;gap:8px;align-items:center;flex-wrap:wrap">
+          <select id="rc-dealer-sel" style="display:none;font-size:13px" onchange="rcSetDealer(this.value)"></select>
+          <div class="tabs" id="rc-period-tabs" style="margin:0;gap:4px">
             <div class="tab active" onclick="setReconcilePeriod('all',this)">Все заказы</div>
             <div class="tab" onclick="setReconcilePeriod('month',this)">Месяц</div>
             <div class="tab" onclick="setReconcilePeriod('custom',this)">Период</div>
@@ -8253,9 +8259,17 @@ window.onerror = function(msg, src, line, col){
             <input type="date" id="reconcile-date-to" value="2026-07-31"
               onchange="renderReconcile()" style="font-size:12px">
           </div>
+          </div>
         </div>
       </div>
 
+      <!-- Акт сверки с дилером: общий и подробный -->
+      <div id="rc-act-view">
+        <div id="da-controls" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px"></div>
+        <div id="da-body"></div>
+      </div>
+
+      <div id="rc-orders-view" style="display:none">
       <!-- Общий баланс -->
       <div id="reconcile-balance-grid"
         style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px">
@@ -8293,6 +8307,62 @@ window.onerror = function(msg, src, line, col){
           </tr></thead>
           <tbody id="reconcile-transfers-tbody"></tbody>
         </table>
+      </div>
+      </div>
+    </div>
+
+    <!-- Акт сверки: сальдо на начало, корректировки, имена дилера -->
+    <div class="modal-overlay" id="daCfgModal">
+      <div class="modal" style="max-width:760px;width:96vw;max-height:92vh;overflow:auto">
+        <div class="modal-header">
+          <span class="modal-title" id="da-cfg-title">Сверка</span>
+          <button class="modal-close" onclick="closeModal('daCfgModal')">✕</button>
+        </div>
+        <div style="display:grid;gap:12px;padding:0 4px">
+          <div style="display:flex;gap:12px;flex-wrap:wrap">
+            <div class="form-row" style="flex:1;min-width:160px"><label class="label">Сальдо на дату</label><input type="date" id="da-cfg-odate"></div>
+            <div class="form-row" style="flex:2;min-width:220px"><label class="label">Сумма сальдо, ₸ (плюс — дилер должен, минус — в пользу дилера)</label><input type="text" id="da-cfg-oamt" placeholder="например: -7390107.46"></div>
+          </div>
+          <div class="form-row"><label class="label">Имена дилера в реестре «Реализация» (через запятую)</label><input type="text" id="da-cfg-names"></div>
+          <div class="form-row"><label class="label">Плательщики: от кого поступления засчитываются дилеру (через запятую, можно часть имени)</label><input type="text" id="da-cfg-payers"></div>
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <label class="label" style="margin:0">Корректировки (реставрация силами дилера, комиссия банка и т.п.)</label>
+              <button class="btn btn-ghost btn-sm" onclick="daAddAdjRow()">＋ строка</button>
+            </div>
+            <table class="data-table" style="font-size:12px"><thead><tr><th>Дата</th><th>Содержание</th><th>Дебет</th><th>Кредит</th><th></th></tr></thead><tbody id="da-cfg-adj"></tbody></table>
+            <div style="font-size:11px;color:var(--text3);margin-top:4px">Дебет увеличивает долг дилера, кредит уменьшает (например, работа дилера за нас — в кредит).</div>
+          </div>
+          <div id="da-cfg-err" style="color:var(--red);font-size:12px"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:6px">
+            <button class="btn btn-ghost" onclick="closeModal('daCfgModal')">Отмена</button>
+            <button class="btn btn-primary" onclick="daSaveSettings()">Сохранить</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Акт сверки: добавить упаковку к накладной -->
+    <div class="modal-overlay" id="daPackModal">
+      <div class="modal" style="max-width:460px">
+        <div class="modal-header">
+          <span class="modal-title">Упаковка к накладной</span>
+          <button class="modal-close" onclick="closeModal('daPackModal')">✕</button>
+        </div>
+        <div style="display:grid;gap:12px;padding:0 4px">
+          <div id="da-pack-doc" style="font-size:13px;color:var(--text2)"></div>
+          <div class="form-row"><label class="label">Заказ</label><select id="da-pack-order"></select></div>
+          <div style="display:flex;gap:12px">
+            <div class="form-row" style="flex:1"><label class="label">Мест (кол-во)</label><input type="number" id="da-pack-qty" min="0" step="1"></div>
+            <div class="form-row" style="flex:1"><label class="label">Сумма, ₸</label><input type="text" id="da-pack-sum"></div>
+          </div>
+          <div style="font-size:11px;color:var(--text3)">Строка «Упаковка» добавится в реестр «Реализация» с датой и номером этой накладной (как упаковка у салонов) и войдёт в выручку.</div>
+          <div id="da-pack-err" style="color:var(--red);font-size:12px"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:6px">
+            <button class="btn btn-ghost" onclick="closeModal('daPackModal')">Отмена</button>
+            <button class="btn btn-primary" onclick="daSavePack()">Добавить</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -17833,11 +17903,488 @@ async function renderSalonMoney(){
 }
 
 
+
+// ══════════════════════════════════════════════════════════════════════
+// АКТ СВЕРКИ С ДИЛЕРОМ (раздел «Сверка с офисом» → «📑 Акт сверки»)
+// Два вида: «Общий» — по накладным одной суммой (как сверка Астаны),
+// «Подробный» — каждая позиция накладной по заказам и упаковка (как сверка Актау).
+// Дебет — отгрузки из реестра «Реализация» (покупатель = имя дилера),
+// кредит — поступления денег по заказам дилера и от плательщиков дилера,
+// плюс сальдо на начало и корректировки, которые вводит бухгалтер.
+// Дилер видит только свой акт; директор и гл. бухгалтер — всех дилеров и свод.
+// Настройки дилеров хранятся в app_settings (ключ dealer_recon).
+// ══════════════════════════════════════════════════════════════════════
+const DA_ADMINS=['director','accountant'];
+const DA_DEFAULTS={
+  dealer_astana:  {names:['Cara-Астана','Дилер Астана'],      payers:['Дилер Астана','Cara-Астана','Капин']},
+  dealer_aktau:   {names:['Cara-Актау','Дилер Актау'],        payers:['Дилер Актау','Cara-Актау']},
+  dealer_shymkent:{names:['Нияз-Шымкент','Дилер Шымкент'],    payers:['Дилер Шымкент','Нияз-Шымкент']},
+  dealer_atyrau:  {names:['Cara-Атырау','Дилер Атырау'],      payers:['Дилер Атырау','Cara-Атырау']},
+  dealer_aktobe:  {names:['Олжас-Актобе','Дилер Актобе'],     payers:['Дилер Актобе','Олжас-Актобе']},
+};
+let _da={view:'short', dealer:'', from:'', to:'', cfg:null, wsDocs:null, loading:false};
+const daEsc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const daFmt=n=>{ const x=Math.round((+n||0)*100)/100; return (Math.abs(x%1)>0.004? x.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2}) : Math.round(x).toLocaleString('ru-RU')); };
+const daNorm=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,'');
+function daIso(d){ const s=String(d||''); if(/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0,10); const m=s.match(/^(\d{2})\.(\d{2})\.(\d{4})/); return m?`${m[3]}-${m[2]}-${m[1]}`:''; }
+function daRu(iso){ const p=String(iso||'').slice(0,10).split('-'); return p.length===3?`${p[2]}.${p[1]}.${p[0]}`:(iso||''); }
+function daToday(){ const d=new Date(); return (typeof localISODate==='function')?localISODate(d.getFullYear(),d.getMonth(),d.getDate()):d.toISOString().slice(0,10); }
+function daIsAdmin(){ return DA_ADMINS.includes(window._currentUser); }
+function daOwnDealer(){ const r=getCurrentRole&&getCurrentRole(); return (r&&r.channel&&String(r.channel).startsWith('dealer_'))?r.channel:''; }
+function daDealerIds(){ return Object.keys(_USERS).filter(k=>_USERS[k]&&String(_USERS[k].channel||'').startsWith('dealer_')).map(k=>_USERS[k].channel); }
+function daDealerName(ch){ const u=Object.values(_USERS).find(x=>x&&x.channel===ch); return u?u.name:ch; }
+function daCanSee(ch){ if(!ch) return false; if(daIsAdmin()) return true; return ch===daOwnDealer(); }
+function daShortOrder(num){ const s=String(num||''); const m=s.match(/^НФНФ-[01]0*(\d+)$/); return m?m[1]:s; }
+function daIsPack(name){ return /^\s*упаков/i.test(String(name||'')); }
+
+function daCfg(ch){
+  const all=(_da.cfg&&_da.cfg.dealers)||{};
+  const c=all[ch]||{}, d=DA_DEFAULTS[ch]||{names:[daDealerName(ch)],payers:[daDealerName(ch)]};
+  return {
+    names: (Array.isArray(c.names)&&c.names.length)?c.names:d.names,
+    payers:(Array.isArray(c.payers)&&c.payers.length)?c.payers:d.payers,
+    opening:{date:daIso(c.opening&&c.opening.date)||'2026-01-01', amount:+(c.opening&&c.opening.amount)||0},
+    adj: Array.isArray(c.adj)?c.adj:[],
+  };
+}
+
+async function daLoadCfg(force){
+  if(_da.cfg && !force) return _da.cfg;
+  try{ const r=await sbFetch('app_settings','select=value&key=eq.dealer_recon'); _da.cfg=(r&&r[0]&&r[0].value)||{dealers:{}}; }
+  catch(e){ _da.cfg=_da.cfg||{dealers:{}}; console.warn('Настройки сверки дилеров:',e.message); }
+  if(!_da.cfg.dealers) _da.cfg.dealers={};
+  return _da.cfg;
+}
+async function daLoadWsDocs(force){
+  if(_da.wsDocs && !force) return _da.wsDocs;
+  const map={};
+  try{
+    const rows=await sbFetchAllPages('sales_worksheet','select=realization_id,doc_num&posted=eq.true&realization_id=not.is.null');
+    (rows||[]).forEach(r=>{ if(r.realization_id) map[String(r.realization_id)]=String(r.doc_num||''); });
+  }catch(e){ console.warn('Накладные рабочего листа для сверки:',e.message); }
+  _da.wsDocs=map; return map;
+}
+
+function rcView(v, el){
+  const act=v!=='orders'; _rcView=act?'act':'orders';
+  document.querySelectorAll('#rc-view-tabs .tab').forEach(t=>t.classList.remove('active'));
+  if(el) el.classList.add('active'); else { const t=document.getElementById(act?'rc-vt-act':'rc-vt-orders'); if(t) t.classList.add('active'); }
+  const a=document.getElementById('rc-act-view'), o=document.getElementById('rc-orders-view'), pc=document.getElementById('rc-period-ctl');
+  if(a) a.style.display=act?'':'none';
+  if(o) o.style.display=act?'none':'';
+  if(pc) pc.style.display=act?'none':'flex';
+  if(act){ daOpen(); return; }
+  const loads=[loadOrdersFromDB()];
+  if(!_cacheLoaded.money) loads.push(loadMoneyFromDB());
+  Promise.all(loads).then(()=>renderReconcile()).catch(e=>console.warn('Сверка:',e.message));
+}
+// Канал для старого вида «Заказы и предоплата»: у дилера — свой, у бухгалтера и директора — выбранный дилер
+function rcChannel(){
+  const role=getCurrentRole(); if(!role) return null;
+  if(role.channel) return role.channel;
+  if(daIsAdmin()){ const s=_da.dealer&&_da.dealer!=='__all__'?_da.dealer:''; return s||daDealerIds()[0]||null; }
+  return null;
+}
+
+async function daOpen(){
+  const own=daOwnDealer(), admin=daIsAdmin();
+  if(!own && !admin){ const b=document.getElementById('da-body'); if(b) b.innerHTML='<div class="card" style="padding:20px;color:var(--text3)">Акт сверки доступен дилерам, директору и бухгалтеру.</div>'; return; }
+  if(own) _da.dealer=own; else if(!_da.dealer) _da.dealer='__all__';
+  if(!_da.from) _da.from='2026-01-01';
+  if(!_da.to) _da.to=daToday();
+  daRenderControls();
+  const t=document.getElementById('reconcile-title'), sb=document.getElementById('reconcile-sub');
+  if(t) t.textContent=own?('Акт сверки — '+daDealerName(own)):'Акты сверки с дилерами';
+  if(sb) sb.textContent='Отгрузки, оплаты и сальдо · '+new Date().toLocaleDateString('ru-RU');
+  const body=document.getElementById('da-body');
+  if(body) body.innerHTML='<div style="padding:24px;text-align:center;color:var(--text3)">Загрузка данных для сверки…</div>';
+  const jobs=[daLoadCfg(), daLoadWsDocs()];
+  if(typeof ordersData!=='undefined' && !ordersData.length && typeof loadOrdersFromDB==='function') jobs.push(loadOrdersFromDB().catch(()=>{}));
+  if(typeof _cacheLoaded!=='undefined' && !_cacheLoaded.money && typeof loadMoneyFromDB==='function') jobs.push(loadMoneyFromDB().catch(()=>{}));
+  if(!(realizationsData||[]).length && typeof loadRealizationsFromDB==='function') jobs.push(loadRealizationsFromDB().catch(()=>{}));
+  try{ await Promise.all(jobs); }catch(e){}
+  try{ if(typeof hideLoading==='function') hideLoading(); }catch(e){}
+  daRender();
+}
+
+function daRenderControls(){
+  const box=document.getElementById('da-controls'); if(!box) return;
+  const admin=daIsAdmin(), own=daOwnDealer();
+  const sel=admin?`<select id="da-dealer" onchange="daSetDealer(this.value)" style="font-size:13px;min-width:190px">
+      <option value="__all__" ${_da.dealer==='__all__'?'selected':''}>📊 Все дилеры — свод</option>
+      ${daDealerIds().map(ch=>`<option value="${ch}" ${_da.dealer===ch?'selected':''}>${daEsc(daDealerName(ch))}</option>`).join('')}
+    </select>`:`<span style="font-weight:600">${daEsc(daDealerName(own))}</span>`;
+  box.innerHTML=`${sel}
+    <div class="tabs" id="da-view-tabs" style="margin:0;gap:4px">
+      <div class="tab ${_da.view==='short'?'active':''}" onclick="daSetView('short')">Общий (по накладным)</div>
+      <div class="tab ${_da.view==='full'?'active':''}" onclick="daSetView('full')">Подробный (позиции и упаковка)</div>
+    </div>
+    <span style="font-size:12px;color:var(--text3)">с</span>
+    <input type="date" id="da-from" value="${_da.from}" onchange="daSetDates()" style="font-size:12px">
+    <span style="font-size:12px;color:var(--text3)">по</span>
+    <input type="date" id="da-to" value="${_da.to}" onchange="daSetDates()" style="font-size:12px">
+    <button class="btn btn-ghost btn-sm" onclick="daPrint()">🖨 Печать</button>
+    <button class="btn btn-ghost btn-sm" onclick="daExcel()">📥 Excel</button>
+    ${admin?`<button class="btn btn-ghost btn-sm" id="da-cfg-btn" onclick="daOpenSettings()" ${_da.dealer==='__all__'?'style="display:none"':''}>⚙️ Сальдо, корректировки, имена</button>`:''}
+    <button class="btn btn-ghost btn-sm" onclick="daRefresh()" title="Заново загрузить данные из базы">↻</button>`;
+}
+function daSetDealer(v){ if(!daIsAdmin()) return; _da.dealer=v; daRenderControls(); daRender(); }
+function daSetView(v){ _da.view=v==='full'?'full':'short'; daRenderControls(); daRender(); }
+function daSetDates(){ const f=document.getElementById('da-from')?.value, t=document.getElementById('da-to')?.value; if(f) _da.from=f; if(t) _da.to=t; daRender(); }
+async function daRefresh(){
+  _da.cfg=null; _da.wsDocs=null;
+  try{ if(typeof _cacheLoaded!=='undefined') _cacheLoaded.money=false; }catch(e){}
+  try{ realizationsData=[]; _cacheLoaded_realiz=false; }catch(e){}
+  await daOpen();
+}
+
+// ── Расчёт акта ─────────────────────────────────────────────
+function daBuild(ch, from, to){
+  const cfg=daCfg(ch);
+  const names=new Set(cfg.names.map(daNorm).filter(Boolean));
+  const payers=cfg.payers.map(daNorm).filter(Boolean);
+  const payerMatch=s=>{ const n=daNorm(s); return !!n && payers.some(p=>n===p || n.includes(p)); };
+  const ordCh={}; (typeof ordersData!=='undefined'?ordersData:[]).forEach(o=>{ ordCh[o.num]=o.channel; });
+  const od=cfg.opening.date;
+  const start=from&&from>od?from:od;
+  const ws=_da.wsDocs||{};
+  const entries=[]; // {d, kind:'ship'|'adj'|'pay'|'refund', debit, credit, ...}
+  // Отгрузки
+  const ship=(realizationsData||[]).filter(r=>names.has(daNorm(r.customer)));
+  // строки без связи с накладной ERP (напр. упаковка) попадают в накладную с той же датой и номером
+  const wsByDn={}; ship.forEach(r=>{ const w=ws[String(r.id)]; if(w) wsByDn[daIso(r.doc_date||r.date)+'|'+String(r.doc_num||'')]=w; });
+  const docs={};
+  ship.forEach(r=>{
+    const d=daIso(r.doc_date||r.date); if(!d||d<od) return;
+    const wsNum=ws[String(r.id)]||wsByDn[d+'|'+String(r.doc_num||'')];
+    const key=(wsNum?'n:'+wsNum:'d:')+'|'+d;
+    if(!docs[key]) docs[key]={d, key, wsNum:wsNum||'', rows:[], customer:r.customer||''};
+    docs[key].rows.push(r);
+  });
+  Object.values(docs).forEach(doc=>{
+    doc.sum=doc.rows.reduce((s,r)=>s+(+r.revenue||0),0);
+    doc.pack=doc.rows.filter(r=>daIsPack(r.name)).reduce((s,r)=>s+(+r.revenue||0),0);
+    doc.orders=[...new Set(doc.rows.map(r=>r.order_num||'').filter(Boolean))];
+    entries.push({d:doc.d, kind:'ship', debit:doc.sum, credit:0, doc});
+  });
+  // Корректировки
+  cfg.adj.forEach(a=>{ const d=daIso(a.date); if(!d||d<od) return; entries.push({d, kind:'adj', debit:+a.debit||0, credit:+a.credit||0, adj:a}); });
+  // Деньги
+  const seen=new Set();
+  (typeof moneyTx!=='undefined'?moneyTx:[]).forEach(t=>{
+    const d=daIso(t.date); if(!d||d<od) return;
+    const id=t.sbId||t.id; if(seen.has(id)) return;
+    const cat=String(t.category||'');
+    if(t.flow==='income'){
+      if(/^transfer/.test(cat)) return;
+      const byOrder=!!(t.orderNum && ordCh[t.orderNum]===ch);
+      if(!byOrder && !payerMatch(t.counterparty)) return;
+      seen.add(id); entries.push({d, kind:'pay', debit:0, credit:+t.amount||0, tx:t});
+    } else if(t.flow==='expense' && /return/.test(cat) && payerMatch(t.counterparty)){
+      seen.add(id); entries.push({d, kind:'refund', debit:+t.amount||0, credit:0, tx:t});
+    }
+  });
+  entries.sort((a,b)=>a.d.localeCompare(b.d) || ['ship','adj','refund','pay'].indexOf(a.kind)-['ship','adj','refund','pay'].indexOf(b.kind));
+  let opening=cfg.opening.amount;
+  entries.forEach(e=>{ if(e.d<start) opening+=e.debit-e.credit; });
+  const per=entries.filter(e=>e.d>=start && (!to||e.d<=to));
+  const sum=(k,f)=>per.filter(e=>e.kind===k).reduce((s,e)=>s+e[f],0);
+  const res={ch, name:daDealerName(ch), cfg, start, to, opening, entries:per,
+    ship:sum('ship','debit'), pack:per.filter(e=>e.kind==='ship').reduce((s,e)=>s+e.doc.pack,0),
+    adjD:sum('adj','debit'), adjC:sum('adj','credit'), refund:sum('refund','debit'), pay:sum('pay','credit')};
+  res.closing=res.opening+res.ship+res.adjD+res.refund-res.adjC-res.pay;
+  // Предоплата 50% по неотправленным заказам дилера (как в нижней таблице обеих сверок)
+  const pend=(typeof ordersData!=='undefined'?ordersData:[]).filter(o=>o.channel===ch && o.status!=='done' && o.status!=='cancelled' && !o.deletionMark && !o.deletion_mark);
+  res.pending=pend.map(o=>({num:o.num, date:o.date||'', customer:o.customer||'', total:(typeof orderTotal==='function'?orderTotal(o):0)}))
+    .sort((a,b)=>(daIso(a.date)||'').localeCompare(daIso(b.date)||''));
+  res.pendTotal=res.pending.reduce((s,p)=>s+p.total,0);
+  res.prepay=res.pendTotal*0.5;
+  return res;
+}
+function daSaldoText(v, name, d){
+  const x=Math.round(v);
+  if(!x) return `Сальдо на ${daRu(d)} — расчёты закрыты (0 ₸)`;
+  return `Сальдо на ${daRu(d)} составляет ${Math.abs(x).toLocaleString('ru-RU')} ₸ в пользу ${x>0?'ТОО «Компания Кара»':daEsc(name)}`;
+}
+function daAccName(id){ const a=(typeof bankAccounts!=='undefined'?bankAccounts:[]).find(x=>x.id===id); return a?a.name:''; }
+
+// ── Отрисовка ───────────────────────────────────────────────
+function daRender(){
+  const body=document.getElementById('da-body'); if(!body) return;
+  const cb=document.getElementById('da-cfg-btn'); if(cb) cb.style.display=_da.dealer==='__all__'?'none':'';
+  if(_da.dealer==='__all__'){ if(!daIsAdmin()){ body.innerHTML=''; return; } body.innerHTML=daSummaryHtml(); return; }
+  if(!daCanSee(_da.dealer)){ body.innerHTML='<div class="card" style="padding:20px;color:var(--text3)">Нет доступа к этой сверке.</div>'; return; }
+  const r=daBuild(_da.dealer,_da.from,_da.to);
+  body.innerHTML=daActHtml(r,false);
+}
+function daSummaryHtml(){
+  const rows=daDealerIds().map(ch=>daBuild(ch,_da.from,_da.to));
+  const tot=k=>rows.reduce((s,r)=>s+r[k],0);
+  const td=(v,c)=>`<td style="text-align:right;font-family:monospace;${c||''}">${daFmt(v)}</td>`;
+  return `<div class="card" style="padding:0">
+    <div style="padding:12px 16px;font-weight:600;border-bottom:1px solid var(--border)">Свод по дилерам · ${daRu(_da.from)} — ${daRu(_da.to)}</div>
+    <table class="data-table" id="da-sum-table"><thead><tr>
+      <th>Дилер</th><th style="text-align:right">Сальдо на начало</th><th style="text-align:right">Отгружено</th><th style="text-align:right">в т.ч. упаковка</th>
+      <th style="text-align:right">Корректировки</th><th style="text-align:right">Оплачено</th><th style="text-align:right">Сальдо на конец</th>
+      <th style="text-align:right">Предоплата 50% по неотправленным</th><th></th></tr></thead>
+    <tbody>${rows.map(r=>`<tr>
+      <td style="font-weight:600">${daEsc(r.name)}</td>${td(r.opening)}${td(r.ship)}${td(r.pack,'color:var(--text3)')}
+      ${td(r.adjD+r.refund-r.adjC)}${td(r.pay,'color:var(--green)')}${td(r.closing,'font-weight:700;color:'+(r.closing>0?'var(--red)':'var(--green)'))}
+      ${td(r.prepay,'color:var(--amber)')}
+      <td><button class="btn btn-ghost btn-sm" onclick="daSetDealer('${r.ch}')">Открыть акт</button></td></tr>`).join('')}
+    <tr style="font-weight:700;background:var(--bg3)"><td>Итого</td>${td(tot('opening'))}${td(tot('ship'))}${td(tot('pack'))}
+      ${td(rows.reduce((s,r)=>s+r.adjD+r.refund-r.adjC,0))}${td(tot('pay'))}${td(tot('closing'))}${td(tot('prepay'))}<td></td></tr>
+    </tbody></table>
+    <div style="padding:10px 16px;font-size:12px;color:var(--text3)">Плюс — дилер должен ТОО «Компания Кара», минус — долг перед дилером (переплата). Сальдо на начало и корректировки вводятся в акте каждого дилера кнопкой «⚙️».</div>
+  </div>`;
+}
+
+// forPrint=true — та же таблица без кнопок, для печати и Excel
+function daActHtml(r, forPrint){
+  const admin=daIsAdmin() && !forPrint, full=_da.view==='full';
+  const num=v=>`<td style="text-align:right;font-family:monospace;white-space:nowrap">${v?daFmt(v):''}</td>`;
+  const out=[];
+  out.push(`<tr class="da-open" style="font-weight:700;background:var(--bg3)"><td></td><td>Сальдо на ${daRu(r.start)}</td><td></td>${r.opening>=0?num(r.opening)+'<td></td>':'<td></td>'+num(-r.opening)}</tr>`);
+  r.entries.filter(e=>e.kind==='ship').forEach(e=>{
+    const doc=e.doc;
+    const title=doc.wsNum?`Накл. № ${daEsc(doc.wsNum)}`:'Отгрузка';
+    const ords=doc.orders.map(o=>'Заказ '+daEsc(daShortOrder(o))).join(', ');
+    const packBtn=admin&&full?` <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:1px 6px" onclick="daAddPackOpen('${daEsc(doc.key)}')">＋ упаковка</button>`:'';
+    if(!full){
+      out.push(`<tr><td style="white-space:nowrap">${daRu(doc.d)}</td><td>${title}${ords?` <span style="color:var(--text3);font-size:11px">· ${ords}</span>`:''}${doc.pack?` <span style="color:var(--text3);font-size:11px">· в т.ч. упаковка ${daFmt(doc.pack)}</span>`:''}</td><td></td>${num(doc.sum)}<td></td></tr>`);
+      return;
+    }
+    out.push(`<tr style="background:var(--bg3)"><td style="white-space:nowrap;font-weight:600">${daRu(doc.d)}</td><td style="font-weight:600">${title} <span style="font-weight:400;color:var(--text3);font-size:11px">· по накладной ${daFmt(doc.sum)}</span>${packBtn}</td><td></td><td></td><td></td></tr>`);
+    const byOrd={}; doc.rows.forEach(z=>{ const k=z.order_num||''; (byOrd[k]=byOrd[k]||[]).push(z); });
+    Object.keys(byOrd).sort((a,b)=>(a===''?1:0)-(b===''?1:0)||a.localeCompare(b)).forEach(k=>{
+      out.push(`<tr><td></td><td style="font-weight:600;color:var(--accent)">${k?'Заказ '+daEsc(daShortOrder(k))+(daShortOrder(k)!==k?` <span style="color:var(--text3);font-weight:400;font-size:11px">${daEsc(k)}</span>`:''):'Без заказа'}</td><td></td><td></td><td></td></tr>`);
+      const items=byOrd[k].filter(z=>!daIsPack(z.name)), packs=byOrd[k].filter(z=>daIsPack(z.name));
+      items.concat(packs).forEach(z=>{
+        const p=daIsPack(z.name);
+        const del=admin&&p&&z.id?` <button class="btn btn-ghost btn-sm" style="font-size:10px;padding:0 5px;color:var(--red)" title="Удалить строку упаковки" onclick="daDelPack('${daEsc(z.id)}')">✕</button>`:'';
+        out.push(`<tr${p?' style="color:var(--text2)"':''}><td></td><td style="padding-left:${p?34:20}px">${p?'Упаковка':daEsc(z.name)}${del}</td><td style="text-align:right">${daFmt(z.qty)}</td>${num(+z.revenue||0)}<td></td></tr>`);
+      });
+    });
+  });
+  const shipRow=`<tr style="font-weight:700"><td></td><td>Итого реализация${r.pack?` <span style="font-weight:400;color:var(--text3);font-size:12px">(в т.ч. упаковка ${daFmt(r.pack)})</span>`:''}</td><td></td>${num(r.ship)}<td></td></tr>`;
+  out.push(shipRow);
+  const adj=r.entries.filter(e=>e.kind==='adj'||e.kind==='refund');
+  if(adj.length){
+    out.push(`<tr><td></td><td style="font-weight:600;padding-top:12px">Корректировки</td><td></td><td></td><td></td></tr>`);
+    adj.forEach(e=>{
+      const text=e.kind==='refund'?('Возврат денег'+(e.tx.counterparty?' · '+daEsc(e.tx.counterparty):'')+(e.tx.desc?' · '+daEsc(String(e.tx.desc).slice(0,60)):'')):daEsc(e.adj.text||'Корректировка');
+      out.push(`<tr><td style="white-space:nowrap">${daRu(e.d)}</td><td>${text}</td><td></td>${num(e.debit)}${num(e.credit)}</tr>`);
+    });
+    out.push(`<tr style="font-weight:700"><td></td><td>Итого корректировки</td><td></td>${num(r.adjD+r.refund)}${num(r.adjC)}</tr>`);
+  }
+  out.push(`<tr><td></td><td style="font-weight:600;padding-top:12px">Оплаты</td><td></td><td></td><td></td></tr>`);
+  r.entries.filter(e=>e.kind==='pay').forEach(e=>{
+    const t=e.tx, acc=daAccName(t.accountId);
+    const info=[acc, t.orderNum?('заказ '+daShortOrder(t.orderNum)):'', t.counterparty||''].filter(Boolean).map(daEsc).join(' · ');
+    out.push(`<tr><td style="white-space:nowrap">${daRu(e.d)}</td><td>${info||'Оплата'}</td><td></td><td></td>${num(e.credit)}</tr>`);
+  });
+  out.push(`<tr style="font-weight:700"><td></td><td>Итого оплаты</td><td></td><td></td>${num(r.pay)}</tr>`);
+  const tbl=`<table class="data-table da-act-table" id="da-act-table" style="font-size:13px">
+    <thead><tr><th style="width:90px">Дата</th><th>Наименование</th><th style="text-align:right;width:70px">Кол-во</th><th style="text-align:right;width:130px">Дебет</th><th style="text-align:right;width:130px">Кредит</th></tr></thead>
+    <tbody>${out.join('')}</tbody></table>`;
+  const sumTbl=`<table class="data-table" style="font-size:13px;max-width:620px">
+    <tbody>
+      <tr><td>Сальдо на ${daRu(r.start)}</td>${num(r.opening)}</tr>
+      <tr><td>Реализация${r.pack?` (в т.ч. упаковка ${daFmt(r.pack)})`:''}</td>${num(r.ship)}</tr>
+      ${(r.adjD||r.refund||r.adjC)?`<tr><td>Корректировки (дебет − кредит)</td>${num(r.adjD+r.refund-r.adjC)}</tr>`:''}
+      <tr><td>Оплата</td>${num(r.pay)}</tr>
+      <tr style="font-weight:700"><td>Сальдо на ${daRu(r.to)}</td>${num(r.closing)}</tr>
+    </tbody></table>
+    <div style="margin:10px 0 4px;font-weight:700">${daSaldoText(r.closing,r.name,r.to)}</div>`;
+  const pendTbl=`<div style="font-weight:600;margin:16px 0 6px">Требуемая предоплата по неотправленным заказам (50% от суммы заказа)</div>
+    <table class="data-table" style="font-size:13px;max-width:620px"><thead><tr><th>Дата</th><th>Заказ</th><th style="text-align:right">Сумма по оптовой цене</th></tr></thead><tbody>
+    ${r.pending.map(p=>`<tr><td>${daEsc(p.date)}</td><td>Заказ ${daEsc(daShortOrder(p.num))}${daShortOrder(p.num)!==p.num?` <span style="color:var(--text3);font-size:11px">${daEsc(p.num)}</span>`:''}</td>${num(p.total)}</tr>`).join('')||'<tr><td colspan="3" style="color:var(--text3)">Неотправленных заказов нет</td></tr>'}
+    <tr style="font-weight:700"><td></td><td>Итого</td>${num(r.pendTotal)}</tr>
+    <tr><td></td><td>Требуемая сумма предоплаты (50%)</td>${num(r.prepay)}</tr>
+    <tr style="font-weight:700"><td></td><td>Требуемая сумма предоплаты + долг</td>${num(r.prepay+r.closing)}</tr>
+    </tbody></table>
+    <div style="margin-top:8px;font-size:12px;color:var(--text3)">Заказ убирается из этой таблицы после отправки (статус «Выполнен»). Таблица не зависит от оплат.</div>`;
+  const head=`<div style="text-align:center;font-weight:700;font-size:16px">АКТ СВЕРКИ</div>
+    <div style="text-align:center;margin-bottom:4px">между ТОО «Компания Кара» и ${daEsc(r.name)}</div>
+    <div style="text-align:center;color:var(--text3);font-size:12px;margin-bottom:12px">за период ${daRu(r.start)} — ${daRu(r.to)} · ${full?'подробный: позиции накладных и упаковка':'общий: суммы по накладным'}</div>`;
+  const sign=`<div style="display:flex;gap:40px;margin-top:24px;font-size:13px"><div>Бухгалтер ТОО «Компания Кара» ____________</div><div>Бухгалтер ${daEsc(r.name)} ____________</div></div>`;
+  const kpi=forPrint?'':`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px">
+    ${[['Сальдо на '+daRu(r.start),r.opening,'var(--amber)'],['Отгружено за период',r.ship,'var(--accent)'],['Оплачено за период',r.pay,'var(--green)'],['Сальдо на '+daRu(r.to),r.closing,r.closing>0?'var(--red)':'var(--green)']]
+      .map(k=>`<div class="card" style="padding:12px 14px"><div style="font-size:11px;color:var(--text3);margin-bottom:4px">${k[0]}</div><div style="font-size:19px;font-weight:700;color:${k[2]}">${daFmt(k[1])} ₸</div></div>`).join('')}
+  </div>`;
+  const note=forPrint?'':`<div style="font-size:12px;color:var(--text3);margin-top:10px">Отгрузки — реестр «Реализация» (покупатель: ${daEsc(r.cfg.names.join(', '))}). Оплаты — поступления по заказам дилера и от плательщиков: ${daEsc(r.cfg.payers.join(', '))}. Плюс в сальдо — дилер должен, минус — долг перед дилером.</div>`;
+  return `${kpi}<div class="card" id="da-act-card" style="padding:16px">${head}${tbl}<div style="margin-top:14px">${sumTbl}</div>${pendTbl}${sign}</div>${note}`;
+}
+
+// ── Печать и Excel ──────────────────────────────────────────
+function daCurrent(){ if(_da.dealer==='__all__'||!daCanSee(_da.dealer)) return null; return daBuild(_da.dealer,_da.from,_da.to); }
+function daPrint(){
+  let html, title;
+  if(_da.dealer==='__all__'){ if(!daIsAdmin()) return; html=daSummaryHtml(); title='Свод по дилерам'; }
+  else { const r=daCurrent(); if(!r) return; html=daActHtml(r,true); title='Акт сверки — '+r.name; }
+  const w=window.open('','_blank'); if(!w){ alert('Браузер не дал открыть окно печати.'); return; }
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${daEsc(title)}</title><style>
+    body{font-family:Arial,sans-serif;font-size:12px;color:#000;margin:18px}
+    table{border-collapse:collapse;width:100%;margin-bottom:6px} th,td{border:1px solid #999;padding:3px 6px;vertical-align:top}
+    th{background:#eee} button{display:none} .card{border:none;padding:0}
+    :root{--bg3:#f2f2f2;--text2:#333;--text3:#666;--accent:#000;--green:#000;--red:#000;--amber:#000;--border:#999}
+  </style></head><body>${html}</body></html>`);
+  w.document.close(); try{ w.focus(); w.print(); }catch(e){}
+}
+function daExcel(){
+  if(typeof XLSX==='undefined'){ alert('Модуль Excel ещё загружается, повторите через пару секунд.'); return; }
+  const wb=XLSX.utils.book_new();
+  const n=v=>Math.round((+v||0)*100)/100;
+  if(_da.dealer==='__all__'){
+    if(!daIsAdmin()) return;
+    const rows=daDealerIds().map(ch=>daBuild(ch,_da.from,_da.to));
+    const aoa=[['Свод по дилерам',daRu(_da.from)+' — '+daRu(_da.to)],[],['Дилер','Сальдо на начало','Отгружено','в т.ч. упаковка','Корректировки','Оплачено','Сальдо на конец','Предоплата 50%']];
+    rows.forEach(r=>aoa.push([r.name,n(r.opening),n(r.ship),n(r.pack),n(r.adjD+r.refund-r.adjC),n(r.pay),n(r.closing),n(r.prepay)]));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Свод');
+    XLSX.writeFile(wb,'Сверка_дилеры_'+_da.to+'.xlsx'); return;
+  }
+  const r=daCurrent(); if(!r) return;
+  const full=_da.view==='full';
+  const aoa=[['АКТ СВЕРКИ'],['Между ТОО «Компания Кара» и '+r.name],['за период '+daRu(r.start)+' — '+daRu(r.to)+(full?' (подробный)':' (общий)')],[],
+    ['Дата','Наименование','Кол-во','Дебет','Кредит'],['','Сальдо на '+daRu(r.start),'',r.opening>=0?n(r.opening):'',r.opening<0?n(-r.opening):'']];
+  r.entries.filter(e=>e.kind==='ship').forEach(e=>{
+    const doc=e.doc, title=(doc.wsNum?'Накл. № '+doc.wsNum:'Отгрузка')+(doc.orders.length?' · '+doc.orders.map(o=>'Заказ '+daShortOrder(o)).join(', '):'');
+    if(!full){ aoa.push([daRu(doc.d),title,'',n(doc.sum),'']); return; }
+    aoa.push([daRu(doc.d),title+' (по накладной '+daFmt(doc.sum)+')','','','']);
+    const byOrd={}; doc.rows.forEach(z=>{ const k=z.order_num||''; (byOrd[k]=byOrd[k]||[]).push(z); });
+    Object.keys(byOrd).forEach(k=>{
+      aoa.push(['',k?'Заказ '+daShortOrder(k):'Без заказа','','','']);
+      byOrd[k].filter(z=>!daIsPack(z.name)).concat(byOrd[k].filter(z=>daIsPack(z.name))).forEach(z=>aoa.push(['','   '+(daIsPack(z.name)?'Упаковка':z.name),n(z.qty),n(z.revenue),'']));
+    });
+  });
+  aoa.push(['','Итого реализация'+(r.pack?' (в т.ч. упаковка '+daFmt(r.pack)+')':''),'',n(r.ship),'']);
+  const adj=r.entries.filter(e=>e.kind==='adj'||e.kind==='refund');
+  if(adj.length){ aoa.push(['','Корректировки','','','']); adj.forEach(e=>aoa.push([daRu(e.d),e.kind==='refund'?('Возврат денег '+(e.tx.counterparty||'')):(e.adj.text||'Корректировка'),'',e.debit?n(e.debit):'',e.credit?n(e.credit):''])); }
+  aoa.push(['','Оплаты','','','']);
+  r.entries.filter(e=>e.kind==='pay').forEach(e=>{ const t=e.tx; aoa.push([daRu(e.d),[daAccName(t.accountId),t.orderNum?'заказ '+daShortOrder(t.orderNum):'',t.counterparty||''].filter(Boolean).join(' · '),'','',n(e.credit)]); });
+  aoa.push(['','Итого оплаты','','',n(r.pay)],[],
+    ['','Сальдо на '+daRu(r.start),'',n(r.opening)],['','Реализация','',n(r.ship)],['','Корректировки (дебет − кредит)','',n(r.adjD+r.refund-r.adjC)],['','Оплата','',n(r.pay)],['','Сальдо на '+daRu(r.to),'',n(r.closing)],
+    [],[daSaldoText(r.closing,r.name,r.to).replace(/&[a-z#0-9]+;/g,'')],[],
+    ['','Требуемая предоплата по неотправленным заказам (50%)'],['Дата','Заказ','','Сумма по оптовой цене']);
+  r.pending.forEach(p=>aoa.push([p.date,'Заказ '+daShortOrder(p.num),'',n(p.total)]));
+  aoa.push(['','Итого','',n(r.pendTotal)],['','Требуемая сумма предоплаты (50%)','',n(r.prepay)],['','Требуемая сумма предоплаты + долг','',n(r.prepay+r.closing)],[],
+    ['Бухгалтер ТОО «Компания Кара» ____________','','','Бухгалтер '+r.name+' ____________']);
+  const ws=XLSX.utils.aoa_to_sheet(aoa); ws['!cols']=[{wch:11},{wch:60},{wch:8},{wch:15},{wch:15}];
+  XLSX.utils.book_append_sheet(wb, ws, full?'Подробный':'Общий');
+  XLSX.writeFile(wb,'Акт_сверки_'+r.name.replace(/[^А-Яа-яA-Za-z0-9]+/g,'_')+'_'+r.to+'.xlsx');
+}
+
+// ── Настройки дилера: сальдо на начало, корректировки, имена ─────
+let _daEdit=null;
+function daOpenSettings(){
+  if(!daIsAdmin()||_da.dealer==='__all__') return;
+  const c=daCfg(_da.dealer);
+  _daEdit={ch:_da.dealer, adj:c.adj.map(a=>Object.assign({},a))};
+  const m=document.getElementById('daCfgModal'); if(!m) return;
+  document.getElementById('da-cfg-title').textContent='Сверка: '+daDealerName(_da.dealer);
+  document.getElementById('da-cfg-odate').value=c.opening.date;
+  document.getElementById('da-cfg-oamt').value=c.opening.amount||'';
+  document.getElementById('da-cfg-names').value=c.names.join(', ');
+  document.getElementById('da-cfg-payers').value=c.payers.join(', ');
+  document.getElementById('da-cfg-err').textContent='';
+  daRenderAdjRows();
+  m.classList.add('open');
+}
+function daRenderAdjRows(){
+  const tb=document.getElementById('da-cfg-adj'); if(!tb||!_daEdit) return;
+  tb.innerHTML=_daEdit.adj.map((a,i)=>`<tr>
+    <td><input type="date" value="${daEsc(daIso(a.date))}" onchange="_daEdit.adj[${i}].date=this.value" style="font-size:12px"></td>
+    <td><input type="text" value="${daEsc(a.text||'')}" onchange="_daEdit.adj[${i}].text=this.value" style="width:100%;font-size:12px" placeholder="например: реставрация стола, заказ 617"></td>
+    <td><input type="number" step="0.01" value="${a.debit||''}" onchange="_daEdit.adj[${i}].debit=+this.value||0" style="width:110px;font-size:12px"></td>
+    <td><input type="number" step="0.01" value="${a.credit||''}" onchange="_daEdit.adj[${i}].credit=+this.value||0" style="width:110px;font-size:12px"></td>
+    <td><button class="btn btn-ghost btn-sm" onclick="_daEdit.adj.splice(${i},1);daRenderAdjRows()">✕</button></td></tr>`).join('')
+    ||'<tr><td colspan="5" style="color:var(--text3);font-size:12px">Корректировок нет</td></tr>';
+}
+function daAddAdjRow(){ if(!_daEdit) return; _daEdit.adj.push({id:'a'+Date.now(), date:daToday(), text:'', debit:0, credit:0}); daRenderAdjRows(); }
+async function daSaveSettings(){
+  if(!daIsAdmin()||!_daEdit) return;
+  const err=document.getElementById('da-cfg-err'); err.textContent='';
+  const list=id=>document.getElementById(id).value.split(/[,;\n]/).map(s=>s.trim()).filter(Boolean);
+  const names=list('da-cfg-names'), payers=list('da-cfg-payers');
+  if(!names.length){ err.textContent='Укажите хотя бы одно имя покупателя в реестре «Реализация».'; return; }
+  const odate=document.getElementById('da-cfg-odate').value||'2026-01-01';
+  const oamt=parseFloat(String(document.getElementById('da-cfg-oamt').value).replace(',','.').replace(/\s/g,''))||0;
+  const adj=_daEdit.adj.filter(a=>daIso(a.date)&&((+a.debit||0)||(+a.credit||0))).map(a=>({id:a.id||('a'+Date.now()+Math.random().toString(36).slice(2,6)), date:daIso(a.date), text:String(a.text||'').trim(), debit:+a.debit||0, credit:+a.credit||0}));
+  if(adj.length!==_daEdit.adj.length && !confirm('Строки корректировок без даты или без суммы не сохранятся. Продолжить?')) return;
+  try{
+    const cur=await daLoadCfg(true);   // свежая копия: не затираем правки других дилеров
+    cur.dealers[_daEdit.ch]={names, payers, opening:{date:odate, amount:oamt}, adj, by:window._currentUser, at:new Date().toISOString()};
+    await sbUpsert('app_settings',[{key:'dealer_recon', value:cur, updated_at:new Date().toISOString()}],'key');
+    _da.cfg=cur;
+    const m=document.getElementById('daCfgModal'); if(m){ m.classList.remove('open'); if(typeof mdlClean==='function') try{ mdlClean(m); }catch(e){} }
+    _daEdit=null; daRender();
+  }catch(e){ err.textContent='Не удалось сохранить: '+e.message; }
+}
+
+// ── Упаковка: строка «Упаковка» в реестре «Реализация» (как у салонов) ──
+let _daPack=null;
+function daFindDoc(key){
+  const r=daBuild(_da.dealer,'',''); const e=r.entries.find(x=>x.kind==='ship'&&x.doc.key===key); return e?e.doc:null;
+}
+function daAddPackOpen(key){
+  if(!daIsAdmin()) return;
+  const doc=daFindDoc(key); if(!doc){ alert('Накладная не найдена — обновите акт.'); return; }
+  _daPack={key, doc};
+  document.getElementById('da-pack-doc').textContent=`${doc.wsNum?'Накл. № '+doc.wsNum:'Отгрузка'} от ${daRu(doc.d)} · ${doc.customer}`;
+  const sel=document.getElementById('da-pack-order');
+  sel.innerHTML=doc.orders.map(o=>`<option value="${daEsc(o)}">Заказ ${daEsc(daShortOrder(o))} (${daEsc(o)})</option>`).join('')+'<option value="">Без заказа</option>';
+  document.getElementById('da-pack-qty').value='1';
+  document.getElementById('da-pack-sum').value='';
+  document.getElementById('da-pack-err').textContent='';
+  document.getElementById('daPackModal').classList.add('open');
+}
+async function daSavePack(){
+  if(!daIsAdmin()||!_daPack) return;
+  const err=document.getElementById('da-pack-err'); err.textContent='';
+  const qty=parseFloat(String(document.getElementById('da-pack-qty').value).replace(',','.'))||0;
+  const sum=parseFloat(String(document.getElementById('da-pack-sum').value).replace(',','.').replace(/\s/g,''))||0;
+  if(qty<=0){ err.textContent='Укажите количество мест упаковки.'; return; }
+  if(sum<=0){ err.textContent='Укажите сумму упаковки.'; return; }
+  const doc=_daPack.doc, first=doc.rows[0]||{};
+  const row={doc_num:doc.wsNum||String(first.doc_num||''), doc_date:doc.d, order_num:document.getElementById('da-pack-order').value||null,
+    customer:doc.customer||first.customer||daDealerName(_da.dealer), name:'Упаковка', unit:'шт', qty, revenue:sum};
+  try{
+    const res=await sbInsertMany('realizations',[row]);
+    (res&&res.length?res:[row]).forEach(z=>realizationsData.push(z));
+    const m=document.getElementById('daPackModal'); if(m){ m.classList.remove('open'); if(typeof mdlClean==='function') try{ mdlClean(m); }catch(e){} }
+    _daPack=null; daRender();
+  }catch(e){ err.textContent='Не удалось сохранить: '+e.message; }
+}
+async function daDelPack(id){
+  if(!daIsAdmin()) return;
+  const z=(realizationsData||[]).find(x=>String(x.id)===String(id));
+  if(!z||!daIsPack(z.name)){ alert('Удалять отсюда можно только строки упаковки.'); return; }
+  if(!confirm(`Удалить упаковку ${daFmt(z.revenue)} ₸ (${daRu(daIso(z.doc_date))}${z.order_num?', заказ '+z.order_num:''}) из реестра «Реализация»?`)) return;
+  try{ await sbDelete('realizations','id=eq.'+encodeURIComponent(id)); realizationsData=realizationsData.filter(x=>String(x.id)!==String(id)); daRender(); }
+  catch(e){ alert('Не удалось удалить: '+e.message); }
+}
+
+let _rcView='act';
+function rcRole(){
+  const r=getCurrentRole(); if(!r) return null;
+  if(r.channel) return r;
+  if(daIsAdmin()){ const ch=rcChannel(); return Object.values(_USERS).find(x=>x&&x.channel===ch)||null; }
+  return r;
+}
+function rcFillDealerSel(){
+  const sel=document.getElementById('rc-dealer-sel'); if(!sel) return;
+  if(!daIsAdmin()){ sel.style.display='none'; return; }
+  const cur=rcChannel();
+  sel.innerHTML=daDealerIds().map(ch=>`<option value="${ch}" ${ch===cur?'selected':''}>${daEsc(daDealerName(ch))}</option>`).join('');
+  sel.style.display='';
+}
+function rcSetDealer(v){ if(!daIsAdmin()) return; _da.dealer=v; renderReconcile(); }
+
 let _reconcilePeriod = 'all';
 
 function setReconcilePeriod(mode, el){
   _reconcilePeriod = mode;
-  document.querySelectorAll('#page-reconcile .tabs .tab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('#rc-period-tabs .tab').forEach(t=>t.classList.remove('active'));
   if(el) el.classList.add('active');
   const customEl = document.getElementById('reconcile-custom-dates');
   if(customEl) customEl.style.display = mode==='custom' ? 'flex' : 'none';
@@ -17861,7 +18408,8 @@ function getReconcileDateFilter(){
 }
 
 function renderReconcile(){
-  const role=getCurrentRole(); if(!role) return;
+  const role=rcRole(); if(!role) return;
+  rcFillDealerSel();
   const ch=role.channel, cashAccId=role.cashAccountId;
   const fmt=n=>'₸'+Math.round(Math.abs(n)).toLocaleString('ru-RU');
   const isDealer=ch&&ch.startsWith('dealer_');
@@ -21949,11 +22497,7 @@ function showPage(id, el){
   if(id==='brigades') initBrigadesPage();
   if(id==='ejournal') ejpInit();
   if(id==='workshops_admin') wsRenderAdmin();
-  if(id==='reconcile'){
-    const loads=[loadOrdersFromDB()];
-    if(!_cacheLoaded.money) loads.push(loadMoneyFromDB());
-    Promise.all(loads).then(()=>renderReconcile());
-  }
+  if(id==='reconcile'){ rcView(_rcView); }
   if(id==='crm'){
     // Пробуем загрузить из Supabase, иначе используем локальные данные
     loadOrdersFromDB().then(loaded=>{
