@@ -2758,6 +2758,7 @@ window.onerror = function(msg, src, line, col){
       </div>
       <div id="svd-load" style="display:none;margin-bottom:14px"></div>
       <div id="svd-alerts"></div>
+      <div id="svd-pf"></div>
       <div class="svd-grid" id="svd-grid">
         <div style="color:var(--text3);font-size:13px;padding:20px">Загружаю данные…</div>
       </div>
@@ -2856,6 +2857,7 @@ window.onerror = function(msg, src, line, col){
         <div class="tab" onclick="showMrpTab('techcards',this)">📐 Технологические карты</div>
         <div class="tab" onclick="showMrpTab('workload',this)">📊 Загрузка цехов</div>
         <div class="tab" onclick="showMrpTab('facades',this)">🪟 Фасады и детали</div>
+        <div class="tab" onclick="showMrpTab('costpf',this)">📐 План-факт себестоимости</div>
         <div class="tab" onclick="showMrpTab('worklog',this)">📅 Журнал работ</div>
       </div>
 
@@ -3120,6 +3122,42 @@ window.onerror = function(msg, src, line, col){
           <div class="tab" data-sub="cfg" onclick="fdSub('cfg')">⚙️ Правила</div>
         </div>
         <div id="fd-body"></div>
+      </div>
+
+      <!-- TAB: План-факт себестоимости — план по расценкам «этап × изделие» и тех. картам
+           против факта: проведённые этапы, доля пула бригад, материалы. Только чтение. -->
+      <div class="mrp-tab" id="mrp-costpf" style="display:none">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <div class="tabs" id="pfc-mode" style="margin:0">
+            <div class="tab active" data-m="orders" onclick="pfSetMode('orders')">По заказам</div>
+            <div class="tab" data-m="items" onclick="pfSetMode('items')">По изделиям</div>
+          </div>
+          <select class="form-input" id="pfc-year" style="width:auto" onchange="_pf.limit=200;pfRender()"></select>
+          <select class="form-input" id="pfc-status" style="width:auto" onchange="_pf.limit=200;pfRender()">
+            <option value="all">Все заказы</option><option value="done">Выполненные</option><option value="work">В работе</option>
+          </select>
+          <select class="form-input" id="pfc-show" style="width:auto" onchange="_pf.limit=200;pfRender()">
+            <option value="cmp">Есть план и факт</option><option value="fact">Есть факт</option><option value="noplan">Факт без плана</option><option value="all">Все</option>
+          </select>
+          <select class="form-input" id="pfc-sort" style="width:auto" onchange="pfRender()">
+            <option value="dev">Сначала наибольший перерасход ₸</option><option value="pct">Сначала наибольший перерасход %</option><option value="fact">Сначала наибольший факт</option><option value="num">По номеру заказа</option>
+          </select>
+          <input class="form-input" id="pfc-search" placeholder="Заказ, клиент, изделие" style="width:200px" oninput="_pf.limit=200;pfRender()">
+          <button class="btn btn-ghost btn-sm" onclick="pfReload()">🔄 Обновить</button>
+          <button class="btn btn-ghost btn-sm" onclick="pfExport()">📥 Excel</button>
+        </div>
+        <div style="font-size:12px;color:var(--text3);margin-bottom:10px;line-height:1.5">
+          План сдельной: расценки «этап × изделие» из Справочника расценок, а если их нет, этапы тех. карты. План материалов: материалы этапов тех. карты по ценам склада.
+          Факт: проведённые этапы рабочего листа, материалы рабочего листа и распределения. Доля пула бригады показана отдельно: она входит в себестоимость и маржу, но не в отклонение, потому что у бригад нет плана. Отклонение считается только там, где есть и план, и факт. Нажмите на строку, чтобы увидеть расшифровку.
+        </div>
+        <div id="pfc-kpi" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
+        <div class="table-wrap" style="overflow-x:auto">
+          <table class="data-table" style="font-size:12px">
+            <thead id="pfc-thead"></thead>
+            <tbody id="pfc-tbody"><tr><td style="text-align:center;color:var(--text3);padding:24px">Загрузка…</td></tr></tbody>
+          </table>
+        </div>
+        <div id="pfc-more"></div>
       </div>
 
       <!-- TAB: Журнал работ — построчно по проведённым этапам за выбранный
@@ -3564,6 +3602,15 @@ window.onerror = function(msg, src, line, col){
           <button class="btn btn-ghost" onclick="fdSave(false)">💾 Сохранить черновик</button>
           <button class="btn btn-primary" onclick="fdSave(true)">✅ Сохранить, проверено</button>
         </div>
+      </div>
+    </div>
+    <div class="modal-overlay modal-overlay-elevated" id="pfDetailModal">
+      <div class="modal" style="max-width:900px">
+        <div class="modal-header">
+          <div class="modal-title" id="pfc-detail-title">План и факт себестоимости</div>
+          <button class="modal-close" onclick="closeModal('pfDetailModal')">✕</button>
+        </div>
+        <div id="pfc-detail-body" style="max-height:72vh;overflow:auto"></div>
       </div>
     </div>
     <div class="modal-overlay" id="semiRelModal">
@@ -19339,7 +19386,7 @@ function brgJobsHtml(){
     '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px;padding:6px 10px;border:1px dashed var(--border);border-radius:8px"><b>Особенности этой бригады:</b>'+
       '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Показывает колонку «Этап» и кнопку ⧉ — одно изделие можно вводить несколько раз (спинка, сидушка…). Обычно нужно столярному цеху."><input type="checkbox" style="width:auto;margin:0"'+(fOp?' checked':'')+dis+' onchange="brgSetFlag(\'ops\',this.checked)"> Есть услуги / этапы по изделиям</label>'+
       '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Показывает колонку «% в пул»: у разных изделий свой процент (например 10% и 13%). Обычно нужно мягкой мебели. Без галочки у всех изделий общий процент."><input type="checkbox" style="width:auto;margin:0"'+(fPct?' checked':'')+dis+' onchange="brgSetFlag(\'pct\',this.checked)"> Разные % по изделиям</label></div>'+
-    '<div style="overflow-x:auto"><table class="data-table" style="min-width:'+(700+(fOp?150:0)+(fPct?100:0))+'px"><thead><tr><th style="min-width:120px">Заказ</th><th style="min-width:260px">Изделие</th>'+(fOp?'<th title="Какой этап делала бригада по этому изделию: спинка, сидушка и т. д. Одно изделие можно вводить несколько раз — кнопка ⧉">Этап</th>':'')+'<th style="text-align:right;width:80px">Кол-во</th><th style="text-align:right;width:120px" title="Цена для расчёта сдельной (не цена продажи)">Цена для ЗП, ₸</th><th style="text-align:right">Сумма, ₸</th>'+(fPct?'<th style="text-align:right;width:90px" title="Какая доля суммы изделия идёт в пул бригады. Пусто — общий процент (100 − «минус, %»). Например 10 или 13.">% в пул</th>':'')+'<th style="text-align:right">В пул, ₸</th><th title="Перенести строку в другой месяц">Месяц</th><th></th></tr></thead><tbody>';
+    '<div style="overflow-x:auto"><table class="data-table" style="min-width:'+(755+(fOp?150:0)+(fPct?100:0))+'px"><thead><tr><th style="min-width:175px">Заказ</th><th style="min-width:260px">Изделие</th>'+(fOp?'<th title="Какой этап делала бригада по этому изделию: спинка, сидушка и т. д. Одно изделие можно вводить несколько раз — кнопка ⧉">Этап</th>':'')+'<th style="text-align:right;width:80px">Кол-во</th><th style="text-align:right;width:120px" title="Цена для расчёта сдельной (не цена продажи)">Цена для ЗП, ₸</th><th style="text-align:right">Сумма, ₸</th>'+(fPct?'<th style="text-align:right;width:90px" title="Какая доля суммы изделия идёт в пул бригады. Пусто — общий процент (100 − «минус, %»). Например 10 или 13.">% в пул</th>':'')+'<th style="text-align:right">В пул, ₸</th><th title="Перенести строку в другой месяц">Месяц</th><th></th></tr></thead><tbody>';
   (m.jobs||[]).forEach((j,i)=>{
     const o=(ordersData||[]).find(x=>x.num===j.order);
     let itemCell;
@@ -19347,7 +19394,7 @@ function brgJobsHtml(){
       itemCell='<select title="'+E(j.item||'')+'" style="font-size:12px;width:100%;min-width:240px;max-width:380px"'+dis+' onchange="brgJobItem('+i+',this.value)"><option value="">— выберите изделие —</option>'+
         o.items.map((it,k)=>'<option value="'+k+'"'+(j.itemIdx===k?' selected':'')+'>'+(k+1)+'. '+E(it.name)+' ×'+(it.qty||1)+'</option>').join('')+'</select>';
     } else itemCell='<input type="text" value="'+E(j.item||'')+'" placeholder="Изделие" style="width:100%;min-width:240px;font-size:12px"'+dis+' onchange="brgJobText('+i+',this.value)">';
-    h+='<tr><td><input list="brg-ord-list" type="text" value="'+E(j.order||'')+'" title="'+E((j.order||'')+(o&&o.customer?' — '+o.customer:''))+'" placeholder="МО-…" style="width:120px;font-size:12px"'+dis+' onchange="brgJobOrder('+i+',this.value)">'+(o?'<div style="font-size:11px;color:var(--text3)">'+E(o.customer||'')+'</div>':'')+(j.marked?'<div style="font-size:11px;color:var(--green)">✓ в листе '+E(String(j.marked).split('-').reverse().join('.'))+'</div>':'')+'</td>'+
+    h+='<tr><td><input list="brg-ord-list" type="text" value="'+E(j.order||'')+'" title="'+E((j.order||'')+(o&&o.customer?' — '+o.customer:''))+'" placeholder="МО-…" style="width:165px;min-width:165px;padding:6px 8px;font-size:12px"'+dis+' onchange="brgJobOrder('+i+',this.value)">'+(o?'<div style="font-size:11px;color:var(--text3)">'+E(o.customer||'')+'</div>':'')+(j.marked?'<div style="font-size:11px;color:var(--green)">✓ в листе '+E(String(j.marked).split('-').reverse().join('.'))+'</div>':'')+'</td>'+
       '<td>'+itemCell+(j.wh?'<div style="font-size:11px;color:var(--green)">✓ на складе полуфабрикатов ×'+E(j.wh.qty)+'</div>':(_brg.stockAll?'<label style="font-size:11px;color:var(--text3);display:inline-flex;gap:4px;align-items:center;margin-top:2px" title="Снимите галочку для работы / этапа, который не изделие"><input type="checkbox" style="width:auto;margin:0"'+(j.stock?' checked':'')+dis+' onchange="brgJobStock('+i+',this.checked)"> на склад</label>':''))+'</td>'+
       (fOp?'<td><input list="brg-op-list" type="text" value="'+E(j.op||'')+'" placeholder="напр. спинка" style="width:130px;font-size:12px"'+dis+' onchange="brgJobOp('+i+',this.value)"></td>':'')+
       '<td style="text-align:right"><input type="text" inputmode="decimal" value="'+(j.qty||'')+'" style="width:60px;text-align:right"'+dis+' onchange="brgJobQty('+i+',this.value)"></td>'+
@@ -19969,7 +20016,13 @@ mrp: { title:'Производство',
           '«🪚 Раскрой по заказам»: позиции SKY, ANY, AIR в незакрытых заказах, сводный список планок по толщине МДФ и ширине с погонными метрами, филёнки и стекло по размерам. «📥 Excel» и «🖨 Печать» — для столярки.',
           '«📦 Потребность в материалах»: м² МДФ рамы, МДФ филёнки и стекла против остатка склада; при нехватке «📝 Заявка в закупку».',
           '«🪵» в раскрое открывает «Выпуск полуфабрикатов» с готовыми строками фасадов и боков: выберите, кто делал, и проведите.',
-          '«⚙️ Правила»: шип по коллекциям, запас на распил, какие позиции склада считать и сколько м² в одной единице.'] }
+          '«⚙️ Правила»: шип по коллекциям, запас на распил, какие позиции склада считать и сколько м² в одной единице.'] },
+   costpf:{ name:'📐 План-факт себестоимости', what:'Сколько изделие или заказ должны были стоить по расценкам и тех. картам и сколько стоили на деле: сдельная по этапам, доля пула бригады, материалы. Отклонение в ₸ и %.',
+     how:['«По заказам» и «По изделиям» переключают уровень. Сортировка по умолчанию: сначала наибольший перерасход.',
+          'План сдельной берётся из Справочника расценок (этап × изделие) на количество изделия. Если расценок нет, из этапов тех. карты. Если нет ни того, ни другого, в колонке написано «нет плана».',
+          'План материалов появится, когда в тех. картах будут указаны материалы этапов (как во вкладке «Маржинальность»). Пока их нет, отклонение считается только по сдельной.',
+          'Доля бригады: пул месяца с доплатой делится пропорционально сумме изделия в таблице выполненных заказов бригады. Она в отдельной колонке и в отклонение не входит, а этапы плана, которые закрыла бригада, в сравнении не участвуют. ⏳ означает, что месяц бригады ещё не проведён.',
+          'Нажмите на строку: откроется расшифровка по этапам (план, факт, кто и когда), по бригадам и по материалам. Выручку и маржу видят только те, у кого открыт раздел «Финансы».'] }
   }},
 
 finance: { title:'Финансы',
@@ -24583,6 +24636,7 @@ function showMrpTab(tab, el){
   }
   if(tab==='worklog') renderWorkLog();
   if(tab==='facades') fdInit();
+  if(tab==='costpf') pfInit();
 }
 
 // Журнал работ — построчно: каждая строка это один проведённый этап одного
@@ -32406,6 +32460,7 @@ function svdRender(){
   grid.innerHTML=tiles.join('');
   const al=document.getElementById('svd-alerts');
   if(al) al.innerHTML = r.alerts ? svdAlertsHtml(r.alerts) : '';
+  if(typeof pfSvdLine==='function') pfSvdLine().catch(e=>console.warn('Сводка: план-факт', e));
   const foot=document.getElementById('svd-foot');
   if(foot) foot.innerHTML='Цифры считаются теми же формулами, что и отчёты, в которые ведут плитки. Наведите на плитку, чтобы увидеть точную сумму.';
 }
@@ -49250,6 +49305,367 @@ async function fdRelease(keys){
   document.getElementById('sr-note').value='Фасады и бока по заказам: '+[...new Set(items.map(w=>w.orderNum))].join(', ');
   srRenderRows();
   _sr.rows.forEach((r,i)=>{ try{ srAutoRate(i); }catch(e){} });
+}
+
+// ══════════════════════════════════════════════════════════════════
+// ПЛАН-ФАКТ СЕБЕСТОИМОСТИ ЗАКАЗОВ (Производство → 📐 План-факт себестоимости)
+// План сдельной: расценки «этап × изделие» из Справочника расценок; если у изделия их нет —
+//   этапы тех. карты с расценкой (prRateFor), как при заведении этапов в рабочий лист.
+// План материалов: материалы этапов тех. карты по ценам склада — тот же расчёт, что во вкладке
+//   «Маржинальность» (calcItemMaterialCost). Нет материалов в карте — «нет плана», а не 0.
+// Факт сдельной: проведённые этапы рабочего листа (как Журнал работ, computeStageAmountFor),
+//   кроме этапов бригад; доля пула бригады по таблице выполненных заказов месяца.
+// Факт материалов: материалы рабочего листа по цене склада, распределения (material_allocations),
+//   списания склада на заказ (на уровне заказа).
+// Отклонение считается только там, где есть и план, и факт. В базу ничего не пишется.
+// ══════════════════════════════════════════════════════════════════
+let _pf = {loaded:false, loading:null, brMonths:[], brigades:[], mode:'orders', limit:200, res:null};
+
+function pfEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+function pfMoney(n){ return (n<0?'−':'')+'₸'+Math.round(Math.abs(n||0)).toLocaleString('ru'); }
+function pfPl(n,a,b,c){ n=Math.abs(n)%100; const n1=n%10; if(n>10&&n<20) return c; if(n1>1&&n1<5) return b; if(n1===1) return a; return c; }
+function pfCanFin(){ const r=window._currentRole; return !!(r && (r.pages||[]).includes('finance')); }
+
+async function pfLoad(force){
+  if(_pf.loaded && !force) return;
+  if(_pf.loading) return _pf.loading;
+  _pf.loading = (async()=>{
+    if((typeof ordersData==='undefined'||!ordersData.length) && typeof loadOrdersFromDB==='function') await loadOrdersFromDB();
+    if(!warehouseData.length && typeof loadWarehouseFromDB==='function'){ try{ await loadWarehouseFromDB(); }catch(e){} }
+    if(force || !(techCardsData||[]).length){ try{ techCardsData = await sbFetchAllPages('tech_cards','select=*')||[]; }catch(e){} }
+    if(typeof prLoad==='function') await prLoad(force);
+    if(force || !_mi.loaded) await miLoadCostData(); else await miEnsureProgress();
+    try{ _pf.brMonths = await sbFetchAllPages('brigade_months','select=*')||[]; }catch(e){ _pf.brMonths=[]; }
+    try{ _pf.brigades = await sbFetchAllPages('brigades','select=id,name')||[]; }catch(e){ _pf.brigades=[]; }
+    _pf.loaded=true;
+  })();
+  try{ await _pf.loading; } finally { _pf.loading=null; }
+}
+
+// Доля пула бригады на изделия: пул месяца (+ доплата) делится пропорционально сумме изделия
+// в таблице выполненных заказов (с тем же % в пул, что и в разделе «Бригады»)
+function pfBrigadeIndex(){
+  const byItem={}, byOrder={};
+  const bName=id=>((_pf.brigades||[]).find(b=>String(b.id)===String(id))||{}).name||('бригада '+id);
+  (_pf.brMonths||[]).forEach(m=>{
+    const jobs=(m.jobs||[]).filter(j=>(+j.qty||0)*(+j.price||0)>0);
+    if(!jobs.length) return;
+    const fromOrders = m.pool_source==='orders';
+    const val=j=> fromOrders ? brgJobPool(m,j) : (+j.qty||0)*(+j.price||0);
+    const base=jobs.reduce((t,j)=>t+val(j),0);
+    const payout=(+m.pool||0)+(+m.extra||0);
+    if(!(base>0) || !(payout>0)) return;
+    jobs.forEach(j=>{
+      if(j.stock || !j.order) return;
+      const rec={brigade:bName(m.brigade_id), period:m.period, posted:m.status==='posted', jobQty:+j.qty||0, jobPrice:+j.price||0,
+        share:val(j)/base, amount:payout*val(j)/base, payout, item:j.item||''};
+      if(j.itemIdx!=null && j.itemIdx!==''){ const k=j.order+'|'+(+j.itemIdx); (byItem[k]=byItem[k]||[]).push(rec); }
+      else (byOrder[j.order]=byOrder[j.order]||[]).push(rec);
+    });
+  });
+  return {byItem, byOrder};
+}
+
+// План сдельной на изделие
+function pfPlanLabor(item){
+  const qty=+item.qty||1, nm=prNorm(item.name), ops=[];
+  if(_prates) _prates.forEach(r=>{ if(r.kind==='category') return; if(prNorm(r.item_name)===nm && +r.rate>0) ops.push({op:r.operation, rate:+r.rate}); });
+  if(ops.length) return {src:'Справочник расценок (этап × изделие)', ops, qty, total:ops.reduce((t,o)=>t+o.rate,0)*qty};
+  const card = typeof sfResolveTc==='function' ? sfResolveTc(item) : null;
+  if(card){
+    (card.stages||[]).forEach(s=>{ const r=prRateFor(s.name,item.name,item.category); const v=r!=null?r:(+s.rate||0); if(v>0) ops.push({op:s.name, rate:v}); });
+    if(ops.length) return {src:'Тех. карта «'+(card.name||card.link_key||'')+'»', ops, qty, total:ops.reduce((t,o)=>t+o.rate,0)*qty};
+  }
+  return null;
+}
+// План материалов на изделие — тот же расчёт, что в «Маржинальности»
+function pfPlanMat(item){
+  const qty=+item.qty||1; let tc=null, src='';
+  const hasMat=st=>(st||[]).some(s=>(s.materials||[]).length);
+  if(item.techCard && !item._virtualTc && hasMat(item.techCard)){ tc=item.techCard; src='тех. карта позиции'; }
+  else {
+    const card = typeof sfResolveTc==='function' ? sfResolveTc(item) : null;
+    if(card){
+      tc=(card.stages||[]).map(s=>({name:s.name, materials:(s.materials||[]).filter(m=>m&&m.name)}));
+      const norms=Array.isArray(card.materials_norms)?card.materials_norms.filter(n=>n&&n.name):[];
+      if(norms.length) tc.push({name:'Нормы материалов', materials:norms.map(n=>({name:n.name, qty:+n.qty||0, unit:n.unit||''}))});
+      src='тех. карта «'+(card.name||card.link_key||'')+'»';
+    }
+  }
+  if(!tc || !hasMat(tc)) return null;
+  const r=calcItemMaterialCost({techCard:tc.map(s=>({name:s.name, materials:s.materials||[]}))});
+  if(!r || !r.matched) return {total:null, unmatched:r?r.unmatched:0, detail:r, src, qty};
+  return {total:r.totalCost*qty, perUnit:r.totalCost, unmatched:r.unmatched, detail:r, src, qty};
+}
+
+function pfCompute(){
+  const BI=pfBrigadeIndex();
+  const AI={};
+  (_mi.allocs||[]).forEach(al=>(al.lines||[]).forEach(l=>{
+    if(!l.order_num) return; const k=l.order_num+'|'+(+l.item_idx||0);
+    (AI[k]=AI[k]||[]).push({name:al.name, amount:+l.amount||0, period:(al.date_from||'')+'…'+(al.date_to||''), basis:al.basis||''});
+  }));
+  const WD={};
+  (typeof whDocuments!=='undefined'?whDocuments:[]).forEach(d=>{
+    if(d.type!=='writeoff'||d.writeoffType!=='order'||d.status!=='done'||!d.orderNum) return;
+    (d.items||[]).forEach(it=>{ (WD[d.orderNum]=WD[d.orderNum]||[]).push({name:it.name, qty:+it.qty||0, unit:it.unit||'', price:+it.price||0, amount:(+it.qty||0)*(+it.price||0), doc:d.num, date:d.date}); });
+  });
+  const whById={}, whByName={}; (warehouseData||[]).forEach(w=>{ whById[String(w.id)]=w; if(!(w.name in whByName)) whByName[w.name]=w; });
+  const items=[], orders=[];
+  (ordersData||[]).forEach(o=>{
+    if(o.status==='cancelled') return;
+    const iso=parseDMY(o.date||o.createdDate||'')||'';
+    const orow={order:o, num:o.num, iso, items:[], planLabor:null, planMat:null, factLabor:0, factBrig:0, factMat:0, revenue:0, dev:0, devBase:0, cmp:false, extraLabor:0, extraMat:0, draft:false};
+    (o.items||[]).forEach((item,idx)=>{
+      const key=o.num+'|'+idx, p=(typeof prodProgress!=='undefined'&&prodProgress[key])||{stages:[],materials:[]};
+      const pl=pfPlanLabor(item), pm=pfPlanMat(item);
+      const stages=[]; let indiv=0; const brOps=new Set();
+      (p.stages||[]).forEach(s=>{ if(s.brigade && s.stage) brOps.add(prNorm(s.stage)); });
+      (p.stages||[]).forEach(s=>{ if(!s.posted || s.brigade) return; const a=computeStageAmountFor(s,item); indiv+=a;
+        stages.push({stage:s.stage||'(без названия)', qty:+s.qty||0, rate:+s.rate||0, pm:s.payMethod, pct:+s.percent||0, amount:a, date:s.postedDate||'', who:(s.assignees||[]).map(x=>x.name).join(', ')}); });
+      const brig=BI.byItem[key]||[]; const brigSum=brig.reduce((t,b)=>t+b.amount,0);
+      const mats=[]; let mat=0;
+      (p.materials||[]).forEach(m=>{ if(!m.posted) return; const wh=whById[String(m.warehouseItemId)]||whByName[m.name]; const price=wh?(+wh.price||0):0; const a=(+m.qty||0)*price; mat+=a;
+        mats.push({name:m.name, qty:+m.qty||0, unit:m.unit||(wh&&wh.unit)||'', price, amount:a, src:'Рабочий лист', noPrice:!wh}); });
+      (AI[key]||[]).forEach(a=>{ mat+=a.amount; mats.push({name:a.name, amount:a.amount, src:'Распределение', period:a.period, basis:a.basis}); });
+      const qty=+item.qty||1, revenue=(+item.price||0)*qty, factLabor=indiv;
+      // Этапы плана, которые закрыла бригада, в сравнение не входят: бригаде платят из пула, а не по расценке
+      const planCmp = pl ? pl.ops.filter(o=>!brOps.has(prNorm(o.op))).reduce((t,o)=>t+o.rate,0)*qty : null;
+      let dev=0, devBase=0, cmp=false;
+      if(planCmp>0 && factLabor>0){ dev+=factLabor-planCmp; devBase+=planCmp; cmp=true; }
+      if(pm && pm.total>0 && mat>0){ dev+=mat-pm.total; devBase+=pm.total; cmp=true; }
+      const r={order:o, num:o.num, idx, key, item, qty, iso, revenue, pl, pm, brOps, planLabor:pl?planCmp:null, planLaborFull:pl?pl.total:null, planMat:pm?pm.total:null,
+        stages, indiv, brig, brigSum, factLabor, mats, factMat:mat, factTotal:factLabor+brigSum+mat, dev, devBase, cmp,
+        devPct:devBase>0?dev/devBase*100:null, draft:brig.some(b=>!b.posted), hasFact:(factLabor+mat)>0, hasPlan:!!(pl||(pm&&pm.total!=null))};
+      items.push(r); orow.items.push(r);
+      if(r.planLabor!=null) orow.planLabor=(orow.planLabor||0)+r.planLabor;
+      if(r.planMat!=null) orow.planMat=(orow.planMat||0)+r.planMat;
+      orow.factLabor+=factLabor; orow.factBrig+=brigSum; orow.factMat+=mat; orow.revenue+=revenue;
+      if(cmp){ orow.dev+=dev; orow.devBase+=devBase; orow.cmp=true; }
+      if(r.draft) orow.draft=true;
+    });
+    const ob=BI.byOrder[o.num]||[], ow=WD[o.num]||[];
+    orow.orderBrig=ob; orow.orderWh=ow;
+    orow.extraLabor=ob.reduce((t,b)=>t+b.amount,0); orow.extraMat=ow.reduce((t,x)=>t+x.amount,0);
+    orow.factBrig+=orow.extraLabor; orow.factMat+=orow.extraMat;
+    orow.factTotal=orow.factLabor+orow.factBrig+orow.factMat;
+    orow.devPct=orow.devBase>0?orow.dev/orow.devBase*100:null;
+    orow.hasFact=orow.factTotal>0; orow.hasPlan=orow.items.some(r=>r.hasPlan);
+    if(ob.some(b=>!b.posted)) orow.draft=true;
+    orders.push(orow);
+  });
+  return {items, orders};
+}
+
+// ── Вкладка ───────────────────────────────────────────────────────
+async function pfInit(){
+  const tb=document.getElementById('pfc-tbody');
+  if(!_pf.loaded && tb) tb.innerHTML='<tr><td colspan="13" style="text-align:center;color:var(--text3);padding:24px">Загрузка заказов, этапов, бригад и расценок…</td></tr>';
+  try{ await pfLoad(false); }
+  catch(e){ if(tb) tb.innerHTML='<tr><td colspan="13" style="color:var(--red);padding:16px">Не удалось загрузить данные: '+pfEsc(e.message)+'</td></tr>'; return; }
+  _pf.res=pfCompute(); pfFillYears(); pfRender();
+}
+async function pfReload(){ _pf.loaded=false; await pfLoad(true); _pf.res=pfCompute(); pfRender(); }
+function pfFillYears(){
+  const sel=document.getElementById('pfc-year'); if(!sel || sel.options.length) return;
+  const ys=[...new Set((_pf.res.orders||[]).map(o=>o.iso.slice(0,4)).filter(y=>/^\d{4}$/.test(y)))].sort().reverse();
+  sel.innerHTML='<option value="all">Все годы</option>'+ys.map(y=>`<option value="${y}">${y} год</option>`).join('');
+  const cur=String(new Date().getFullYear()); sel.value=ys.includes(cur)?cur:'all';
+}
+function pfSetMode(m){
+  _pf.mode=m; _pf.limit=200;
+  document.querySelectorAll('#pfc-mode .tab').forEach(t=>t.classList.toggle('active', t.dataset.m===m));
+  pfRender();
+}
+function pfFiltered(){
+  if(!_pf.res) return [];
+  const y=document.getElementById('pfc-year')?.value||'all', st=document.getElementById('pfc-status')?.value||'all';
+  const show=document.getElementById('pfc-show')?.value||'cmp', sort=document.getElementById('pfc-sort')?.value||'dev';
+  const q=(document.getElementById('pfc-search')?.value||'').trim().toLowerCase();
+  const src=_pf.mode==='items'?_pf.res.items:_pf.res.orders;
+  let rows=src.filter(r=>{
+    if(y!=='all' && r.iso.slice(0,4)!==y) return false;
+    if(st==='done' && r.order.status!=='done') return false;
+    if(st==='work' && r.order.status==='done') return false;
+    if(show==='cmp' && !r.cmp) return false;
+    if(show==='fact' && !r.hasFact) return false;
+    if(show==='noplan' && !(r.hasFact && !r.hasPlan)) return false;
+    if(q){ const hay=(r.num+' '+(r.order.customer||'')+' '+(_pf.mode==='items'?r.item.name:(r.items||[]).map(i=>i.item.name).join(' '))).toLowerCase(); if(!hay.includes(q)) return false; }
+    return true;
+  });
+  const key={dev:r=>r.cmp?r.dev:-Infinity, pct:r=>r.devPct!=null?r.devPct:-Infinity, fact:r=>r.factTotal, num:null}[sort];
+  if(key) rows.sort((a,b)=>key(b)-key(a)); else rows.sort((a,b)=>a.num<b.num?-1:a.num>b.num?1:(a.idx||0)-(b.idx||0));
+  return rows;
+}
+function pfCell(v, noPlan){ if(v==null) return noPlan?'<span style="color:var(--text3);font-size:11px">нет плана</span>':'—'; if(!v) return '<span style="color:var(--text3)">—</span>'; return pfMoney(v); }
+function pfDevCell(r){
+  if(!r.cmp) return '<td style="text-align:right;color:var(--text3);font-size:11px">не с чем сравнить</td><td></td>';
+  const c=r.dev>0.5?'var(--red)':r.dev<-0.5?'var(--green)':'var(--text2)';
+  const pct=r.devPct==null?'':(r.devPct>0?'+':'')+Math.round(r.devPct)+'%';
+  return `<td style="text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:600;color:${c}">${r.dev>0?'+':''}${pfMoney(r.dev)}</td><td style="text-align:right;color:${c};font-weight:600">${pct}</td>`;
+}
+function pfRender(){
+  const tb=document.getElementById('pfc-tbody'), th=document.getElementById('pfc-thead'); if(!tb||!th) return;
+  if(!_pf.res){ return; }
+  const fin=pfCanFin(), items=_pf.mode==='items';
+  const rows=pfFiltered();
+  // KPI по всем отфильтрованным строкам
+  const cmp=rows.filter(r=>r.cmp);
+  const over=cmp.filter(r=>r.dev>0.5), save=cmp.filter(r=>r.dev<-0.5);
+  const sum=(a,f)=>a.reduce((t,r)=>t+f(r),0);
+  const kpi=[
+    {l:'Сравнимо '+(items?'изделий':'заказов'), v:cmp.length+' из '+rows.length, c:'var(--accent)'},
+    {l:'План по сравнимым', v:pfMoney(sum(cmp,r=>r.devBase)), c:'var(--text2)'},
+    {l:'Факт по сравнимым', v:pfMoney(sum(cmp,r=>r.devBase+r.dev)), c:'var(--text2)'},
+    {l:'Перерасход', v:'+'+pfMoney(sum(over,r=>r.dev)), s:over.length+' '+(items?'изд.':'зак.'), c:'var(--red)'},
+    {l:'Экономия', v:pfMoney(sum(save,r=>r.dev)), s:save.length+' '+(items?'изд.':'зак.'), c:'var(--green)'},
+    {l:'Затраты без плана', v:pfMoney(sum(rows,r=>(r.planLabor==null?r.factLabor:0)+(r.planMat==null?r.factMat:0)+(_pf.mode==='items'?r.brigSum:r.factBrig))), s:'включая доли бригад', c:'var(--amber)'},
+  ];
+  const ke=document.getElementById('pfc-kpi');
+  if(ke) ke.innerHTML=kpi.map(k=>`<div class="crm-funnel-kpi" style="flex:1;min-width:130px"><div class="crm-funnel-kpi-label">${k.l}</div><div class="crm-funnel-kpi-value" style="color:${k.c};font-size:16px">${k.v}</div>${k.s?`<div style="font-size:11px;color:var(--text3)">${k.s}</div>`:''}</div>`).join('');
+  const R='style="text-align:right"';
+  th.innerHTML=`<tr><th>Заказ</th><th>${items?'Изделие':'Клиент'}</th><th ${R}>${items?'Кол-во':'Изделий'}</th>
+    <th ${R}>Сдельная план</th><th ${R}>Сдельная факт</th><th ${R} title="Доля пула бригады за месяц. Плана у бригад нет, в отклонение не входит">Бригады факт</th><th ${R}>Материалы план</th><th ${R}>Материалы факт</th>
+    <th ${R}>Себест. факт</th><th ${R}>Отклонение</th><th ${R}>%</th>${fin?`<th ${R}>Выручка</th><th ${R}>Маржа факт</th>`:''}</tr>`;
+  if(!rows.length){
+    const show=document.getElementById('pfc-show')?.value||'cmp';
+    tb.innerHTML=`<tr><td colspan="14" style="text-align:center;color:var(--text3);padding:24px">Нет строк по этим условиям.${show==='cmp'?' Сравнивать можно только там, где есть и план, и факт: выберите «Есть факт», чтобы увидеть все заказы с затратами.':''}</td></tr>`;
+    document.getElementById('pfc-more').innerHTML=''; return;
+  }
+  const shown=rows.slice(0,_pf.limit), M="font-family:'IBM Plex Mono',monospace;text-align:right";
+  tb.innerHTML=shown.map(r=>{
+    const st=r.order.status!=='done'?' <span title="Заказ не завершён: факт может быть неполным" style="font-size:10px;color:var(--amber)">в работе</span>':'';
+    const dr=r.draft?' <span title="Есть доля бригады за месяц, который ещё не проведён" style="font-size:10px;color:var(--amber)">⏳</span>':'';
+    const name=items? pfEsc(r.item.name)+(r.pl?'':'') : pfEsc(r.order.customer||'—');
+    const click=items?`pfOpenItem('${pfEsc(r.num)}',${r.idx})`:`pfOpenOrder('${pfEsc(r.num)}')`;
+    const margin=r.revenue-r.factTotal;
+    return `<tr style="cursor:pointer" onclick="${click}" title="Расшифровка">
+      <td style="font-family:'IBM Plex Mono',monospace;color:var(--accent);font-size:12px;white-space:nowrap">${pfEsc(r.num)}${st}</td>
+      <td style="font-size:12px;max-width:320px">${items?(`<span style="color:var(--text3)">№${r.idx+1}</span> `):''}${name} <span style="font-size:10px;color:var(--accent)">🔍</span>${dr}</td>
+      <td style="${M}">${items?r.qty:r.items.length}</td>
+      <td style="${M}">${pfCell(r.planLabor,true)}</td>
+      <td style="${M}">${pfCell(r.factLabor)}</td>
+      <td style="${M}">${pfCell(items?r.brigSum:r.factBrig)}</td>
+      <td style="${M}">${pfCell(r.planMat,true)}</td>
+      <td style="${M}">${pfCell(r.factMat)}</td>
+      <td style="${M};font-weight:600">${pfCell(r.factTotal)}</td>
+      ${pfDevCell(r)}
+      ${fin?`<td style="${M}">${pfCell(r.revenue)}</td><td style="${M};color:${margin>=0?'var(--green)':'var(--red)'}">${r.revenue>0?pfMoney(margin)+(r.factTotal>0?` <span style="font-size:10px;color:var(--text3)">${Math.round(margin/r.revenue*100)}%</span>`:''):'—'}</td>`:''}
+    </tr>`;
+  }).join('');
+  document.getElementById('pfc-more').innerHTML = rows.length>_pf.limit
+    ? `<div style="text-align:center;margin:10px"><button class="btn btn-ghost btn-sm" onclick="_pf.limit+=300;pfRender()">Показать ещё (${rows.length-_pf.limit})</button></div>` : '';
+}
+
+// ── Расшифровка ───────────────────────────────────────────────────
+function pfItemDetailHtml(r){
+  const fin=pfCanFin(), M="font-family:'IBM Plex Mono',monospace;text-align:right";
+  const k=(l,v,c)=>`<div class="crm-funnel-kpi" style="flex:1;min-width:120px"><div class="crm-funnel-kpi-label">${l}</div><div class="crm-funnel-kpi-value" style="font-size:15px;color:${c||'var(--text)'}">${v}</div></div>`;
+  let h=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+    ${k('Сдельная: план', r.planLabor==null?'нет плана':pfMoney(r.planLabor), 'var(--text2)')}
+    ${k('Сдельная: факт', pfMoney(r.factLabor), 'var(--text2)')}
+    ${r.brigSum?k('Бригады: факт', pfMoney(r.brigSum), 'var(--text2)'):''}
+    ${k('Материалы: факт', pfMoney(r.factMat), 'var(--text2)')}
+    ${k('Отклонение', r.cmp?(r.dev>0?'+':'')+pfMoney(r.dev)+(r.devPct!=null?' ('+(r.devPct>0?'+':'')+Math.round(r.devPct)+'%)':''):'не с чем сравнить', r.cmp?(r.dev>0?'var(--red)':'var(--green)'):'var(--text3)')}
+    ${fin?k('Выручка / маржа', r.revenue>0?pfMoney(r.revenue)+' / '+pfMoney(r.revenue-r.factTotal):'—', (r.revenue-r.factTotal)>=0?'var(--green)':'var(--red)'):''}
+  </div>`;
+  // Сдельная по этапам
+  h+=`<div style="font-weight:600;font-size:13px;margin:6px 0">Сдельная по этапам</div>`;
+  h+= r.pl ? `<div style="font-size:11px;color:var(--text3);margin-bottom:6px">План: ${pfEsc(r.pl.src)}, расценка × ${r.qty} шт.</div>`
+           : `<div style="font-size:12px;color:var(--amber);margin-bottom:6px">Плана нет: для «${pfEsc(r.item.name)}» нет расценок в Справочнике расценок и нет тех. карты с расценками.</div>`;
+  const map=new Map();
+  (r.pl?r.pl.ops:[]).forEach(o=>{ const kk=prNorm(o.op); map.set(kk,{name:o.op, plan:o.rate*r.qty, rate:o.rate, fact:0, facts:[], byBrig:r.brOps.has(kk)}); });
+  r.stages.forEach(s=>{ const kk=prNorm(s.stage); const x=map.get(kk)||{name:s.stage, plan:null, fact:0, facts:[]}; x.fact+=s.amount; x.facts.push(s); map.set(kk,x); });
+  const rows=[...map.values()];
+  h+=`<table class="data-table" style="font-size:12px;margin-bottom:10px"><thead><tr><th>Этап</th><th style="text-align:right">План</th><th style="text-align:right">Факт</th><th>Кто, когда</th><th style="text-align:right">Разница</th></tr></thead><tbody>`;
+  rows.forEach(x=>{
+    const d=(x.plan!=null&&x.fact&&!x.byBrig)?x.fact-x.plan:null;
+    h+=`<tr${x.byBrig?' style="color:var(--text3)"':''}><td>${pfEsc(x.name)}${x.byBrig?' <span style="font-size:11px">· делала бригада, в сравнение не входит</span>':''}</td><td style="${M}">${x.plan==null?'<span style="color:var(--amber);font-size:11px">нет в плане</span>':pfMoney(x.plan)+` <span style="font-size:10px;color:var(--text3)">${pfMoney(x.rate)}×${r.qty}</span>`}</td>
+      <td style="${M}">${x.fact?pfMoney(x.fact):'<span style="color:var(--text3)">'+(x.byBrig?'бригада':'не проведён')+'</span>'}</td>
+      <td style="font-size:11px;color:var(--text3)">${x.facts.map(s=>pfEsc((s.who||'—')+' · '+(s.date||'')+(s.pm==='percent'?' · '+s.pct+'% от суммы':' · '+s.qty+' × '+pfMoney(s.rate)))).join('<br>')}</td>
+      <td style="${M};color:${d>0.5?'var(--red)':d<-0.5?'var(--green)':'var(--text3)'}">${d==null?'':(d>0?'+':'')+pfMoney(d)}</td></tr>`;
+  });
+  r.brig.forEach(b=>{
+    h+=`<tr><td>👥 ${pfEsc(b.brigade)} · ${pfEsc(b.period)}${b.posted?'':' <span style="color:var(--amber);font-size:11px">месяц не проведён</span>'}</td><td style="${M}"><span style="color:var(--text3);font-size:11px">—</span></td>
+      <td style="${M}">${pfMoney(b.amount)}</td><td style="font-size:11px;color:var(--text3)">${b.jobQty} шт × ${pfMoney(b.jobPrice)} в таблице бригады = ${(b.share*100).toFixed(1)}% пула ${pfMoney(b.payout)}</td><td></td></tr>`;
+  });
+  if(!rows.length && !r.brig.length) h+=`<tr><td colspan="5" style="text-align:center;color:var(--text3)">Этапов и работ бригад нет</td></tr>`;
+  h+=`<tr style="font-weight:700;background:var(--bg3)"><td>Итого сдельная (без бригад)</td><td style="${M}">${r.planLabor==null?'—':pfMoney(r.planLabor)}</td><td style="${M}">${pfMoney(r.factLabor)}</td><td></td><td style="${M}">${(r.planLabor&&r.factLabor)?((r.factLabor-r.planLabor)>0?'+':'')+pfMoney(r.factLabor-r.planLabor):''}</td></tr>`;
+  if(r.brig.length) h+=`<tr style="font-weight:700;background:var(--bg3)"><td>Бригады</td><td style="${M}"><span style="font-weight:400;color:var(--text3);font-size:11px">плана нет</span></td><td style="${M}">${pfMoney(r.brigSum)}</td><td></td><td></td></tr>`;
+  h+=`</tbody></table>`;
+  if(r.brig.length) h+=`<div style="font-size:11px;color:var(--text3);margin-bottom:10px">Доля бригады = пул месяца с доплатой × сумма изделия в таблице выполненных заказов ÷ сумма всех изделий бригады за месяц. Бригаде платят из пула, поэтому доля входит в себестоимость и маржу, но не в отклонение от плана.</div>`;
+  // Материалы
+  h+=`<div style="font-weight:600;font-size:13px;margin:12px 0 6px">Материалы</div>`;
+  if(r.pm && r.pm.total!=null){
+    h+=`<div style="font-size:12px;margin-bottom:6px">План по ${pfEsc(r.pm.src)}: <b>${pfMoney(r.pm.total)}</b> (${pfMoney(r.pm.perUnit)} × ${r.qty})${r.pm.unmatched?` <span style="color:var(--amber)">· у ${r.pm.unmatched} материалов нет цены на складе</span>`:''}</div>`;
+  } else if(r.pm){
+    h+=`<div style="font-size:12px;color:var(--amber);margin-bottom:6px">В ${pfEsc(r.pm.src)} есть материалы, но ни одного из них нет на складе с ценой, поэтому плана нет.</div>`;
+  } else h+=`<div style="font-size:12px;color:var(--amber);margin-bottom:6px">Плана нет: в тех. карте изделия не указаны материалы этапов.</div>`;
+  if(r.mats.length){
+    h+=`<table class="data-table" style="font-size:12px"><thead><tr><th>Откуда</th><th>Материал</th><th style="text-align:right">Сумма</th></tr></thead><tbody>`+
+      r.mats.map(m=>`<tr><td style="font-size:11px;color:var(--text3)">${pfEsc(m.src)}${m.period?'<br>'+pfEsc(m.period):''}</td><td>${pfEsc(m.name)}${m.qty!=null&&m.src==='Рабочий лист'?` × ${m.qty} ${pfEsc(m.unit)}${m.noPrice?' <span style="color:var(--amber);font-size:11px">нет на складе, цена 0</span>':''}`:''}</td><td style="${M}">${pfMoney(m.amount)}</td></tr>`).join('')+
+      `<tr style="font-weight:700;background:var(--bg3)"><td colspan="2">Итого материалы</td><td style="${M}">${pfMoney(r.factMat)}</td></tr></tbody></table>`;
+    if(r.mats.some(m=>m.src==='Распределение')) h+=`<div style="font-size:11px;color:var(--text3);margin-top:6px">Распределённые материалы делятся между изделиями месяца по сумме продажи, а не по реальному расходу. Перерасход по ним между изделиями не виден.</div>`;
+  } else h+=`<div style="font-size:12px;color:var(--text3)">Фактических материалов на это изделие нет.</div>`;
+  return h;
+}
+function pfOpenItem(num, idx){
+  const r=(_pf.res&&_pf.res.items||[]).find(x=>x.num===num && x.idx===+idx); if(!r) return;
+  document.getElementById('pfc-detail-title').textContent=`${num} · №${r.idx+1} ${r.item.name} × ${r.qty}`;
+  document.getElementById('pfc-detail-body').innerHTML=pfItemDetailHtml(r);
+  showModal('pfDetailModal');
+}
+function pfOpenOrder(num){
+  const o=(_pf.res&&_pf.res.orders||[]).find(x=>x.num===num); if(!o) return;
+  const fin=pfCanFin(), M="font-family:'IBM Plex Mono',monospace;text-align:right";
+  let h=`<div style="font-size:12px;color:var(--text3);margin-bottom:10px">Клиент: ${pfEsc(o.order.customer||'—')} · дата ${pfEsc(o.order.date||'—')} · ${o.order.status==='done'?'выполнен':'в работе, факт может быть неполным'}</div>`;
+  h+=`<table class="data-table" style="font-size:12px"><thead><tr><th>Изделие</th><th style="text-align:right">Сдельная план</th><th style="text-align:right">Сдельная факт</th><th style="text-align:right">Бригады</th><th style="text-align:right">Материалы факт</th><th style="text-align:right">Отклонение</th>${fin?'<th style="text-align:right">Выручка</th>':''}</tr></thead><tbody>`+
+    [...o.items].sort((a,b)=>(b.cmp?b.dev:-Infinity)-(a.cmp?a.dev:-Infinity)).map(r=>`<tr style="cursor:pointer" onclick="pfOpenItem('${pfEsc(r.num)}',${r.idx})"><td>№${r.idx+1} ${pfEsc(r.item.name)} × ${r.qty} <span style="font-size:10px;color:var(--accent)">🔍</span></td>
+      <td style="${M}">${pfCell(r.planLabor,true)}</td><td style="${M}">${pfCell(r.factLabor)}</td><td style="${M}">${pfCell(r.brigSum)}</td><td style="${M}">${pfCell(r.factMat)}</td>
+      <td style="${M};color:${r.cmp?(r.dev>0.5?'var(--red)':r.dev<-0.5?'var(--green)':'var(--text2)'):'var(--text3)'}">${r.cmp?(r.dev>0?'+':'')+pfMoney(r.dev):'—'}</td>${fin?`<td style="${M}">${pfCell(r.revenue)}</td>`:''}</tr>`).join('');
+  o.orderBrig.forEach(b=>{ h+=`<tr><td>👥 ${pfEsc(b.brigade)} · ${pfEsc(b.period)}: «${pfEsc(b.item)}» без выбранной позиции заказа</td><td></td><td></td><td style="${M}">${pfMoney(b.amount)}</td><td></td><td></td>${fin?'<td></td>':''}</tr>`; });
+  if(o.extraMat) h+=`<tr><td>📦 Списания склада на заказ (без позиции)</td><td></td><td></td><td></td><td style="${M}">${pfMoney(o.extraMat)}</td><td></td>${fin?'<td></td>':''}</tr>`;
+  h+=`<tr style="font-weight:700;background:var(--bg3)"><td>Итого</td><td style="${M}">${pfCell(o.planLabor,true)}</td><td style="${M}">${pfMoney(o.factLabor)}</td><td style="${M}">${pfMoney(o.factBrig)}</td><td style="${M}">${pfMoney(o.factMat)}</td><td style="${M}">${o.cmp?(o.dev>0?'+':'')+pfMoney(o.dev):'—'}</td>${fin?`<td style="${M}">${pfMoney(o.revenue)}</td>`:''}</tr></tbody></table>`;
+  if(fin && o.revenue>0) h+=`<div style="margin-top:10px;font-size:13px">Маржа по факту: <b style="color:${o.revenue-o.factTotal>=0?'var(--green)':'var(--red)'}">${pfMoney(o.revenue-o.factTotal)}</b> (${Math.round((o.revenue-o.factTotal)/o.revenue*100)}% выручки), без расходов цеха и офиса.</div>`;
+  document.getElementById('pfc-detail-title').textContent=`Заказ ${num}: план и факт себестоимости`;
+  document.getElementById('pfc-detail-body').innerHTML=h;
+  showModal('pfDetailModal');
+}
+
+function pfExport(){
+  if(typeof XLSX==='undefined'){ alert('Библиотека Excel не загрузилась.'); return; }
+  const fin=pfCanFin(), items=_pf.mode==='items', rows=pfFiltered();
+  const head=['Заказ','Статус',items?'Изделие':'Клиент',items?'Кол-во':'Изделий','Сдельная план','Сдельная факт','Бригады факт','Материалы план','Материалы факт','Себестоимость факт','Отклонение','Отклонение %'].concat(fin?['Выручка','Маржа факт']:[]);
+  const n=v=>v==null?'нет плана':Math.round(v);
+  const aoa=[head].concat(rows.map(r=>[r.num, r.order.status==='done'?'выполнен':'в работе', items?r.item.name:(r.order.customer||''), items?r.qty:r.items.length,
+    n(r.planLabor), Math.round(r.factLabor), Math.round(items?r.brigSum:r.factBrig), n(r.planMat), Math.round(r.factMat), Math.round(r.factTotal), r.cmp?Math.round(r.dev):'', r.cmp&&r.devPct!=null?Math.round(r.devPct):'']
+    .concat(fin?[Math.round(r.revenue), Math.round(r.revenue-r.factTotal)]:[])));
+  const ws=XLSX.utils.aoa_to_sheet(aoa); ws['!cols']=head.map((h,i)=>({wch:i===2?40:14}));
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'План-факт');
+  XLSX.writeFile(wb, 'План-факт себестоимости '+(items?'изделия':'заказы')+' '+new Date().toISOString().slice(0,10)+'.xlsx');
+}
+
+// ── Строка на Сводке директора ───────────────────────────────────
+async function pfSvdLine(){
+  const el=document.getElementById('svd-pf'); if(!el) return;
+  if(!(typeof svdShared==='function' && svdShared())){ el.innerHTML=''; return; }
+  try{ await pfLoad(false); if(!_pf.res) _pf.res=pfCompute(); }catch(e){ el.innerHTML=''; return; }
+  const y=String(new Date().getFullYear());
+  const over=_pf.res.items.filter(r=>r.cmp && r.dev>0.5 && r.iso.slice(0,4)===y);
+  if(!over.length){ el.innerHTML=''; return; }
+  const sum=over.reduce((t,r)=>t+r.dev,0), ords=new Set(over.map(r=>r.num));
+  const byO={}; over.forEach(r=>{ byO[r.num]=(byO[r.num]||0)+r.dev; });
+  const top=Object.entries(byO).sort((a,b)=>b[1]-a[1])[0];
+  el.innerHTML=`<div class="svd-alerts" style="border-left:3px solid var(--amber)"><div class="svd-alert svd-alert-go" role="button" tabindex="0" onclick="pfOpenFromSvodka()" onkeydown="if(event.key==='Enter')pfOpenFromSvodka()">
+    <span style="color:var(--amber);font-size:14px;line-height:1">●</span><span>Себестоимость выше плана в ${y} году: ${over.length} ${pfPl(over.length,'изделие','изделия','изделий')} в ${ords.size} ${pfPl(ords.size,'заказе','заказах','заказах')} на ${svdFmt(sum)}, больше всего в заказе ${pfEsc(top[0])} (+${svdFmt(top[1])})</span><span style="margin-left:auto;color:var(--text3)">→</span></div></div>`;
+}
+function pfOpenFromSvodka(){
+  showPage('mrp', svdNavEl('mrp'));
+  const t=[...document.querySelectorAll('#page-mrp > .tabs .tab')].find(x=>(x.getAttribute('onclick')||'').includes("'costpf'"));
+  if(t) showMrpTab('costpf', t);
+  const s=document.getElementById('pfc-show'); if(s) s.value='cmp';
+  const so=document.getElementById('pfc-sort'); if(so) so.value='dev';
+  if(_pf.res) pfRender();
 }
 
 if(typeof diagLog==='function') diagLog('✅✅✅ Основной скрипт ДОЧИТАН ДО КОНЦА — showPage='+(typeof showPage));
