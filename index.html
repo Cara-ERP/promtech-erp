@@ -20044,8 +20044,7 @@ async function brgSetSource(v){
     brgSyncPool(); _brg.sheet = null; renderBrigades(); return;
   }
   if(v==='worksheet'){
-    // Эти этапы уже начислены людям по этапам — по умолчанию вычитаем, чтобы не начислить дважды
-    m.deduct_stage_paid = true;
+    // Вычет начисленного по этапам включается только галочкой вручную (раньше включался сам)
     try{ await brgRecalcPool(true); }catch(e){ alert('Не удалось прочитать рабочий лист: '+e.message); }
   } else { _brg.sheet = null; }
   renderBrigades();
@@ -20084,7 +20083,7 @@ function brgSetStageName(v){ v=String(v||'').trim(); (_brg.month.jobs||[]).forEa
 function brgSetNote(v){ _brg.month.note = v; brgMarkDirty(); }
 function brgSetDays(i,v){ _brg.month.rows[i].days = _brgNum(v); brgMarkDirty(); brgRefresh(); }
 function brgSetKtu(i,v){ _brg.month.rows[i].ktu = v===''?1:_brgNum(v); brgMarkDirty(); brgRefresh(); }
-function brgSetStageMode(on){ _brg.month.deduct_stage_paid = !!on; brgMarkDirty(); brgRefresh(); }
+function brgSetStageMode(on){ _brg.month.deduct_stage_paid = !!on; brgMarkDirty(); renderBrigades(); }
 function brgAddDed(){ _brg.month.deductions.push({name:'', amount:0, pay:true}); brgMarkDirty(); renderBrigades(); }
 function brgDedPay(i,on){ _brg.month.deductions[i].pay=!!on; brgMarkDirty(); }
 // emp — имя совпало с сотрудником (начислим ЗП), exp — иначе (расход), '' — пусто
@@ -20372,7 +20371,7 @@ function renderBrigades(){
     '<span><b>Вычесть то, что уже начислено по этапам за этот месяц.</b> Включайте, если часть работ этой бригады проводилась через этапы заказов (КТУ по этапам): тогда по пулу доначисляется только разница, и никто не получит дважды. Если выключено, пул считается отдельно и начисляется целиком.</span></label>';
   h += '<div class="card" style="padding:14px;margin-bottom:12px">'+stageNote+'<div style="overflow-x:auto"><table class="data-table" style="min-width:720px"><thead><tr>'+
     '<th>Сборщик</th><th title="Сдельщик — получает долю пула. Оклад из пула — оклад вычитается из пула, в делении не участвует. Оклад с зачётом — участвует в делении, из его доли вычитается оклад.">Расчёт</th><th style="text-align:right;width:100px">Оклад, ₸</th><th style="text-align:right;width:90px">Дни</th><th style="text-align:right;width:90px">'+(c.pctMode?'% от пула':'КТУ')+'</th><th style="text-align:right">'+(c.pctMode?'Доля, %':'Дни × КТУ')+'</th>'+
-    '<th style="text-align:right">Доля пула</th><th style="text-align:right" title="Начислено за месяц через этапы заказов (Сдельная — …)">Уже по этапам</th><th style="text-align:right">К начислению</th></tr></thead><tbody>';
+    '<th style="text-align:right">Доля пула</th>'+(m.deduct_stage_paid?'<th style="text-align:right" title="Начислено за месяц через этапы заказов (Сдельная — …)">Уже по этапам</th>':'')+'<th style="text-align:right">К начислению</th></tr></thead><tbody>';
   c.lines.forEach((l,i)=>{
     const neg = l.net<0;
     h += '<tr><td>'+_brgEsc(l.name)+'</td>'+
@@ -20386,13 +20385,13 @@ function renderBrigades(){
       : '<td style="text-align:right"><input id="brg-k-'+i+'" type="text" inputmode="decimal" value="'+(m.rows[i].ktu==null?1:m.rows[i].ktu)+'" style="width:70px;text-align:right"'+dis+' onchange="brgSetKtu('+i+',this.value)"></td>')+
       '<td id="brg-w-'+i+'" style="text-align:right;font-family:monospace"></td>'+
       '<td id="brg-s-'+i+'" style="text-align:right;font-family:monospace"></td>'+
-      '<td id="brg-st-'+i+'" style="text-align:right;font-family:monospace"></td>'+
+      (m.deduct_stage_paid?'<td id="brg-st-'+i+'" style="text-align:right;font-family:monospace"></td>':'')+
       '<td id="brg-n-'+i+'" style="text-align:right;font-family:monospace;font-weight:600"></td></tr>';
   });
-  if(!c.lines.length) h += '<tr><td colspan="9" style="text-align:center;color:var(--text3)">Состав бригады пуст — добавьте сотрудников ниже</td></tr>';
+  if(!c.lines.length) h += '<tr><td colspan="'+(m.deduct_stage_paid?9:8)+'" style="text-align:center;color:var(--text3)">Состав бригады пуст — добавьте сотрудников ниже</td></tr>';
   h += '<tr style="font-weight:700;border-top:2px solid var(--border)"><td>Итого</td><td></td><td id="brg-t-sal" style="text-align:right;font-family:monospace"></td><td id="brg-t-days" style="text-align:right"></td><td></td>'+
     '<td id="brg-t-w" style="text-align:right;font-family:monospace"></td><td id="brg-t-s" style="text-align:right;font-family:monospace"></td>'+
-    '<td id="brg-t-st" style="text-align:right;font-family:monospace"></td><td id="brg-t-n" style="text-align:right;font-family:monospace"></td></tr>';
+    (m.deduct_stage_paid?'<td id="brg-t-st" style="text-align:right;font-family:monospace"></td>':'')+'<td id="brg-t-n" style="text-align:right;font-family:monospace"></td></tr>';
   h += '</tbody></table></div><div id="brg-warn"></div></div>';
 
   h += brgJobsHtml();
@@ -20449,7 +20448,9 @@ function printBrigade(){
   const [yy,mm]=m.period.split('-').map(Number); const per=MN[mm-1]+' '+yy;
   const E=_brgEsc;
   const modeLbl={piece:'сдельщик',pool_salary:'оклад из пула',share_salary:'доля + оклад'};
-  const rows=c.lines.map((l,i)=>`<tr><td>${i+1}</td><td>${E(l.name)}</td><td class="c">${E(modeLbl[l.mode]||'')}</td><td class="r">${l.days}</td><td class="r">${c.pctMode?l.pct:l.ktu}</td><td class="r">${(Math.round(l.w*100)/100)}</td><td class="r">${f(l.share)}</td>${m.deduct_stage_paid?`<td class="r">${f(l.stage)}</td>`:''}<td class="r b">${f(l.net)}</td><td class="sig"></td></tr>`).join('');
+  const hasSal=c.lines.some(l=>l.salary);
+  const salNames=c.lines.filter(l=>l.mode==='pool_salary'&&l.salary).map(l=>E(l.name)+' — '+f(l.salary)).join('; ');
+  const rows=c.lines.map((l,i)=>`<tr><td>${i+1}</td><td>${E(l.name)}</td><td class="c">${E(modeLbl[l.mode]||'')}</td>${hasSal?`<td class="r">${l.salary?f(l.salary):''}</td>`:''}<td class="r">${l.days}</td><td class="r">${c.pctMode?l.pct:l.ktu}</td><td class="r">${(Math.round(l.w*100)/100)}</td><td class="r">${f(l.share)}</td>${m.deduct_stage_paid?`<td class="r">${f(l.stage)}</td>`:''}<td class="r b">${l.mode==='pool_salary'?'оклад отдельно':f(l.net)}</td><td class="sig"></td></tr>`).join('');
   const dedRows=(m.deductions||[]).filter(d=>(d.name||'').trim()||(+d.amount||0)).map(d=>`<tr><td>${E(d.name||'—')}</td><td class="r">−${f(d.amount)}</td></tr>`).join('');
   const sheet=_brg.sheet&&_brg.sheet.lines&&m.pool_source==='worksheet' ? _brg.sheet.lines : null;
   const sheetHtml=sheet ? `<h3>Основание пула — выполненные работы за ${E(per)}</h3><table><thead><tr><th>Дата</th><th>Заказ</th><th>Изделие</th><th>Этап</th><th class="r">Сумма в пул</th></tr></thead><tbody>${
@@ -20474,13 +20475,13 @@ function printBrigade(){
    ${(+m.extra)?`<tr><td>Прибавка к пулу</td><td class="r">+${f(m.extra)}</td></tr>`:''}
    ${dedRows}
    ${c.bonus?`<tr><td>Доплата бригадиру${m.foreman?' ('+E(m.foreman)+')':''} ${c.fromPool?'— из пула':'— сверх пула'}</td><td class="r">${c.fromPool?'−':'+'}${f(c.bonus)}</td></tr>`:''}
-   ${c.salaryPool?`<tr><td>Оклады, вычтенные из пула</td><td class="r">−${f(c.salaryPool)}</td></tr>`:''}
+   ${c.salaryPool?`<tr><td>Оклады, вычтенные из пула${salNames?' ('+salNames+')':''}</td><td class="r">−${f(c.salaryPool)}</td></tr>`:''}
    <tr class="tot"><td>К распределению между сдельщиками</td><td class="r">${f(c.dist)}</td></tr>
    <tr><td>${c.pctMode?'Сумма процентов':'Сумма «дни × КТУ»'}</td><td class="r">${Math.round(c.totalW*100)/100}</td></tr>
    <tr><td>${c.pctMode?'Стоимость 1%':'Стоимость одной единицы «день × КТУ»'}</td><td class="r">${f(c.unit)}</td></tr>
   </tbody></table>
-  <table><thead><tr><th>№</th><th>Сотрудник</th><th class="c">Режим</th><th class="r">Дни</th><th class="r">${c.pctMode?'% от пула':'КТУ'}</th><th class="r">${c.pctMode?'Доля, %':'Дни×КТУ'}</th><th class="r">Доля пула</th>${m.deduct_stage_paid?'<th class="r">Уже по этапам</th>':''}<th class="r">К начислению</th><th>Подпись</th></tr></thead>
-  <tbody>${rows}<tr class="tot"><td colspan="3">Итого</td><td class="r">${c.days}</td><td></td><td class="r">${Math.round(c.totalW*100)/100}</td><td class="r">${f(c.totalShare)}</td>${m.deduct_stage_paid?`<td class="r">${f(c.totalStage)}</td>`:''}<td class="r">${f(c.totalNet)}</td><td></td></tr></tbody></table>
+  <table><thead><tr><th>№</th><th>Сотрудник</th><th class="c">Режим</th>${hasSal?'<th class="r">Оклад</th>':''}<th class="r">Дни</th><th class="r">${c.pctMode?'% от пула':'КТУ'}</th><th class="r">${c.pctMode?'Доля, %':'Дни×КТУ'}</th><th class="r">Доля пула</th>${m.deduct_stage_paid?'<th class="r">Уже по этапам</th>':''}<th class="r">К начислению</th><th>Подпись</th></tr></thead>
+  <tbody>${rows}<tr class="tot"><td colspan="3">Итого</td>${hasSal?`<td class="r">${f(c.lines.reduce((t,l)=>t+l.salary,0))}</td>`:''}<td class="r">${c.days}</td><td></td><td class="r">${Math.round(c.totalW*100)/100}</td><td class="r">${f(c.totalShare)}</td>${m.deduct_stage_paid?`<td class="r">${f(c.totalStage)}</td>`:''}<td class="r">${f(c.totalNet)}</td><td></td></tr></tbody></table>
   ${m.note?`<div>Примечание: ${E(m.note)}</div>`:''}
   ${sheetHtml}${jobsHtml}
   <div class="foot"><div>Бригадир</div><div>Начальник производства</div><div>Главный бухгалтер</div></div>
@@ -20499,8 +20500,8 @@ function exportBrigadeCsv(){
   const q = v => '"'+String(v).replace(/"/g,'""')+'"';
   const out = [['Бригада',b.name,'Период',m.period].map(q).join(';'),
     ['Пул',m.pool||0,'Прибавка',m.extra||0,'Вычеты',c.ded,'К распределению',Math.round(c.dist)].join(';'),
-    ['Сборщик','Дни',c.pctMode?'% от пула':'КТУ',c.pctMode?'Доля %':'Дни×КТУ','Доля пула','Уже по этапам','К начислению'].map(q).join(';')];
-  c.lines.forEach(l=>out.push([q(l.name),l.days,c.pctMode?l.pct:l.ktu,l.w,l.share,l.stage,l.net].join(';')));
+    ['Сборщик','Оклад','Дни',c.pctMode?'% от пула':'КТУ',c.pctMode?'Доля %':'Дни×КТУ','Доля пула'].concat(m.deduct_stage_paid?['Уже по этапам']:[]).concat(['К начислению']).map(q).join(';')];
+  c.lines.forEach(l=>out.push([q(l.name),l.salary||'',l.days,c.pctMode?l.pct:l.ktu,l.w,l.share].concat(m.deduct_stage_paid?[l.stage]:[]).concat([l.mode==='pool_salary'?q('оклад отдельно'):l.net]).join(';')));
   const blob = new Blob(['﻿'+out.join('\n')], {type:'text/csv;charset=utf-8'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = 'brigada_'+m.period+'.csv'; document.body.appendChild(a); a.click(); a.remove();
@@ -21020,7 +21021,7 @@ async function ejpRender(){
       const t=(r.jobs||[]).reduce((a,j)=>a+(+j.qty||0)*(+j.rate||0),0); sum+=t;
       const who=(r.team&&r.team.length>1)?r.team.map(x=>x.name).join(', '):r.emp_name;
       const noRate=(r.jobs||[]).filter(j=>!(+j.rate>0)).length;
-      return '<tr style="cursor:pointer" onclick="ejpOpen('+JSON.stringify(r.emp_name).replace(/"/g,'&quot;')+','+JSON.stringify(r.operation||'').replace(/"/g,'&quot;')+')"><td>'+E(who)+'</td><td>'+E(r.operation||'')+'</td><td style="text-align:right">'+(r.jobs||[]).length+(noRate?' <span style="color:var(--amber,#f5a623)" title="строк без расценки">⚠'+noRate+'</span>':'')+'</td><td style="text-align:right;font-family:monospace">₸'+_ejMoney(t)+'</td><td>'+(r.status==='posted'?'<span class="badge badge-green">Проведено'+(r.posted_date?' '+E(r.posted_date):'')+'</span>':'<span class="badge badge-amber">Черновик</span>')+'</td></tr>';
+      return '<tr style="cursor:pointer" onclick="ejpOpen('+JSON.stringify(r.emp_name).replace(/"/g,'&quot;')+','+JSON.stringify(r.operation||'').replace(/"/g,'&quot;')+')"><td>'+E(who)+'</td><td>'+E(r.operation||'')+(()=>{ const ex=[...new Set((r.jobs||[]).map(j=>String(j.op||'').trim()).filter(x=>x&&x!==r.operation))]; return ex.length?'<div style="font-size:11px;color:var(--text3)">+ '+E(ex.join(', '))+'</div>':''; })()+'</td><td style="text-align:right">'+(r.jobs||[]).length+(noRate?' <span style="color:var(--amber,#f5a623)" title="строк без расценки">⚠'+noRate+'</span>':'')+'</td><td style="text-align:right;font-family:monospace">₸'+_ejMoney(t)+'</td><td>'+(r.status==='posted'?'<span class="badge badge-green">Проведено'+(r.posted_date?' '+E(r.posted_date):'')+'</span>':'<span class="badge badge-amber">Черновик</span>')+'</td></tr>';
     }).join('');
     box.innerHTML='<div class="card" style="padding:0;overflow:auto"><table class="data-table"><thead><tr><th>Сотрудник / участники</th><th>Этап</th><th style="text-align:right">Строк</th><th style="text-align:right">Сумма, ₸</th><th>Статус</th></tr></thead><tbody>'
       +(tr||'<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:18px">За этот месяц журналов нет. Нажмите «＋ Новый журнал».</td></tr>')
@@ -21086,9 +21087,23 @@ async function ejSave(silent){
     return true;
   }catch(e){ alert('Не удалось сохранить журнал: '+e.message+(/relation|404|42P01/.test(e.message)?'\nВыполните emp_jobs.sql в Supabase.':'')); return false; }
 }
+// Операция строки: своя (j.op) или операция журнала
+function ejOp(r,j){ const v=String((j&&j.op)||'').trim(); return v||r.operation; }
+function ejOpsOf(r){ return [...new Set((r.jobs||[]).map(j=>ejOp(r,j)))]; }
+// Этапы цеха, к которому относится операция журнала (для выбора в строке)
+function ejWsOps(r){ const id=(typeof wsGuessByOp==='function')?wsGuessByOp(r.operation):null; const own=id?((_wsMeta[id]||{}).operations||[]):[]; const all=(typeof wsAllOpNames==='function')?wsAllOpNames():[]; return [...new Set([r.operation].concat(own,all))]; }
+function ejJobOp(i,v){ const r=_ej.rec, j=r.jobs[i]; v=String(v||'').trim(); if(!v||v===r.operation) delete j.op; else j.op=v; const rt=ejRateFor(r,j); if(rt!=null){ j.rate=rt; j.rateAuto=true; } else if(j.rateAuto){ j.rate=0; } ejMarkDirty(); ejRender(); }
+// ⧉ — ещё одна строка того же изделия: следующая операция цеха, которой у изделия ещё нет
+function ejDup(i){ const r=_ej.rec; if(!r||r.status==='posted') return; const j=r.jobs[i]; if(!j) return;
+  const used=new Set(r.jobs.filter(x=>x.order===j.order && x.itemIdx===j.itemIdx && x.item===j.item).map(x=>ejOp(r,x)));
+  const id=(typeof wsGuessByOp==='function')?wsGuessByOp(r.operation):null; const own=id?((_wsMeta[id]||{}).operations||[]):[];
+  const next=own.find(o=>!used.has(o)&&o!==ejOp(r,j));
+  const c={order:j.order,itemIdx:j.itemIdx,item:j.item,qty:j.qty,rate:0,noStage:j.noStage}; if(next&&next!==r.operation) c.op=next; else if(j.op) c.op=j.op;
+  const rt=ejRateFor(r,c); c.rate=rt!=null?rt:0; c.rateAuto=rt!=null;
+  r.jobs.splice(i+1,0,c); ejMarkDirty(); ejRender(); }
 function ejRateFor(r,j){
   const o=(ordersData||[]).find(x=>x.num===j.order); const it=o&&o.items?o.items[j.itemIdx]:null;
-  return prRateAt(r.operation, j.item, it&&it.category||null, _brgLastDay(r.period));
+  return prRateAt(ejOp(r,j), j.item, it&&it.category||null, _brgLastDay(r.period));
 }
 function ejAddOrder(v){
   const r=_ej.rec; if(!r||r.status==='posted') return;
@@ -21110,7 +21125,7 @@ function ejAddFree(){
 }
 function ejItemName(i,v){
   const r=_ej.rec, j=r.jobs[i]; j.item=String(v||'').trim();
-  const rt=prRateAt(r.operation,j.item,((catalogData||[]).find(p=>plNormProductName(p.name)===plNormProductName(j.item))||{}).category||null,_brgLastDay(r.period));
+  const rt=prRateAt(ejOp(r,j),j.item,((catalogData||[]).find(p=>plNormProductName(p.name)===plNormProductName(j.item))||{}).category||null,_brgLastDay(r.period));
   if(rt!=null && (!(+j.rate>0)||j.rateAuto)){ j.rate=rt; j.rateAuto=true; }
   ejMarkDirty(); ejRender();
 }
@@ -21128,14 +21143,15 @@ async function ejSyncRates(fromPost){
   r.jobs.forEach(j=>{
     if(!j.item || !(+j.rate>0)) return;
     const o=(ordersData||[]).find(x=>x.num===j.order); const it=o&&o.items?o.items[j.itemIdx]:null;
-    const old=prRateAt(r.operation,j.item,it&&it.category||null,date0);
+    const op=ejOp(r,j);
+    const old=prRateAt(op,j.item,it&&it.category||null,date0);
     if(old!=null && Math.abs(old-(+j.rate))<0.005) return;
-    map.set(prKey(r.operation,j.item),{op:r.operation,kind:'item',item:j.item,rate:+j.rate,old});
+    map.set(prKey(op,j.item),{op,kind:'item',item:j.item,rate:+j.rate,old});
   });
   const list=[...map.values()];
   if(!list.length){ if(!fromPost) alert('Все расценки журнала уже совпадают со справочником.'); return true; }
   const def=r.period+'-01';
-  const txt=(fromPost?'Расценки в журнале отличаются от справочника.\n':'')+'Записать в справочник расценок ('+list.length+'):\n\n'+list.slice(0,12).map(x=>'• '+x.item+': '+(x.old==null?'нет':'₸'+x.old)+' → ₸'+x.rate).join('\n')+(list.length>12?'\n… и ещё '+(list.length-12):'')+'\n\nС какой даты действует новая расценка? (ГГГГ-ММ-ДД)'+(fromPost?'\nОтмена — не обновлять справочник.':'');
+  const txt=(fromPost?'Расценки в журнале отличаются от справочника.\n':'')+'Записать в справочник расценок ('+list.length+'):\n\n'+list.slice(0,12).map(x=>'• '+(x.op!==r.operation?x.op+' · ':'')+x.item+': '+(x.old==null?'нет':'₸'+x.old)+' → ₸'+x.rate).join('\n')+(list.length>12?'\n… и ещё '+(list.length-12):'')+'\n\nС какой даты действует новая расценка? (ГГГГ-ММ-ДД)'+(fromPost?'\nОтмена — не обновлять справочник.':'');
   const d=prompt(txt,def); if(d===null) return true;
   if(!/^\d{4}-\d{2}-\d{2}$/.test(d.trim())){ alert('Дата в формате ГГГГ-ММ-ДД, например '+def); return false; }
   try{
@@ -21181,26 +21197,28 @@ function ejRender(){
   const ords=(ordersData||[]).slice(0,600);
   const st=document.getElementById('ej-state'); if(st){ if(posted){ st.className='badge badge-green'; st.textContent='Проведено '+(r.posted_date||''); } else if(!_ej.dirty){ st.className='badge badge-amber'; st.textContent=r.id?'Черновик':'Новый журнал'; } }
   let h='<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px">'+
-    '<label style="font-size:12px;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto;margin:0"'+(r.link_stage?' checked':'')+dis+' onchange="ejSetLink(this.checked)"> при проведении отметить этап «<b>'+E(r.operation)+'</b>» выполненным в рабочем листе и на доске (всем строкам, кроме отмеченных «без этапа»)</label></div>'+
+    '<label style="font-size:12px;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto;margin:0"'+(r.link_stage?' checked':'')+dis+' onchange="ejSetLink(this.checked)"> при проведении отметить этап строки (по умолчанию «<b>'+E(r.operation)+'</b>») выполненным в рабочем листе и на доске (всем строкам, кроме отмеченных «без этапа»)</label></div>'+
     '<div style="margin-bottom:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px"><div style="font-size:12px;color:var(--text3);margin-bottom:6px">Работают вместе? Добавьте участников — сумма журнала разделится между ними по КТУ.</div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+
       (r.team&&r.team.length>1 ? r.team.map((x,i)=>'<span class="badge badge-blue" style="display:inline-flex;gap:6px;align-items:center;font-size:12px">'+E(x.name)+' КТУ <input type="text" inputmode="decimal" value="'+(x.ktu==null?1:x.ktu)+'" style="width:44px;font-size:12px;text-align:center;padding:1px 3px"'+dis+' onchange="ejTeamKtu('+i+',this.value)"> <span id="ej-sh-'+i+'" style="font-family:monospace"></span>'+(posted||pwbNameKey(x.name)===pwbNameKey(r.emp_name)?'':' <span style="cursor:pointer" onclick="ejTeamDel('+i+')">✕</span>')+'</span>').join('') : '<span style="font-size:12px">'+E(r.emp_name)+' — один</span>')+
       (posted?'':'<input list="ej-emp-list" type="text" placeholder="＋ добавить участника" style="width:200px;font-size:12px" onchange="ejTeamAdd(this.value);this.value=\'\'">')+'</div></div>'+
+    '<datalist id="ej-opl">'+ejWsOps(r).map(n=>'<option value="'+E(n)+'">').join('')+'</datalist>'+
     '<datalist id="ej-item-list">'+srRateNames().map(n=>'<option value="'+E(n)+'">').join('')+'</datalist>'+
     '<datalist id="ej-ord-list">'+ords.map(o=>'<option value="'+E(o.num)+'">'+E(o.customer||'')+'</option>').join('')+'</datalist>'+
-    '<div style="overflow-x:auto"><table class="data-table" style="min-width:720px"><thead><tr><th>Заказ</th><th>Изделие</th><th style="text-align:right;width:80px">Кол-во</th><th style="text-align:right;width:110px" title="Подставляется из «Расценок по изделиям», можно исправить">Расценка, ₸</th><th style="text-align:right">Сумма, ₸</th><th title="Не отмечать этап в рабочем листе для этой строки">Без этапа</th><th></th></tr></thead><tbody>';
+    '<div style="overflow-x:auto"><table class="data-table" style="min-width:720px"><thead><tr><th>Заказ</th><th>Изделие</th><th title="Операция строки. Пусто — операция журнала. ⧉ добавляет следующую операцию того же изделия">Операция</th><th style="text-align:right;width:80px">Кол-во</th><th style="text-align:right;width:110px" title="Подставляется из «Расценок по изделиям», можно исправить">Расценка, ₸</th><th style="text-align:right">Сумма, ₸</th><th title="Не отмечать этап в рабочем листе для этой строки">Без этапа</th><th></th></tr></thead><tbody>';
   r.jobs.forEach((j,i)=>{
     const o=(ordersData||[]).find(x=>x.num===j.order);
     const free=!j.order;
     h+='<tr><td>'+(free?'<span style="color:var(--text3)">без заказа</span>':E(j.order)+(o?'<div style="font-size:11px;color:var(--text3)">'+E(o.customer||'')+'</div>':''))+'</td><td>'+(free&&!posted?'<input id="ej-free-'+i+'" list="ej-item-list" type="text" value="'+E(j.item)+'" placeholder="Название изделия / детали" style="width:260px;font-size:12px" onchange="ejItemName('+i+',this.value)">':E(j.item))+'</td>'+
+      '<td>'+(posted?E(ejOp(r,j)):'<input list="ej-opl" type="text" value="'+E(ejOp(r,j))+'" style="width:170px;font-size:12px'+(j.op?';font-weight:600':'')+'" onfocus="this.select()" onchange="ejJobOp('+i+',this.value)">')+'</td>'+
       '<td style="text-align:right"><input type="text" inputmode="decimal" value="'+(j.qty||'')+'" style="width:60px;text-align:right"'+dis+' onchange="ejQty('+i+',this.value)"></td>'+
       '<td style="text-align:right"><input type="text" inputmode="decimal" value="'+(j.rate||'')+'" placeholder="0" style="width:90px;text-align:right"'+dis+' onchange="ejRate('+i+',this.value)"></td>'+
       '<td id="ej-s-'+i+'" style="text-align:right;font-family:monospace"></td>'+
       '<td style="text-align:center"><input type="checkbox" style="width:auto"'+(j.noStage||!j.order?' checked':'')+(posted||!r.link_stage||!j.order?' disabled':'')+' onchange="ejNoStage('+i+',this.checked)"></td>'+
-      '<td>'+(posted?'':'<span style="cursor:pointer;color:var(--red)" onclick="ejDel('+i+')">✕</span>')+'</td></tr>';
+      '<td style="white-space:nowrap">'+(posted?'':'<span style="cursor:pointer;margin-right:8px" title="Ещё одна операция этого же изделия" onclick="ejDup('+i+')">⧉</span><span style="cursor:pointer;color:var(--red)" onclick="ejDel('+i+')">✕</span>')+'</td></tr>';
   });
-  if(!posted) h+='<tr><td colspan="7" style="background:var(--surface2,rgba(127,127,127,.06))"><input id="ej-new-order" list="ej-ord-list" type="text" placeholder="＋ Введите № заказа и нажмите Enter — добавятся все его изделия" style="width:100%;max-width:520px;font-size:12px" onchange="ejAddOrder(this.value)"> <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;white-space:nowrap"><input id="ej-pick-always" type="checkbox" style="width:auto;margin:0"> выбирать изделия вручную</label> <button class="btn btn-ghost btn-sm" onclick="ejAddFree()" title="Строка для изделия или детали, которая сделана не по заказу покупателя">＋ Изделие без заказа</button> <button class="btn btn-ghost btn-sm" onclick="ejRecalcRates()" title="Заново подставить расценки по этапу и изделию">🔄 Расценки</button></td></tr>';
-  if(!r.jobs.length) h+='<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:14px">Журнал пуст. Впишите номер заказа в строке выше.</td></tr>';
-  h+='<tr style="font-weight:700;border-top:2px solid var(--border)"><td colspan="4">Итого сдельная <span id="ej-warn" style="font-weight:400;font-size:12px;color:var(--amber,#f5a623)"></span></td><td id="ej-total" style="text-align:right;font-family:monospace;color:var(--green)"></td><td colspan="2"></td></tr></tbody></table></div>'+
+  if(!posted) h+='<tr><td colspan="8" style="background:var(--surface2,rgba(127,127,127,.06))"><input id="ej-new-order" list="ej-ord-list" type="text" placeholder="＋ Введите № заказа и нажмите Enter — добавятся все его изделия" style="width:100%;max-width:520px;font-size:12px" onchange="ejAddOrder(this.value)"> <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;white-space:nowrap"><input id="ej-pick-always" type="checkbox" style="width:auto;margin:0"> выбирать изделия вручную</label> <button class="btn btn-ghost btn-sm" onclick="ejAddFree()" title="Строка для изделия или детали, которая сделана не по заказу покупателя">＋ Изделие без заказа</button> <button class="btn btn-ghost btn-sm" onclick="ejRecalcRates()" title="Заново подставить расценки по этапу и изделию">🔄 Расценки</button></td></tr>';
+  if(!r.jobs.length) h+='<tr><td colspan="8" style="text-align:center;color:var(--text3);padding:14px">Журнал пуст. Впишите номер заказа в строке выше.</td></tr>';
+  h+='<tr style="font-weight:700;border-top:2px solid var(--border)"><td colspan="5">Итого сдельная <span id="ej-warn" style="font-weight:400;font-size:12px;color:var(--amber,#f5a623)"></span></td><td id="ej-total" style="text-align:right;font-family:monospace;color:var(--green)"></td><td colspan="2"></td></tr></tbody></table></div>'+
     '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><input type="text" value="'+E(r.note||'')+'" placeholder="Примечание" style="flex:1;min-width:200px;font-size:12px"'+dis+' onchange="ejSetNote(this.value)">'+
     (posted?'<button class="btn btn-ghost" style="color:var(--amber)" onclick="ejUnpost()">↩ Снять проведение</button>':'<button class="btn btn-ghost" onclick="ejSave()">💾 Сохранить</button><button class="btn btn-primary" onclick="ejPost()">✅ Провести начисление</button>')+
     (posted?'':'<button class="btn btn-ghost" title="Расценки, которые вы поставили в журнале, попадут в справочник с историей «с даты»" onclick="ejSyncRates()">💾 Расценки → справочник</button>')+'<button class="btn btn-ghost" onclick="ejPrint()">🖨 Печать</button></div>'+
@@ -21213,15 +21231,14 @@ function ejRender(){
 async function ejMarkStages(r, clearOnly){
   const MARK='e|'+r.emp_name+'|'+r.period+'|'+r.operation, last=_brgLastDay(r.period), from=r.period+'-01';
   if(!(realizationsData||[]).length && typeof loadRealizationsFromDB==='function'){ try{ await loadRealizationsFromDB(); }catch(e){} }
-  const wsId=wsGuessByOp(r.operation)||'';
   const use=(clearOnly||!r.link_stage)?[]:r.jobs.filter(j=>!j.noStage && j.order && j.itemIdx!=null && (ordersData||[]).find(o=>o.num===j.order));
-  const groups={}; use.forEach(j=>{ const k=itemKeyOf(j.order,j.itemIdx); const g=groups[k]||(groups[k]={key:k,order:j.order,idx:j.itemIdx,name:j.item,qty:0,amount:0}); g.qty+=+j.qty||0; g.amount+=(+j.qty||0)*(+j.rate||0); });
+  const groups={}; use.forEach(j=>{ const k=itemKeyOf(j.order,j.itemIdx); const g=groups[k]||(groups[k]={key:k,order:j.order,idx:j.itemIdx,name:j.item,ops:{}}); const op=ejOp(r,j); const p=g.ops[op]||(g.ops[op]={qty:0,amount:0}); p.qty+=+j.qty||0; p.amount+=(+j.qty||0)*(+j.rate||0); });
   const all=await sbFetchAllPages('production_progress','select=id,item_key,order_num,item_idx,stages,materials,completed')||[];
   const byKey={}; all.forEach(x=>{ byKey[x.item_key]=x; });
   const syncMem=(key,row,stages)=>{ if(typeof prodProgress!=='undefined'){ if(prodProgress[key]) prodProgress[key].stages=stages; else if(row&&row.id) prodProgress[key]={id:row.id,version:1,stages,materials:row.materials||[],completed:!!row.completed}; } };
   for(const x of all){ if(groups[x.item_key]) continue; const st=x.stages||[]; if(!st.some(z=>z.journalMark===MARK)) continue; const n=jmClear(st,MARK);
     await sbPatch('production_progress','id=eq.'+x.id,{stages:n,updated_at:new Date().toISOString()}); syncMem(x.item_key,x,n); }
-  const list=Object.values(groups), conflicts=[];
+  const list=Object.values(groups), conflicts=[]; let marked=0;
   if(list.length){
     await sbUpsert('production_worksheet', list.map(g=>({order_num:g.order,item_idx:g.idx})), 'order_num,item_idx');
     if(typeof prodWbRows!=='undefined') list.forEach(g=>{ if(!prodWbRows.some(z=>z.itemKey===g.key)) prodWbRows.push({orderNum:g.order,itemIdx:g.idx,itemKey:g.key}); });
@@ -21230,17 +21247,22 @@ async function ejMarkStages(r, clearOnly){
     const o=ordersData.find(z=>z.num===g.order); const it=o&&o.items?o.items[g.idx]:null; const nm=(it&&it.name)||g.name||'';
     const rl=(realizationsData||[]).filter(z=>z.order_num===g.order && plNormProductName(z.name)===plNormProductName(nm)).map(z=>String(z.doc_date||z.date||'').slice(0,10)).filter(d=>d>=from&&d<=last).sort();
     const date=rl.length?rl[rl.length-1]:last;
-    const row=byKey[g.key]; const base=jmClear((row&&row.stages)||[],MARK);
+    const row=byKey[g.key]; const base=jmClear((row&&row.stages)||[],MARK); let changed=false;
+    for(const [op,p] of Object.entries(g.ops)){
+    const wsId=wsGuessByOp(op)||'';
     // этап этой операции у этого сотрудника уже заведён в рабочем листе обычным способом — не дублируем
-    if(base.some(z=>String(z.stage||'').trim().toLowerCase()===String(r.operation).trim().toLowerCase() && z.posted && (z.assignees||[]).some(a=>ejParts(r).some(pp=>pwbNameKey(pp.name)===pwbNameKey(a.name))))){ conflicts.push(g.order+' · '+nm); continue; }
-    const nst={stage:r.operation, workshop:wsId, assignees:ejParts(r).map(x=>({name:x.name,ktu:+x.ktu||1})), brigade:null, brigadeName:'', payMethod:'rate', rate:g.qty?Math.round(g.amount/g.qty):0, percent:0, qty:g.qty||1, started:true, startedDate:date, posted:true, postedDate:date, accrualIds:[], journalMark:MARK};
-    const oi=jmFindOpen(base,r.operation);
+    if(base.some(z=>String(z.stage||'').trim().toLowerCase()===String(op).trim().toLowerCase() && z.posted && (z.assignees||[]).some(a=>ejParts(r).some(pp=>pwbNameKey(pp.name)===pwbNameKey(a.name))))){ conflicts.push(g.order+' · '+nm+(op!==r.operation?' · '+op:'')); continue; }
+    const nst={stage:op, workshop:wsId, assignees:ejParts(r).map(x=>({name:x.name,ktu:+x.ktu||1})), brigade:null, brigadeName:'', payMethod:'rate', rate:p.qty?Math.round(p.amount/p.qty):0, percent:0, qty:p.qty||1, started:true, startedDate:date, posted:true, postedDate:date, accrualIds:[], journalMark:MARK};
+    const oi=jmFindOpen(base,op);
     if(oi>=0){ const old=base[oi]; const prev={}; ['assignees','brigade','brigadeName','payMethod','rate','percent','qty','started','startedDate','posted','postedDate'].forEach(k=>{ prev[k]=old[k]; }); base[oi]={...old,...nst,stage:old.stage,workshop:old.workshop||wsId,adopted:{prev}}; }
     else base.push(nst);
+    changed=true; marked++;
+    }
+    if(!changed && !(row&&(row.stages||[]).some(z=>z.journalMark===MARK))) continue;
     if(row){ await sbPatch('production_progress','id=eq.'+row.id,{stages:base,updated_at:new Date().toISOString()}); syncMem(g.key,row,base); }
     else { const ins=await sbInsert('production_progress',{item_key:g.key,order_num:g.order,item_idx:g.idx,stages:base,materials:[],completed:false}); syncMem(g.key,ins,base); }
   }
-  return {marked:list.length-conflicts.length, conflicts};
+  return {marked, conflicts};
 }
 async function ejPost(){
   const r=_ej.rec; if(!r||r.status==='posted') return;
@@ -21248,8 +21270,8 @@ async function ejPost(){
   if(!r.jobs.length||total<=0){ alert('В журнале нет строк с суммой. Проставьте количество и расценки.'); return; }
   if(!(await ejSyncRates(true))) return;
   const nr=r.jobs.filter(j=>!(+j.rate>0)).length;
-  const shares=ejShares(r,total);
-  if(!confirm('Провести выработку «'+r.emp_name+'» за '+r.period+'?\n\nЭтап: '+r.operation+'\nСтрок: '+r.jobs.length+(nr?' (без расценки: '+nr+')':'')+'\nСумма сдельной: '+fmtCurrency(total)+(shares.length>1?'\nДелится по КТУ:\n'+shares.map(x=>'  '+x.name+' (КТУ '+x.ktu+') — '+fmtCurrency(x.amount)).join('\n'):'')+(r.link_stage?'\n\nЭтап «'+r.operation+'» будет отмечен выполненным в рабочем листе и на доске.':''))) return;
+  const shares=ejShares(r,total); const opsL=ejOpsOf(r).join(', ');
+  if(!confirm('Провести выработку «'+r.emp_name+'» за '+r.period+'?\n\n'+(ejOpsOf(r).length>1?'Операции: ':'Этап: ')+opsL+'\nСтрок: '+r.jobs.length+(nr?' (без расценки: '+nr+')':'')+'\nСумма сдельной: '+fmtCurrency(total)+(shares.length>1?'\nДелится по КТУ:\n'+shares.map(x=>'  '+x.name+' (КТУ '+x.ktu+') — '+fmtCurrency(x.amount)).join('\n'):'')+(r.link_stage?'\n\n'+(ejOpsOf(r).length>1?'Этапы «'+opsL+'» будут отмечены выполненными':'Этап «'+opsL+'» будет отмечен выполненным')+' в рабочем листе и на доске.':''))) return;
   if(!(await ejSave(true))) return;
   const date=_brgLastDay(r.period);
   try{
@@ -21257,12 +21279,12 @@ async function ejPost(){
     try{
       for(const sh of shares){ if(sh.amount<=0) continue;
         const a=await sbInsert('salary_accruals',{emp_name:sh.name,date,amount:sh.amount,deducted:0,net:sh.amount,type:'salary',
-          comment:'Сдельная — '+r.operation+' за '+r.period+' (журнал выработки по заказам, строк: '+r.jobs.length+(shares.length>1?'; доля КТУ '+sh.ktu+' из '+shares.length+' чел.':'')+')', details:{accruals:[{type:'Сдельная',amount:sh.amount}],deductions:[]}});
+          comment:'Сдельная — '+opsL+' за '+r.period+' (журнал выработки по заказам, строк: '+r.jobs.length+(shares.length>1?'; доля КТУ '+sh.ktu+' из '+shares.length+' чел.':'')+')', details:{accruals:[{type:'Сдельная',amount:sh.amount}],deductions:[]}});
         ids.push(a.id); if(typeof _payrollData!=='undefined' && _payrollData) _payrollData.accruals.push(a); }
     }catch(e){ for(const id of ids){ try{ await sbDelete('salary_accruals','id=eq.'+id); }catch(_){} } throw e; }
     r.status='posted'; r.accrual_ids=ids; r.posted_date=date;
     let info='';
-    try{ const m=await ejMarkStages(r,false); if(r.link_stage) info='\nЭтап отмечен у изделий: '+m.marked+(m.conflicts.length?'\nПропущено (этап уже есть в рабочем листе у этого сотрудника — проверьте, чтобы не оплатить дважды): '+m.conflicts.join('; '):''); }
+    try{ const m=await ejMarkStages(r,false); if(r.link_stage) info='\nЭтапов отмечено: '+m.marked+(m.conflicts.length?'\nПропущено (этап уже есть в рабочем листе у этого сотрудника — проверьте, чтобы не оплатить дважды): '+m.conflicts.join('; '):''); }
     catch(e){ info='\n⚠ Этап в рабочем листе отметить не удалось: '+e.message; }
     await ejSave(true); ejRender(); ejRenderList();
     alert('Проведено: '+fmtCurrency(total)+'.'+info);
@@ -21280,15 +21302,15 @@ async function ejUnpost(){
 function ejPrint(){
   const r=_ej.rec; if(!r) return; const E=_brgEsc, f=_ejMoney, fd=d=>String(d||'').split('-').reverse().join('.');
   const MN=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
-  const [yy,mm]=r.period.split('-').map(Number), per=MN[mm-1]+' '+yy, total=ejTotal(r);
+  const [yy,mm]=r.period.split('-').map(Number), per=MN[mm-1]+' '+yy, total=ejTotal(r), multi=ejOpsOf(r).length>1;
   const html=`<!doctype html><html><head><meta charset="utf-8"><title>Выработка ${E(r.emp_name)} — ${E(per)}</title><style>
   @page{size:A4;margin:14mm} body{font:12px/1.4 Arial,sans-serif;color:#000;margin:0} h2{margin:0 0 2px;font-size:16px} .sub{color:#444;margin-bottom:10px}
   table{border-collapse:collapse;width:100%;margin-bottom:8px} th,td{border:1px solid #444;padding:4px 6px} th{background:#eee;text-align:left} .r{text-align:right;white-space:nowrap} .tot td{font-weight:700;background:#f4f4f4}
   .foot{margin-top:26px;display:flex;gap:40px} .foot div{flex:1;border-top:1px solid #000;padding-top:3px;font-size:11px;color:#333}</style></head><body>
-  <h2>Выработка по заказам за ${E(per)}</h2><div class="sub"><b>${E(r.emp_name)}</b> · этап: ${E(r.operation)} · ${r.status==='posted'?'проведено '+fd(r.posted_date):'черновик'}</div>
-  <table><thead><tr><th>№</th><th>Заказ</th><th>Изделие</th><th class="r">Кол-во</th><th class="r">Расценка, ₸</th><th class="r">Сумма, ₸</th></tr></thead><tbody>
-  ${r.jobs.map((j,i)=>`<tr><td>${i+1}</td><td>${E(j.order)}</td><td>${E(j.item)}</td><td class="r">${j.qty}</td><td class="r">${f(j.rate)}</td><td class="r">${f((+j.qty||0)*(+j.rate||0))}</td></tr>`).join('')}
-  <tr class="tot"><td colspan="5">Итого сдельная за месяц</td><td class="r">${f(total)}</td></tr></tbody></table>
+  <h2>Выработка по заказам за ${E(per)}</h2><div class="sub"><b>${E(r.emp_name)}</b> · ${multi?'операции: '+E(ejOpsOf(r).join(', ')):'этап: '+E(r.operation)} · ${r.status==='posted'?'проведено '+fd(r.posted_date):'черновик'}</div>
+  <table><thead><tr><th>№</th><th>Заказ</th><th>Изделие</th>${multi?'<th>Операция</th>':''}<th class="r">Кол-во</th><th class="r">Расценка, ₸</th><th class="r">Сумма, ₸</th></tr></thead><tbody>
+  ${r.jobs.map((j,i)=>`<tr><td>${i+1}</td><td>${E(j.order)}</td><td>${E(j.item)}</td>${multi?`<td>${E(ejOp(r,j))}</td>`:''}<td class="r">${j.qty}</td><td class="r">${f(j.rate)}</td><td class="r">${f((+j.qty||0)*(+j.rate||0))}</td></tr>`).join('')}
+  <tr class="tot"><td colspan="${multi?6:5}">Итого сдельная за месяц</td><td class="r">${f(total)}</td></tr></tbody></table>
   ${(r.team&&r.team.length>1)?`<h3 style="font-size:13px;margin:10px 0 4px">Распределение по КТУ</h3><table><thead><tr><th>Сотрудник</th><th class="r">КТУ</th><th class="r">К начислению, ₸</th><th>Подпись</th></tr></thead><tbody>${ejShares(r,total).map(x=>`<tr><td>${E(x.name)}</td><td class="r">${x.ktu}</td><td class="r">${f(x.amount)}</td><td style="min-width:90px"></td></tr>`).join('')}</tbody></table>`:''}
   ${r.note?'<div>Примечание: '+E(r.note)+'</div>':''}
   <div class="foot"><div>Сотрудник</div><div>Начальник производства</div><div>Главный бухгалтер</div></div>
@@ -21345,7 +21367,7 @@ async function ewShow(){
         const ps=(r.team&&r.team.length)?r.team:[{name:r.emp_name,ktu:1}]; const me=ps.find(x=>pwbNameKey(x.name)===key); if(!me) return;
         const sum=ps.reduce((t,x)=>t+(+x.ktu||0),0)||1, k=(+me.ktu||0)/sum;
         (r.jobs||[]).forEach(j=>{ const q=+j.qty||0, rt=+j.rate||0;
-          lines.push({src:'order', date:to, doc:'Журнал '+(r.operation||''), name:(j.item||'')+(j.order?' — заказ '+j.order:' — без заказа')+(ps.length>1?' (доля '+Math.round(k*100)+'%)':''), op:r.operation||'', qty:q, rate:rt, amount:Math.round(q*rt*k)}); }); });
+          lines.push({src:'order', date:to, doc:'Журнал '+(r.operation||''), name:(j.item||'')+(j.order?' — заказ '+j.order:' — без заказа')+(ps.length>1?' (доля '+Math.round(k*100)+'%)':''), op:(String(j.op||'').trim()||r.operation||''), qty:q, rate:rt, amount:Math.round(q*rt*k)}); }); });
     }catch(e){}
     lines.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
     // 3) что уже начислено в зарплатной ведомости как сдельная
@@ -46181,7 +46203,7 @@ function opsJournalOps(){
     else free.push(Object.assign({order:ord,name:j.item||'(без названия)'},o));
   };
   (J.bm||[]).forEach(m=>(m.jobs||[]).forEach(j=>add(j,{stage:j.stageName||bn[m.brigade_id]||'Бригада',who:[],brigade:bn[m.brigade_id]||'бригада',date:m.period,monthOnly:true,qty:+j.qty||0,posted:true,mark:m.brigade_id+'|'+m.period})));
-  (J.ej||[]).forEach(r=>(r.jobs||[]).forEach(j=>add(j,{stage:r.operation||'Этап',who:(r.team&&r.team.length?r.team.map(x=>x.name):[r.emp_name]).filter(Boolean),brigade:'',date:r.period,monthOnly:true,qty:+j.qty||0,posted:true,mark:'e|'+r.emp_name+'|'+r.period+'|'+r.operation})));
+  (J.ej||[]).forEach(r=>(r.jobs||[]).forEach(j=>add(j,{stage:String(j.op||'').trim()||r.operation||'Этап',who:(r.team&&r.team.length?r.team.map(x=>x.name):[r.emp_name]).filter(Boolean),brigade:'',date:r.period,monthOnly:true,qty:+j.qty||0,posted:true,mark:'e|'+r.emp_name+'|'+r.period+'|'+r.operation})));
   return {byKey,free};
 }
 function opsStrictCat(name){
