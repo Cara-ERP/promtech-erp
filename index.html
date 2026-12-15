@@ -20000,13 +20000,13 @@ function brgJobsHtml(){
     '<button class="btn btn-ghost btn-sm" title="Добавляет изделия на рабочий лист производства и доску с этапом бригады" onclick="brgJobsMarkClick(false)">📋 Отметить в рабочем листе</button>'+
     ((m.jobs||[]).some(j=>j.marked)?'<button class="btn btn-ghost btn-sm" onclick="brgJobsMarkClick(true)">↩ Снять отметки</button>':'')+'</div></div>'+
     '<div style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:8px;flex-wrap:wrap"><b>Какой этап тех. карты закрывает работа бригады:</b> <input list="brg-stage-list" type="text" placeholder="Работа бригады" value="'+E(((m.jobs||[]).find(j=>j.stageName)||{}).stageName||'')+'" style="width:240px"'+dis+' onchange="brgSetStageName(this.value)"><span style="color:var(--text3)">название должно совпадать с этапом тех. карты (или оставьте пустым)</span></div>'+
-    '<datalist id="brg-op-list">'+brgStageNames().map(n=>'<option value="'+E(n)+'"></option>').join('')+'</datalist>'+
-    '<datalist id="brg-stage-list">'+brgStageNames().map(n=>'<option value="'+E(n)+'"></option>').join('')+'</datalist>'+
+    '<datalist id="brg-op-list">'+brgOpNames(m).map(n=>'<option value="'+E(n)+'"></option>').join('')+'</datalist>'+
+    '<datalist id="brg-stage-list">'+brgOpNames(m).map(n=>'<option value="'+E(n)+'"></option>').join('')+'</datalist>'+
     '<datalist id="brg-ord-list">'+ords.map(o=>'<option value="'+E(o.num)+'">'+E(o.customer||'')+'</option>').join('')+'</datalist>'+
     '<label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:8px;padding:6px 10px;border:1px solid var(--border);border-radius:8px" title="При проведении расчёта изделия из журнала будут оприходованы на «Склад полуфабрикатов» и появятся в журнале выпуска. Для работ и этапов снимите галочку в их строке."><input type="checkbox" style="width:auto;margin:0"'+(_brg.stockAll?' checked':'')+dis+' onchange="brgStockAll(this.checked)"> <b>Изделия этого журнала — на Склад полуфабрикатов</b> <span style="color:var(--text3)">(одна галочка на весь журнал; работы и этапы отметьте в строке как «не на склад»)</span></label>'+
     '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px;padding:6px 10px;border:1px dashed var(--border);border-radius:8px"><b>Особенности этой бригады:</b>'+
       '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Показывает колонку «Этап» и кнопку ⧉ — одно изделие можно вводить несколько раз (спинка, сидушка…). Обычно нужно столярному цеху."><input type="checkbox" style="width:auto;margin:0"'+(fOp?' checked':'')+dis+' onchange="brgSetFlag(\'ops\',this.checked)"> Есть услуги / этапы по изделиям</label>'+
-      '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Показывает колонку «% в пул»: у разных изделий свой процент (например 10% и 13%). Обычно нужно мягкой мебели. Без галочки у всех изделий общий процент."><input type="checkbox" style="width:auto;margin:0"'+(fPct?' checked':'')+dis+' onchange="brgSetFlag(\'pct\',this.checked)"> Разные % по изделиям</label></div>'+
+      '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Показывает колонку «% в пул»: у разных изделий свой процент (например 10% и 13%). Обычно нужно мягкой мебели. Без галочки у всех изделий общий процент."><input type="checkbox" style="width:auto;margin:0"'+(fPct?' checked':'')+dis+' onchange="brgSetFlag(\'pct\',this.checked)"> Разные % по изделиям</label>'+brgWsNote(m)+'</div>'+
     '<div style="overflow-x:auto"><table class="data-table" style="min-width:'+(755+(fOp?150:0)+(fPct?100:0))+'px"><thead><tr><th style="min-width:175px">Заказ</th><th style="min-width:260px">Изделие</th>'+(fOp?'<th title="Какой этап делала бригада по этому изделию: спинка, сидушка и т. д. Одно изделие можно вводить несколько раз — кнопка ⧉">Этап</th>':'')+'<th style="text-align:right;width:80px">Кол-во</th><th style="text-align:right;width:120px" title="Цена для расчёта сдельной (не цена продажи)">Цена для ЗП, ₸</th><th style="text-align:right">Сумма, ₸</th>'+(fPct?'<th style="text-align:right;width:90px" title="Какая доля суммы изделия идёт в пул бригады. Пусто — общий процент (100 − «минус, %»). Например 10 или 13.">% в пул</th>':'')+'<th style="text-align:right">В пул, ₸</th><th title="Перенести строку в другой месяц">Месяц</th><th></th></tr></thead><tbody>';
   (m.jobs||[]).forEach((j,i)=>{
     const o=(ordersData||[]).find(x=>x.num===j.order);
@@ -20078,6 +20078,13 @@ function brgSetMode(i,v){
 function brgSetSalary(i,v){ _brg.month.rows[i].salary = _brgNum(v); brgMarkDirty(); brgRefresh(); }
 function brgSetPool(v){ _brg.month.pool = _brgNum(v); brgMarkDirty(); brgRefresh(); }
 function brgSetExtra(v){ _brg.month.extra = _brgNum(v); brgMarkDirty(); brgRefresh(); }
+function brgWsId(m){ const b=(typeof _brgBrigade==='function')?_brgBrigade():null; const names=((m&&m.rows)||[]).map(r=>r.name).concat(((b&&b.members)||[]).map(x=>typeof x==='string'?x:(x&&x.name))); return wsOfPeople(names.filter(Boolean)); }
+function brgOpNames(m){ const w=brgWsId(m); if(!w||_wsOpsAll) return brgStageNames();
+  const used=((m&&m.jobs)||[]).map(j=>String(j.op||'').trim()).concat(((m&&m.jobs)||[]).map(j=>String(j.stageName||'').trim())).filter(Boolean);
+  return [...new Set(wsOpsOf(w).concat(used))]; }
+function brgWsNote(m){ const w=brgWsId(m), E=_brgEsc;
+  if(!w) return '<span style="color:var(--text3)" title="Цех бригады определяется по участникам: из тех, кто есть в «Цехах и участниках», больше половины должны быть в одном цехе">цех бригады не определён (участники из разных цехов или ни в одном) — в списках все этапы</span>';
+  return '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Без галочки в списках этапов только этапы цеха «'+E(wsName(w))+'» (цех определён по участникам бригады)"><input type="checkbox" style="width:auto;margin:0"'+(_wsOpsAll?' checked':'')+' onchange="wsSetOpsAll(this.checked)"> все этапы, не только цеха «'+E(wsName(w))+'»</label>'; }
 function brgStageNames(){ const set=new Set(); try{ Object.values(prodProgress||{}).forEach(p=>(p.stages||[]).forEach(x=>{ if(x.stage) set.add(String(x.stage).trim()); })); }catch(e){} try{ (techCardsData||[]).forEach(c=>(c.stages||[]).forEach(t=>{ if(t.name) set.add(String(t.name).trim()); })); }catch(e){} try{ if(typeof wsAllOpNames==='function') wsAllOpNames().forEach(n=>{ if(n) set.add(String(n).trim()); }); }catch(e){} return [...set].sort(); }
 function brgSetStageName(v){ v=String(v||'').trim(); (_brg.month.jobs||[]).forEach(j=>{ if(v) j.stageName=v; else delete j.stageName; }); brgMarkDirty(); }
 function brgSetNote(v){ _brg.month.note = v; brgMarkDirty(); }
@@ -20986,8 +20993,7 @@ async function ejOpen(){
   Object.values(_wsMeta||{}).forEach(m=>(m.members||[]).forEach(n=>names.add(n)));
   document.getElementById('ej-emp-list').innerHTML=[...names].sort().map(n=>`<option value="${_brgEsc(n)}">`).join('')+(_sr.brigades||[]).map(b=>`<option value="👥 ${_brgEsc(b.name)}">`).join('');
   const mi=document.getElementById('ej-month'); if(!mi.value) mi.value=new Date().toISOString().slice(0,7);
-  const ops=wsAllOpNames(); const cur=document.getElementById('ej-op').value;
-  document.getElementById('ej-op').innerHTML='<option value="">— этап —</option>'+ops.map(o=>`<option value="${_brgEsc(o)}" ${o===cur?'selected':''}>${_brgEsc(o)}</option>`).join('')+'<option value="__new">＋ Другой этап…</option>';
+  ejFillOps();
   _ej.rec=null; _ej.dirty=false;
   document.getElementById('ej-body').innerHTML='<div class="section-sub" style="padding:10px">Выберите сотрудника, месяц и этап — откроется журнал. Или откройте уже заведённый журнал из списка выше.</div>';
   showModal('ejModal'); ejRenderList();
@@ -21042,7 +21048,15 @@ function ejNew(){
   document.getElementById('ej-body').innerHTML='<div class="section-sub" style="padding:10px">Выберите сотрудника (из списка или впишите имя), месяц и этап — откроется новый журнал.</div>';
   document.getElementById('ej-emp').focus();
 }
+function ejEmpWs(){ const e=(document.getElementById('ej-emp')||{}).value||''; if(!e||e.startsWith('👥')) return ''; return wsOfPeople([e]); }
+function ejFillOps(){
+  const sel=document.getElementById('ej-op'); if(!sel) return; const cur=sel.value; const w=ejEmpWs();
+  let ops=(w&&!_wsOpsAll)?wsOpsOf(w).slice():wsAllOpNames(); if(cur&&cur!=='__new'&&!ops.includes(cur)) ops.unshift(cur);
+  sel.innerHTML='<option value="">— этап —</option>'+ops.map(o=>`<option value="${_brgEsc(o)}" ${o===cur?'selected':''}>${_brgEsc(o)}</option>`).join('')+(w&&!_wsOpsAll?'<option value="__all">… все этапы</option>':'')+'<option value="__new">＋ Другой этап…</option>';
+  sel.title=w?(_wsOpsAll?'Показаны все этапы':'Этапы цеха «'+wsName(w)+'»'):'Сотрудника нет в «Цехах и участниках» — показаны все этапы';
+}
 function ejOpChange(sel){
+  if(sel.value==='__all'){ sel.value=''; wsSetOpsAll(true); return; }
   if(sel.value==='__new'){
     const n=(prompt('Название этапа (как в расценках и в цехах):')||'').trim();
     if(!n){ sel.value=''; return; }
@@ -21054,6 +21068,7 @@ function ejOpChange(sel){
 }
 async function ejLoad(){
   if(_ej.dirty && _ej.rec){ await ejSave(true); }
+  ejFillOps();
   const emp=document.getElementById('ej-emp').value.trim(), per=document.getElementById('ej-month').value, op=document.getElementById('ej-op').value;
   ejRenderList();
   if(emp.startsWith('👥')){
@@ -21091,12 +21106,18 @@ async function ejSave(silent){
 function ejOp(r,j){ const v=String((j&&j.op)||'').trim(); return v||r.operation; }
 function ejOpsOf(r){ return [...new Set((r.jobs||[]).map(j=>ejOp(r,j)))]; }
 // Этапы цеха, к которому относится операция журнала (для выбора в строке)
-function ejWsOps(r){ const id=(typeof wsGuessByOp==='function')?wsGuessByOp(r.operation):null; const own=id?((_wsMeta[id]||{}).operations||[]):[]; const all=(typeof wsAllOpNames==='function')?wsAllOpNames():[]; return [...new Set([r.operation].concat(own,all))]; }
+function ejWsId(r){ return wsOfPeople(ejParts(r).map(p=>p.name)); }
+function ejWsOps(r){ const w=ejWsId(r); const used=(r.jobs||[]).map(j=>String(j.op||'').trim()).filter(Boolean);
+  if(w && !_wsOpsAll) return [...new Set([r.operation].concat(wsOpsOf(w),used))];
+  const id=(typeof wsGuessByOp==='function')?wsGuessByOp(r.operation):null; const own=id?((_wsMeta[id]||{}).operations||[]):[]; const all=(typeof wsAllOpNames==='function')?wsAllOpNames():[]; return [...new Set([r.operation].concat(own,all))]; }
+function ejWsNote(r){ const w=ejWsId(r), E=_brgEsc;
+  if(!w) return '<span style="font-size:12px;color:var(--text3)">Сотрудника нет в «Цехах и участниках» — в «Операции» все этапы</span>';
+  return '<label style="font-size:12px;display:inline-flex;gap:6px;align-items:center" title="Без галочки в колонке «Операция» только этапы цеха «'+E(wsName(w))+'»"><input type="checkbox" style="width:auto;margin:0"'+(_wsOpsAll?' checked':'')+' onchange="wsSetOpsAll(this.checked)"> все операции, не только цеха «'+E(wsName(w))+'»</label>'; }
 function ejJobOp(i,v){ const r=_ej.rec, j=r.jobs[i]; v=String(v||'').trim(); if(!v||v===r.operation) delete j.op; else j.op=v; const rt=ejRateFor(r,j); if(rt!=null){ j.rate=rt; j.rateAuto=true; } else if(j.rateAuto){ j.rate=0; } ejMarkDirty(); ejRender(); }
 // ⧉ — ещё одна строка того же изделия: следующая операция цеха, которой у изделия ещё нет
 function ejDup(i){ const r=_ej.rec; if(!r||r.status==='posted') return; const j=r.jobs[i]; if(!j) return;
   const used=new Set(r.jobs.filter(x=>x.order===j.order && x.itemIdx===j.itemIdx && x.item===j.item).map(x=>ejOp(r,x)));
-  const id=(typeof wsGuessByOp==='function')?wsGuessByOp(r.operation):null; const own=id?((_wsMeta[id]||{}).operations||[]):[];
+  const id=ejWsId(r)||((typeof wsGuessByOp==='function')?wsGuessByOp(r.operation):null); const own=id?((_wsMeta[id]||{}).operations||[]):[];
   const next=own.find(o=>!used.has(o)&&o!==ejOp(r,j));
   const c={order:j.order,itemIdx:j.itemIdx,item:j.item,qty:j.qty,rate:0,noStage:j.noStage}; if(next&&next!==r.operation) c.op=next; else if(j.op) c.op=j.op;
   const rt=ejRateFor(r,c); c.rate=rt!=null?rt:0; c.rateAuto=rt!=null;
@@ -21197,7 +21218,7 @@ function ejRender(){
   const ords=(ordersData||[]).slice(0,600);
   const st=document.getElementById('ej-state'); if(st){ if(posted){ st.className='badge badge-green'; st.textContent='Проведено '+(r.posted_date||''); } else if(!_ej.dirty){ st.className='badge badge-amber'; st.textContent=r.id?'Черновик':'Новый журнал'; } }
   let h='<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px">'+
-    '<label style="font-size:12px;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto;margin:0"'+(r.link_stage?' checked':'')+dis+' onchange="ejSetLink(this.checked)"> при проведении отметить этап строки (по умолчанию «<b>'+E(r.operation)+'</b>») выполненным в рабочем листе и на доске (всем строкам, кроме отмеченных «без этапа»)</label></div>'+
+    '<label style="font-size:12px;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto;margin:0"'+(r.link_stage?' checked':'')+dis+' onchange="ejSetLink(this.checked)"> при проведении отметить этап строки (по умолчанию «<b>'+E(r.operation)+'</b>») выполненным в рабочем листе и на доске (всем строкам, кроме отмеченных «без этапа»)</label>'+ejWsNote(r)+'</div>'+
     '<div style="margin-bottom:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px"><div style="font-size:12px;color:var(--text3);margin-bottom:6px">Работают вместе? Добавьте участников — сумма журнала разделится между ними по КТУ.</div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+
       (r.team&&r.team.length>1 ? r.team.map((x,i)=>'<span class="badge badge-blue" style="display:inline-flex;gap:6px;align-items:center;font-size:12px">'+E(x.name)+' КТУ <input type="text" inputmode="decimal" value="'+(x.ktu==null?1:x.ktu)+'" style="width:44px;font-size:12px;text-align:center;padding:1px 3px"'+dis+' onchange="ejTeamKtu('+i+',this.value)"> <span id="ej-sh-'+i+'" style="font-family:monospace"></span>'+(posted||pwbNameKey(x.name)===pwbNameKey(r.emp_name)?'':' <span style="cursor:pointer" onclick="ejTeamDel('+i+')">✕</span>')+'</span>').join('') : '<span style="font-size:12px">'+E(r.emp_name)+' — один</span>')+
       (posted?'':'<input list="ej-emp-list" type="text" placeholder="＋ добавить участника" style="width:200px;font-size:12px" onchange="ejTeamAdd(this.value);this.value=\'\'">')+'</div></div>'+
@@ -21603,7 +21624,7 @@ function wsRenderAdmin(){
         </div>
         <div style="font-size:11px;color:var(--text3);margin-bottom:6px">Этапы цеха (${((_wsMeta[w.id]||{}).operations||[]).length})</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
-          ${((_wsMeta[w.id]||{}).operations||[]).map((n,i)=>`<span class="badge badge-purple" style="font-size:11px">${String(n).replace(/</g,'&lt;')} <a href="#" onclick="event.preventDefault();wsRemoveOp('${w.id}',${i})" style="margin-left:4px;text-decoration:none">✕</a></span>`).join('')||'<span style="font-size:11px;color:var(--text3)">Не заданы</span>'}
+          ${((_wsMeta[w.id]||{}).operations||[]).map((n,i)=>`<span class="badge badge-purple" style="font-size:11px">${String(n).replace(/</g,'&lt;')} <a href="#" title="Переименовать этап (вместе с расценками и тех. картами)" onclick="event.preventDefault();wsRenameOp('${w.id}',${i})" style="margin-left:4px;text-decoration:none">✎</a><a href="#" onclick="event.preventDefault();wsRemoveOp('${w.id}',${i})" style="margin-left:4px;text-decoration:none">✕</a></span>`).join('')||'<span style="font-size:11px;color:var(--text3)">Не заданы</span>'}
         </div>
         <div style="display:flex;gap:6px">
           <input id="ws-op-${w.id}" list="ws-op-list" placeholder="Добавить этап…" style="font-size:12px;flex:1">
@@ -21635,6 +21656,60 @@ function wsGuessByOp(name){
   const n=String(name||'').trim().toLowerCase(); if(!n) return '';
   for(const id of Object.keys(_wsMeta)){ if((_wsMeta[id].operations||[]).some(o=>String(o).toLowerCase()===n)) return id; }
   return '';
+}
+// ── Операции своего цеха ─────────────────────────────────────
+let _wsOpsAll=false;   // галочка «все операции»
+function wsSetOpsAll(on){ _wsOpsAll=!!on;
+  try{ if(typeof _ej!=='undefined' && document.getElementById('ej-op')) ejFillOps(); if(typeof _ej!=='undefined' && _ej.rec && document.getElementById('ej-body')) ejRender(); }catch(e){}
+  try{ if(typeof _brg!=='undefined' && _brg.month && document.getElementById('brg-body')) renderBrigades(); }catch(e){} }
+function _wsNameMatch(k, mk){ if(mk.has(k)) return true; if(k.indexOf(' ')<0){ for(const x of mk){ if(x===k||x.startsWith(k+' ')) return true; } } return false; }
+// Цех людей: из тех, кто состоит в каком-либо цехе, больше половины — в этом (по фамилии и имени). Нет такого — ''.
+function wsOfPeople(names){
+  const ks=[...new Set((names||[]).map(n=>pwbNameKey(n)).filter(Boolean))]; if(!ks.length) return '';
+  const sets=Object.keys(_wsMeta||{}).map(id=>[id,new Set(((_wsMeta[id]||{}).members||[]).map(pwbNameKey))]);
+  const inAny=ks.filter(k=>sets.some(([,mk])=>_wsNameMatch(k,mk))).length; if(!inAny) return '';
+  let best='',bc=0,tie=false;
+  for(const [id,mk] of sets){ const c=ks.filter(k=>_wsNameMatch(k,mk)).length;
+    if(c>bc){ best=id; bc=c; tie=false; } else if(c && c===bc) tie=true; }
+  return (!tie && bc*2>inAny)?best:'';
+}
+function wsOpsOf(id){ return id?((((_wsMeta||{})[id]||{}).operations)||[]):[]; }
+function wsName(id){ return (((_wsMeta||{})[id]||{}).name)||id; }
+// Переименовать этап цеха: цеха, справочник расценок (+история), тех. карты, черновики журналов выработки
+async function wsRenameOp(id,i){
+  const oldN=String(((_wsMeta[id]||{}).operations||[])[i]||''); if(!oldN) return;
+  const nn=(prompt('Новое название этапа «'+oldN+'»:',oldN)||'').trim(); if(!nn||nn===oldN) return;
+  const low=x=>String(x||'').trim().toLowerCase(), same=x=>String(x||'').trim()===oldN;
+  try{
+    const wsHit=Object.keys(_wsMeta).filter(k=>(_wsMeta[k].operations||[]).some(same));
+    if(Object.keys(_wsMeta).some(k=>(_wsMeta[k].operations||[]).some(o=>low(o)===low(nn) && !same(o)))){ alert('Этап «'+nn+'» уже есть в цехах. Объединение двух этапов здесь не делается: удалите лишний этап или выберите другое название.'); return; }
+    const prs=await sbFetchAllPages('piece_rates','select=id,operation')||[];
+    if(prs.some(r=>low(r.operation)===low(nn) && !same(r.operation))){ alert('В справочнике расценок уже есть расценки на «'+nn+'». Объединение здесь не делается: выберите другое название.'); return; }
+    const prN=prs.filter(r=>same(r.operation)).length;
+    let phN=0, phOk=true; try{ phN=((await sbFetchAllPages('piece_rate_history','select=id,operation'))||[]).filter(r=>same(r.operation)).length; }catch(e){ phOk=false; }
+    const tcs=(await sbFetchAllPages('tech_cards','select=id,name,stages'))||[];
+    const tcHit=tcs.filter(c=>(c.stages||[]).some(t=>same(t&&t.name)));
+    const tcStN=tcHit.reduce((a,c)=>a+(c.stages||[]).filter(t=>same(t&&t.name)).length,0);
+    let ejs=[]; try{ ejs=((await sbFetchAllPages('emp_jobs','select=id,operation,jobs,status'))||[]).filter(r=>r.status!=='posted' && (same(r.operation)||(r.jobs||[]).some(j=>same(j.op)))); }catch(e){}
+    if(!confirm('Переименовать этап «'+oldN+'» → «'+nn+'»?\n\nБудет изменено:\n• цеха: '+wsHit.map(wsName).join(', ')+
+      '\n• расценки в справочнике: '+prN+(phOk?'\n• записи истории расценок: '+phN:'')+
+      '\n• этапы в тех. картах: '+tcStN+(tcHit.length?' (тех. карт: '+tcHit.length+')':'')+
+      '\n• черновики журналов выработки: '+ejs.length+
+      '\n\nПроведённые журналы, начисления и уже заведённые этапы в рабочем листе останутся со старым названием.')) return;
+    const steps=[];
+    if(prN){ await sbPatch('piece_rates','operation=eq.'+encodeURIComponent(oldN),{operation:nn}); steps.push('расценки'); }
+    if(phOk && phN){ await sbPatch('piece_rate_history','operation=eq.'+encodeURIComponent(oldN),{operation:nn}); steps.push('история расценок'); }
+    for(const c of tcHit){ const st=(c.stages||[]).map(t=>same(t&&t.name)?Object.assign({},t,{name:nn}):t); await sbPatch('tech_cards','id=eq.'+c.id,{stages:st,updated_at:new Date().toISOString()}); }
+    if(tcHit.length) steps.push('тех. карты');
+    for(const r of ejs){ const jobs=(r.jobs||[]).map(j=>same(j.op)?Object.assign({},j,{op:nn}):j); const body={jobs}; if(same(r.operation)) body.operation=nn; await sbPatch('emp_jobs','id=eq.'+r.id,body); }
+    if(ejs.length) steps.push('черновики журналов');
+    for(const k of wsHit){ _wsMeta[k].operations=(_wsMeta[k].operations||[]).map(o=>same(o)?nn:o); await sbPatch('workshops','id=eq.'+k,{operations:_wsMeta[k].operations}); }
+    steps.push('цеха');
+    try{ await prLoad(true); if(typeof prHistLoad==='function') await prHistLoad(true); }catch(e){}
+    try{ techCardsData = await sbFetchAllPages('tech_cards','select=*') || []; }catch(e){}
+    alert('Готово: «'+oldN+'» → «'+nn+'» ('+steps.join(', ')+').');
+  }catch(e){ alert('Переименование остановилось с ошибкой: '+e.message+'\nЧасть данных могла уже получить новое название. Откройте этот этап ещё раз и повторите переименование.'); }
+  wsRenderAdmin();
 }
 async function wsSaveOps(id){
   try{ await sbPatch('workshops',`id=eq.${id}`,{operations:_wsMeta[id].operations}); }
