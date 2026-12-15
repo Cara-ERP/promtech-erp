@@ -1239,6 +1239,11 @@ let catalogLoaded = false;
 
 async function loadCatalogFromDB(){
   if(catalogLoaded && catalogData.length > 0) return true;
+  if(window._catalogLoadP) return window._catalogLoadP;
+  window._catalogLoadP = _loadCatalogFromDBNow();
+  try{ return await window._catalogLoadP; } finally { window._catalogLoadP = null; }
+}
+async function _loadCatalogFromDBNow(){
   try {
     let allData = [], from = 0, pageSize = 1000;
     while(true){
@@ -2236,6 +2241,7 @@ function doLoginOk(u, role, _typedLogin){
   try{ navHideEmptySections(); }catch(e){}
   // Сводка директора: короткое меню и общий период — только для директора
   window._sharedPeriodSet=false; window._svdReturn=null;
+  try{ if(window._currentUser==='director') localStorage.setItem('erp_dir_menu','short'); }catch(e){}
   try{ dirMenuApply(); }catch(e){}
   diagLog('Меню обновлено');
   // Скрываем экран входа
@@ -2330,13 +2336,50 @@ function dirToggleMenu(){
   try{ localStorage.setItem('erp_dir_menu', dirMenuMode()==='full'?'short':'full'); }catch(e){}
   dirMenuApply();
 }
+var DIR_NAV_LABELS={svodka:'Сводку', pl:'Прибыль', money:'Деньги', ar:'«Нам должны»', ap:'«Мы должны»', channels:'Каналы'};
+function dirBusyShow(text){
+  var b=document.getElementById('dir-busy');
+  if(!b){ b=document.createElement('div'); b.id='dir-busy'; b.className='dir-busy'; document.body.appendChild(b); }
+  b.innerHTML='<span class="dir-busy-spin"></span><span>'+text+'</span>';
+  b.style.display='flex';
+  document.body.classList.add('dir-busy-on');
+}
+function dirBusyHide(){
+  var b=document.getElementById('dir-busy'); if(b) b.style.display='none';
+  document.body.classList.remove('dir-busy-on');
+}
 function dirNav(key, el){
   if(typeof showPage!=='function') return;
+  if(window._dirNavBusy) return;            // повторный щелчок, пока раздел открывается
+  window._dirNavBusy=true;
+  // Сначала показываем «Открываю…» и отмечаем пункт меню, даём браузеру это нарисовать,
+  // и только потом строим отчёт (иначе экран замирает без всякого знака)
+  try{ var a=document.querySelectorAll('#sidebar .nav-item.active'); for(var i=0;i<a.length;i++) a[i].classList.remove('active'); if(el) el.classList.add('active'); }catch(e){}
+  dirBusyShow('Открываю '+(DIR_NAV_LABELS[key]||'раздел')+'…');
+  var run=function(){
+    try{ dirNavNow(key, el); }
+    catch(e){ console.warn('Меню директора:', e&&e.message); }
+    finally{ window._dirNavBusy=false; setTimeout(dirBusyHide, 0); }
+  };
+  if(typeof requestAnimationFrame==='function') requestAnimationFrame(function(){ setTimeout(run, 0); });
+  else setTimeout(run, 30);
+}
+function dirNavNow(key, el){
   if(key==='svodka'||key==='money'||key==='channels'){ showPage(key, el); return; }
   if(key==='pl'||key==='ar'||key==='ap'){
-    showPage('finance', el);
     var t=document.querySelector('#finance-tabs .tab[onclick*="\''+key+'\'"]');
-    if(t && typeof showFinanceTab==='function') showFinanceTab(key, t);
+    // Нужная вкладка становится активной заранее — тогда раздел строит только её, один раз
+    if(t){
+      document.querySelectorAll('#finance-tabs .tab').forEach(function(x){ x.classList.remove('active'); });
+      t.classList.add('active');
+      ['pl','ar','ap','purchases','margin','bep','cfs','osv','activity'].forEach(function(id){
+        var e=document.getElementById('finance-'+id); if(e) e.style.display=id===key?'block':'none';
+      });
+    }
+    var r0=window._finTabRenders||0;
+    window._dirFinTarget=key;
+    try{ showPage('finance', el); } finally { window._dirFinTarget=null; }
+    if((window._finTabRenders||0)===r0 && t && typeof showFinanceTab==='function') showFinanceTab(key, t);
   }
 }
 // Подсвечивает пункт короткого меню, если раздел открыт не из него (например, при входе)
@@ -2356,6 +2399,10 @@ function dirSyncActive(id){
 </script>
 <style id="svodka-css">
 .dir-hidden{display:none!important}
+.dir-busy{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:9999;display:none;gap:10px;align-items:center;padding:10px 18px;background:var(--bg2,#fff);color:var(--text,#111);border:1px solid var(--border,#ddd);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:14px;font-weight:600}
+.dir-busy-spin{width:16px;height:16px;border:2px solid var(--border,#ccc);border-top-color:var(--accent,#4f8ef7);border-radius:50%;animation:dirspin .8s linear infinite}
+@keyframes dirspin{to{transform:rotate(360deg)}}
+body.dir-busy-on, body.dir-busy-on *{cursor:progress!important}
 #nav-dir .dir-toggle{color:var(--text3);font-size:12px}
 .svd-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;padding:10px 14px;background:var(--bg3);border-radius:8px}
 .svd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
@@ -22350,7 +22397,9 @@ function showPage(id, el){
     Promise.all(chDeps.map(p=>Promise.resolve(p).catch(()=>{}))).then(()=>renderChannelPL());
   }
   if(id==='finance'){
+    const _finR0 = window._finTabRenders||0;
     initFinancePeriod();
+    const _finDone = (window._finTabRenders||0)!==_finR0;   // период уже перерисовал открытую вкладку
     const financeDeps = [];
     if(!_cacheLoaded.money) financeDeps.push(loadMoneyFromDB());
     if(!realizationsData.length && typeof loadRealizationsFromDB==='function') financeDeps.push(loadRealizationsFromDB());
@@ -22374,7 +22423,7 @@ function showPage(id, el){
         const _at=document.querySelector('#finance-tabs .tab.active');
         if(_at && (_at.getAttribute('onclick')||'').indexOf("'pl'")<0 && document.getElementById('page-finance')?.classList.contains('active')) _at.click();
       });
-    } else {
+    } else if(!_finDone && !window._dirFinTarget){
       renderPL();
     }
     const allAR=collectAR();
@@ -24039,7 +24088,22 @@ function normSupNameMerge(name){
 // Ищем карточку поставщика по БИН (точно) или по названию (гибко) — нужно
 // везде, где надо применить статью расходов, заданную в карточке поставщика
 // (P&L, отчёт "Расходы по категориям и статьям")
+// Ускорение: внутри одной перерисовки (до следующего «тика») запоминаем нормализованные
+// названия поставщиков и уже найденные ответы. Логика поиска та же.
+let _fsfCache=null;
 function findSupplierForName(name, bin){
+  const list=suppliersData||[];
+  if(!_fsfCache || _fsfCache.ref!==list || _fsfCache.len!==list.length){
+    if(!_fsfCache) setTimeout(()=>{ _fsfCache=null; },0);
+    _fsfCache={ref:list, len:list.length, norms:null, res:new Map()};
+  }
+  const key=(bin||'')+'\u0001'+(name||'');
+  if(_fsfCache.res.has(key)) return _fsfCache.res.get(key);
+  const r=_findSupplierForNameNow(name, bin, _fsfCache);
+  _fsfCache.res.set(key, r);
+  return r;
+}
+function _findSupplierForNameNow(name, bin, C){
   if(bin){
     const byBin = suppliersData.find(s=>s.bin && s.bin.trim()===bin.trim());
     if(byBin) return byBin;
@@ -24047,9 +24111,11 @@ function findSupplierForName(name, bin){
   if(!name) return null;
   const n = normSupNameMerge(name);
   if(!n) return null;
-  return suppliersData.find(s=>normSupNameMerge(s.name)===n)
-      || suppliersData.find(s=>{const sn=normSupNameMerge(s.name); return sn && (sn.includes(n)||n.includes(sn));})
-      || null;
+  if(!C.norms) C.norms = suppliersData.map(s=>normSupNameMerge(s.name));
+  const N = C.norms;
+  let i = N.indexOf(n);
+  if(i<0) i = N.findIndex(sn=>sn && (sn.includes(n)||n.includes(sn)));
+  return i>=0 ? suppliersData[i] : null;
 }
 
 // Находит код ВЕРХНЕУРОВНЕВОЙ категории для любого кода статьи расхода
@@ -28805,6 +28871,7 @@ function buildPayrollRow(staff, period, dateFrom, dateTo){
 
 // ---- RENDER ----
 function showFinanceTab(tab, el){
+  window._finTabRenders=(window._finTabRenders||0)+1;
   document.querySelectorAll('#finance-tabs .tab').forEach(t=>t.classList.remove('active'));
   if(el) el.classList.add('active');
   ['pl','ar','ap','purchases','margin','bep','cfs','osv','activity'].forEach(id=>{
@@ -34972,10 +35039,18 @@ function calcOrderCost(orderNum){
       wsItems.push({name:m.name, qty:m.qty||0, unit:m.unit||(wh&&wh.unit)||'', price, docNum:'Рабочий лист №'+(+ii+1), date:'—'});
     });
     (p.stages||[]).forEach(s=>{
-      if(!s.posted || !item) return;
+      // этап бригады: его «расценка» — цена изделия для раздела пула, а не оплата; оплата бригады — доля пула ниже
+      if(!s.posted || !item || s.brigade) return;
       stageRows.push({amount:computeStageAmountFor(s,item), month:(s.postedDate||'').slice(0,7)});
     });
   });
+  // Бригады: доля пула месяца (с доплатой) пропорционально сумме изделия в выполненных заказах бригады
+  const brigRows = [];
+  { const bi = brgShareIndex(_mi.brMonths||[], _mi.brigades||[]);
+    Object.keys(bi.byItem).forEach(k=>{ if(k.startsWith(orderNum+'|')) bi.byItem[k].forEach(r=>brigRows.push(r)); });
+    (bi.byOrder[orderNum]||[]).forEach(r=>brigRows.push(r)); }
+  const brigWage = brigRows.reduce((t,r)=>t+r.amount,0);
+  const brigPending = brigRows.some(r=>!r.posted);
   const wsSum = wsItems.reduce((t,it)=>t+it.qty*it.price,0);
 
   // 3) Общие расходы (краска и т. п.), распределённые на изделия заказа
@@ -34993,7 +35068,8 @@ function calcOrderCost(orderNum){
     .flatMap(e=>(e.items||[]).filter(it=>it.orderNum===orderNum));
   const legacyWage = wageItems.reduce((s,it)=>s+(it.amount||0),0);
   const stageWage = stageRows.reduce((t,r)=>t+r.amount,0);
-  const directWage = stageRows.length ? stageWage : legacyWage;
+  const directWage = (stageRows.length || brigRows.length) ? stageWage + brigWage : legacyWage;
+  const wageRows = stageRows.concat(brigRows.map(r=>({amount:r.amount, month:r.period})));
 
   // ОПР
   let mode='fact'; try{ mode=localStorage.getItem('costOprMode')||'fact'; }catch(e){}
@@ -35002,12 +35078,13 @@ function calcOrderCost(orderNum){
   else {
     oprLabel='по факту: расходники месяца ÷ сдельная месяца';
     const rates={}; const rate=m=>{ if(!(m in rates)) rates[m]=miOprRate(m); return rates[m]; };
-    opr = stageRows.reduce((t,r)=>t+r.amount*rate(r.month).rate,0);
-    oprDetail = [...new Set(stageRows.map(r=>r.month))].filter(Boolean).sort().map(m=>m+': '+(rate(m).rate*100).toFixed(1)+' %').join(', ');
+    opr = wageRows.reduce((t,r)=>t+r.amount*rate(r.month).rate,0);
+    oprDetail = [...new Set(wageRows.map(r=>r.month))].filter(Boolean).sort().map(m=>m+': '+(rate(m).rate*100).toFixed(1)+' %').join(', ');
   }
   const total = directMaterials + directWage + opr;
   return {
     directMaterials, directWage, opr, total, oprLabel, oprDetail,
+    stageWage, brigWage, brigRows, brigPending,
     docsSum, wsSum, allocSum,
     docs: directDocs,
     items: [...docItems, ...wsItems, ...allocItems],
@@ -35015,7 +35092,7 @@ function calcOrderCost(orderNum){
 }
 
 // ══════ Расход без заказа, распределение, ОПР по факту ══════
-let _mi = {issues:[], allocs:[], loaded:false, missing:false};
+let _mi = {issues:[], allocs:[], brMonths:[], brigades:[], loaded:false, missing:false};
 async function miEnsureProgress(){
   if(typeof _prodWbLoaded!=='undefined' && _prodWbLoaded) return;
   try{
@@ -35030,6 +35107,8 @@ async function miLoadCostData(){
     await miEnsureProgress();
     _mi.issues = (await sbFetchAllPages('material_issues','select=*&order=date.desc,id.desc'))||[];
     _mi.allocs = (await sbFetchAllPages('material_allocations','select=*&order=date_to.desc,id.desc'))||[];
+    try{ _mi.brMonths = (await sbFetchAllPages('brigade_months','select=*'))||[]; _mi.brigades = (await sbFetchAllPages('brigades','select=id,name'))||[]; }
+    catch(e){ _mi.brMonths=[]; _mi.brigades=[]; }
     _mi.missing=false; _mi.loaded=true;
   }catch(e){ _mi.missing=true; }
   const sel=document.getElementById('wh-cost-oprmode'); if(sel){ try{ sel.value=localStorage.getItem('costOprMode')||'fact'; }catch(e){} }
@@ -35041,8 +35120,9 @@ function miOprRate(month){
   let wage=0;
   Object.entries(prodProgress||{}).forEach(([key,p])=>{
     const [on,ii]=key.split('|'); const order=ordersData.find(o=>o.num===on); const item=order&&order.items?order.items[+ii]:null; if(!item) return;
-    (p.stages||[]).forEach(s=>{ if(s.posted && String(s.postedDate||'').startsWith(month)) wage+=computeStageAmountFor(s,item); });
+    (p.stages||[]).forEach(s=>{ if(s.posted && !s.brigade && String(s.postedDate||'').startsWith(month)) wage+=computeStageAmountFor(s,item); });
   });
+  (_mi.brMonths||[]).forEach(m=>{ if(m.period===month) wage+=(+m.pool||0)+(+m.extra||0); });
   return {opr, wage, rate: wage>0 ? opr/wage : 0};
 }
 async function miInit(){
@@ -36147,6 +36227,7 @@ function renderWhCost(){
       <div class="card" style="padding:14px">
         <div style="font-size:11px;color:var(--text3);margin-bottom:4px">Прямая зарплата</div>
         <div style="font-size:18px;font-weight:700">${fmt(cost.directWage)}</div>
+        ${cost.brigWage>0?`<div style="font-size:11px;color:var(--text3);margin-top:4px" title="Бригадам — доля пула месяца пропорционально сумме изделия в разделе «Бригады»${cost.brigPending?'. ⏳ — месяц бригады ещё не проведён, сумма предварительная':''}">сдельная ${fmt(cost.stageWage)} · бригады ${fmt(cost.brigWage)}${cost.brigPending?' ⏳':''}</div>`:''}
       </div>
       <div class="card" style="padding:14px">
         <div style="font-size:11px;color:var(--text3);margin-bottom:4px">ОПР (${cost.oprLabel})</div>
@@ -49945,10 +50026,12 @@ async function pfLoad(force){
 
 // Доля пула бригады на изделия: пул месяца (+ доплата) делится пропорционально сумме изделия
 // в таблице выполненных заказов (с тем же % в пул, что и в разделе «Бригады»)
-function pfBrigadeIndex(){
+function pfBrigadeIndex(){ return brgShareIndex(_pf.brMonths, _pf.brigades); }
+// Общий расчёт: доли пула месяца бригады по изделиям (план-факт, себестоимость заказа)
+function brgShareIndex(months, brigades){
   const byItem={}, byOrder={};
-  const bName=id=>((_pf.brigades||[]).find(b=>String(b.id)===String(id))||{}).name||('бригада '+id);
-  (_pf.brMonths||[]).forEach(m=>{
+  const bName=id=>((brigades||[]).find(b=>String(b.id)===String(id))||{}).name||('бригада '+id);
+  (months||[]).forEach(m=>{
     const jobs=(m.jobs||[]).filter(j=>(+j.qty||0)*(+j.price||0)>0);
     if(!jobs.length) return;
     const fromOrders = m.pool_source==='orders';
