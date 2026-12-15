@@ -2221,6 +2221,7 @@ function doLoginOk(u, role, _typedLogin){
   const ledTab=document.getElementById('crm-tab-leads');
   if(cliTab) cliTab.style.display=isDealer?'none':'';
   if(ledTab) ledTab.style.display=isDealer?'none':'';
+  try{ waJournalTabVisibility(); }catch(e){}
 
   // Скрываем nav-customers для дилеров
   const navCust = document.getElementById('nav-customers');
@@ -5129,6 +5130,13 @@ window.onerror = function(msg, src, line, col){
         <div class="tab" onclick="showOrdersTab('orders-kanban-prod',this)">🏭 По производству</div>
         <div class="tab" onclick="showOrdersTab('orders-kanban-pay',this)">💳 По оплате</div>
         <div class="tab" onclick="showOrdersTab('tasks',this)">✅ Задачи (<span id="tasks-open-count">0</span>)</div>
+        <div class="tab" id="crm-tab-wa" onclick="showOrdersTab('wa',this)">💬 Касания WhatsApp</div>
+      </div>
+
+      <!-- TAB: Журнал касаний WhatsApp -->
+      <div class="orders-tab" id="orders-wa" style="display:none">
+        <div style="font-size:13px;color:var(--text3);margin-bottom:10px">Каждое нажатие «Открыть WhatsApp» в карточке заказа и в «Нам должны»: кто, когда, кому и какой текст. Ответы клиентов остаются в WhatsApp.</div>
+        <div id="wa-journal"></div>
       </div>
 
       <!-- TAB: Margin report -->
@@ -5796,6 +5804,17 @@ window.onerror = function(msg, src, line, col){
       </div>
     </div>
 
+    <!-- MODAL: WhatsApp (напоминание о долге, журнал касаний) -->
+    <div class="modal-overlay" id="waModal">
+      <div class="modal" style="max-width:780px;max-height:90vh;overflow-y:auto">
+        <div class="modal-header">
+          <div class="modal-title" id="wa-modal-title">WhatsApp</div>
+          <button class="modal-close" onclick="closeModal('waModal')">✕</button>
+        </div>
+        <div id="wa-modal-body"></div>
+      </div>
+    </div>
+
     <!-- MODAL: CRM Lead details (add / edit) -->
     <div class="modal-overlay" id="crmLeadModal">
       <div class="modal" style="max-width:560px">
@@ -6230,6 +6249,7 @@ window.onerror = function(msg, src, line, col){
         <div class="tabs" id="order-modal-tabs" style="margin-bottom:16px;border-bottom:1px solid var(--border)">
           <div class="tab active" onclick="showOrderModalTab('info',this)">📋 Состав</div>
           <div class="tab" onclick="showOrderModalTab('payments',this)">💳 Платежи</div>
+          <div class="tab" id="omt-tab-wa" onclick="showOrderModalTab('wa',this)">💬 WhatsApp</div>
           <div class="tab" onclick="showOrderModalTab('production',this)">🏭 Производство</div>
           <div class="tab" onclick="showOrderModalTab('docs',this)">📄 Документы</div>
           <div class="tab" onclick="showOrderModalTab('edit',this)">✏️ Редактировать</div>
@@ -6269,6 +6289,11 @@ window.onerror = function(msg, src, line, col){
             </tr></thead>
             <tbody id="eo-payments-tbody"></tbody>
           </table>
+        </div>
+
+        <!-- TAB: WhatsApp -->
+        <div id="omt-wa" class="omt-tab" style="display:none">
+          <div id="omt-wa-body"></div>
         </div>
 
         <!-- TAB: Производство -->
@@ -6540,6 +6565,7 @@ window.onerror = function(msg, src, line, col){
                 <option value="overdue">Просроченные</option>
                 <option value="current">Текущие</option>
               </select>
+              <button class="btn btn-ghost btn-sm" onclick="waJournalModal()" title="Кто, когда и что написал клиентам в WhatsApp">📒 Журнал касаний</button>
               <button class="btn btn-ghost btn-sm" onclick="exportARtoExcel()">📥 Excel</button>
             </div>
           </div>
@@ -31680,8 +31706,12 @@ function renderARTable(records){
       <td>${overdueCell}</td>
       <td>${statusBadge}</td>
       <td>
+        <div style="display:flex;gap:4px">
         <button class="btn btn-primary btn-sm" style="font-size:11px;padding:4px 10px;white-space:nowrap"
           onclick="openPaymentModal('${o.num}')">💳 Оплата</button>
+        ${waRoleAllowed()?`<button class="btn btn-ghost btn-sm" style="font-size:11px;padding:4px 8px;white-space:nowrap;color:#25d366;border-color:#25d366"
+          title="Напомнить клиенту о долге в WhatsApp" onclick="waDebtOpen('${o.num}')">💬 Напомнить</button>`:''}
+        </div>
       </td>
     </tr>`;
   }).join('');
@@ -39095,6 +39125,7 @@ function showOrdersTab(tab, el){
     else renderOrdersKanban();
   }
   if(tab==='tasks'){ loadTasksFromDB().then(()=>renderTasks()); }
+  if(tab==='wa') waJournalRender('wa-journal');
   if(tab==='report')        renderOrderReport();
   if(tab==='clients'){
     loadOrdersFromDB().then(()=>{
@@ -48342,6 +48373,7 @@ function showOrderModalTab(tab, el){
   if(tab==='info')       renderOrderModalInfo();
   if(tab==='payments')   renderOrderModalPayments();
   if(tab==='production') renderOrderModalProduction();
+  if(tab==='wa')         waOrderTab();
 }
 
 function renderOrderModalInfo(){
@@ -48554,6 +48586,7 @@ function openEditOrderModal(orderNum, targetItemIdx){
   // Открываем на вкладке Состав по умолчанию
   const firstTab = document.querySelector('#order-modal-tabs .tab');
   showOrderModalTab('info', firstTab);
+  try{ waOrderTabVisibility(); }catch(e){}
 
   try{
     const _er=getCurrentRole(); const _box=document.getElementById('eo-cust-edit'); if(_box) _box.style.display=(_er&&_er.channel)?'none':'';
@@ -49256,6 +49289,10 @@ function openClientCard(clientName){
         <span style="color:${(o.payment||0)>=100?'var(--green)':'var(--red)'}">${o.payment||0}%</span>
       </div>`).join('')||'<div style="color:var(--text3)">Нет заказов</div>'}
     </div>
+    <div style="margin-top:14px">
+      <div style="font-weight:600;margin-bottom:6px;font-size:13px">💬 Касания WhatsApp</div>
+      <div id="client-card-wa"><div style="color:var(--text3);font-size:12px">⏳ Загрузка...</div></div>
+    </div>
   </div>`;
 
   // Показываем в модале
@@ -49272,6 +49309,7 @@ function openClientCard(clientName){
   }
   document.getElementById('client-card-body').innerHTML=html;
   showModal('client-card-modal');
+  try{ waClientCardTouches(clientName); }catch(e){}
 }
 
 
@@ -50350,6 +50388,404 @@ function pfOpenFromSvodka(){
   const s=document.getElementById('pfc-show'); if(s) s.value='cmp';
   const so=document.getElementById('pfc-sort'); if(so) so.value='dev';
   if(_pf.res) pfRender();
+}
+
+// ══════════════════════════════════════════════════════════════════
+// WhatsApp: сообщения клиенту готовым текстом + журнал касаний
+// Бесплатно, без API Meta: кнопка открывает WhatsApp (wa.me) с готовым текстом,
+// менеджер сам нажимает «Отправить» в WhatsApp. Каждое нажатие «Открыть WhatsApp»
+// записывается в таблицу wa_touches (кто, когда, кому, какой шаблон и текст).
+// Если таблицы ещё нет или нет связи, запись ждёт на этом компьютере
+// (localStorage erp_wa_pending) и уходит в базу при следующем открытии журнала.
+// ══════════════════════════════════════════════════════════════════
+var WA_TEMPLATES = {
+  accepted: {label:'Заказ принят',       icon:'✅'},
+  ready:    {label:'Готов к отгрузке',   icon:'📦'},
+  measure:  {label:'Замер',              icon:'📏'},
+  install:  {label:'Установка',          icon:'🛠'},
+  debt:     {label:'Напоминание о долге',icon:'💳'},
+  free:     {label:'Свой текст',         icon:'✏️'},
+};
+var WA_ORDER_TPL = ['accepted','ready','measure','install','debt','free'];
+var WA_SIGN_DEFAULT = 'Компания Кара';
+var _wa = {ctx:null, tpl:'accepted', ok:null, rows:[], pays:{}};
+
+// Поля формы ищем только внутри открытой сейчас формы (вкладка заказа или окно «Нам должны»)
+function waEl(id){ var c=_wa.ctx, b=c&&document.getElementById(c.box); return b?b.querySelector('#'+id):null; }
+function waEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function waMoney(n){ return Math.round(n||0).toLocaleString('ru-RU').replace(/\s/g,' ')+' ₸'; }
+function waSign(){ try{ var s=localStorage.getItem('erp_wa_sign'); if(s!==null) return s; }catch(e){} return WA_SIGN_DEFAULT; }
+function waSetSign(v){ try{ localStorage.setItem('erp_wa_sign', String(v||'').trim()); }catch(e){} waRebuild(); }
+// Кто может писать клиентам: все, кроме дилеров (у дилера свои клиенты) и начальника цеха
+function waRoleAllowed(){
+  var r=(typeof getCurrentRole==='function')?getCurrentRole():null;
+  if(!r) return false;
+  if(r.channel && String(r.channel).indexOf('dealer_')===0) return false;
+  if(window._currentUser==='foreman') return false;
+  return true;
+}
+// Салон видит в журнале только свои записи
+function waOwnChannel(){ var r=(typeof getCurrentRole==='function')?getCurrentRole():null; return (r&&r.channel)||''; }
+
+// Телефон → 7XXXXXXXXXX (Казахстан). Возвращает '' если номер не похож на казахстанский.
+function waNormPhone(p){
+  var d=String(p||'').replace(/\D/g,'');
+  if(d.length===11 && d[0]==='8') d='7'+d.slice(1);
+  if(d.length===10 && d[0]==='7') d='7'+d;
+  return /^7\d{10}$/.test(d)?d:'';
+}
+function waFmtPhone(d){ d=waNormPhone(d); return d?('+7 '+d.slice(1,4)+' '+d.slice(4,7)+' '+d.slice(7,9)+' '+d.slice(9,11)):''; }
+// Первый номер из текста (комментарий заказа): 8771 551 85 45, +7 777 248 4653, 87012100054
+function waPhoneFromText(t){
+  var m=String(t||'').match(/(?:\+\s*7|\b8|\b7)[\s\-()]*\d(?:[\s\-()]*\d){9}/);
+  return m?waNormPhone(m[0]):'';
+}
+function waDateRu(s){
+  if(!s) return '';
+  var m=String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) return m[3]+'.'+m[2]+'.'+m[1];
+  return String(s);
+}
+function waGenericName(n){ n=String(n||'').trim().toLowerCase(); return !n || n==='—' || n==='частное лицо' || n==='физ. лицо' || n==='физ.лицо'; }
+function waClientName(o){
+  if(!o) return '';
+  var n=(o.salonClientName||'').trim();
+  if(n) return n;
+  try{ return resolveCustomerName(o); }catch(e){ return o.customer||''; }
+}
+
+// ── Оплаты заказа: те же источники, что вкладка «Платежи» в карточке заказа ──
+async function waLoadPays(num){
+  if(_wa.pays[num]) return _wa.pays[num];
+  var direct=[], multi=[];
+  try{
+    var r=await Promise.all([
+      sbFetch('money_tx','select=id,date,amount&order_num=eq.'+encodeURIComponent(num)+'&flow=eq.income&order=date'),
+      sbFetch('order_payments','select=amount,money_tx(id,date)&order_num=eq.'+encodeURIComponent(num))
+    ]);
+    direct=r[0]||[]; multi=r[1]||[];
+  }catch(e){ return null; }
+  var ids={}; direct.forEach(function(p){ ids[p.id]=1; });
+  var list=direct.map(function(p){ return {date:p.date||'', amount:+p.amount||0}; });
+  multi.forEach(function(p){ if(p.money_tx && !ids[p.money_tx.id]) list.push({date:p.money_tx.date||'', amount:+p.amount||0}); });
+  list.sort(function(a,b){ return String(a.date).localeCompare(String(b.date)); });
+  return (_wa.pays[num]={list:list, sum:list.reduce(function(s,p){return s+p.amount;},0)});
+}
+// Сумма, оплачено, остаток, последняя оплата — как в карточке заказа
+function waOrderMoney(o, pays){
+  var total=orderTotal(o);
+  var paid=(pays&&pays.list.length)?pays.sum:total*Math.min(o.payment||0,100)/100;
+  var last=(pays&&pays.list.length)?pays.list[pays.list.length-1]:null;
+  return {total:total, paid:paid, debt:Math.max(0,total-paid), last:last};
+}
+
+// ── Текст по шаблону ─────────────────────────────────────────────
+function waBuildText(tpl, c){
+  var o=c.order, m=c.money||waOrderMoney(o,null), sign=waSign();
+  var num=o.num, t='Здравствуйте! ';
+  if(tpl==='accepted'){
+    t+='Ваш заказ №'+num+' принят. Сумма заказа '+waMoney(m.total);
+    if(m.paid>0.5) t+=', оплачено '+waMoney(m.paid)+(m.debt>0.5?', остаток '+waMoney(m.debt):'');
+    t+='.';
+    if(o.deliveryDate) t+=' Плановая дата готовности: '+waDateRu(o.deliveryDate)+'.';
+    t+=' Спасибо, что выбрали нас!';
+  } else if(tpl==='ready'){
+    t+='Ваш заказ №'+num+' готов к отгрузке.';
+    if(m.debt>0.5) t+=' Остаток к оплате: '+waMoney(m.debt)+'.';
+    t+=' Подскажите, пожалуйста, удобные день и время доставки.';
+  } else if(tpl==='measure' || tpl==='install'){
+    var d=c.date?waDateRu(c.date):'__.__.____', tm=c.time||'__:__';
+    if(tpl==='measure') t+='Напоминаем о замере по заказу №'+num+': '+d+' в '+tm+'. Если время не подходит, напишите нам, пожалуйста.';
+    else t+='Установка по заказу №'+num+' запланирована на '+d+' в '+tm+'. Если время не подходит, напишите нам, пожалуйста.';
+  } else if(tpl==='debt'){
+    t+='Напоминаем об оплате по заказу №'+num+'. Остаток к оплате: '+waMoney(m.debt)+'.';
+    if(m.last) t+=' Последняя оплата: '+waMoney(m.last.amount)+' от '+waDateRu(m.last.date)+'.';
+    else if(m.paid>0.5) t+=' Оплачено ранее: '+waMoney(m.paid)+'.';
+    t+=' Если вы уже оплатили, просто сообщите нам, пожалуйста.';
+  } else {
+    t='Здравствуйте! ';
+  }
+  if(sign && tpl!=='free') t+='\n'+sign;
+  return t;
+}
+
+// ── Журнал касаний: чтение и запись ───────────────────────────────
+function waPending(){ try{ return JSON.parse(localStorage.getItem('erp_wa_pending')||'[]')||[]; }catch(e){ return []; } }
+function waSetPending(a){ try{ localStorage.setItem('erp_wa_pending', JSON.stringify(a.slice(-500))); }catch(e){} }
+async function waFlushPending(){
+  var p=waPending(); if(!p.length) return 0;
+  var left=[], sent=0;
+  for(var i=0;i<p.length;i++){
+    try{ await sbInsert('wa_touches', p[i]); sent++; }catch(e){ left=p.slice(i); break; }
+  }
+  waSetPending(left);
+  return sent;
+}
+async function waLog(rec){
+  try{ await waFlushPending(); }catch(e){}
+  try{ await sbInsert('wa_touches', rec); _wa.ok=true; return true; }
+  catch(e){ var p=waPending(); p.push(rec); waSetPending(p); return false; }
+}
+async function waFetch(params){
+  try{ var r=await sbFetch('wa_touches', params); _wa.ok=true; return r||[]; }
+  catch(e){ _wa.ok=false; return null; }
+}
+// Ещё не ушедшие в базу записи этого компьютера — показываем вместе с журналом
+function waLocalRows(filter){
+  return waPending().map(function(r,i){ var x=Object.assign({id:'local'+i, _local:true}, r); return x; }).filter(filter||function(){return true;});
+}
+function waTplLabel(k){ var t=WA_TEMPLATES[k]; return t?(t.icon+' '+t.label):(k||'—'); }
+function waWhen(r){
+  var d=r.created_at?new Date(r.created_at):null;
+  if(!d || isNaN(d)) return '—';
+  return d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'})+' '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+}
+function waRowsHtml(rows, opts){
+  opts=opts||{};
+  if(!rows.length) return '<div style="color:var(--text3);font-size:12px;padding:8px 0">'+(opts.empty||'Сообщений в WhatsApp ещё не было')+'</div>';
+  return rows.map(function(r){
+    return '<div style="padding:7px 0;border-bottom:1px solid var(--border);font-size:12px">'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+
+        '<span style="color:var(--text3)">'+waWhen(r)+'</span>'+
+        '<b>'+waEsc(r.user_name||r.user_login||'—')+'</b>'+
+        '<span class="badge" style="font-size:10px;background:rgba(37,211,102,.15);color:#25d366">'+waEsc(waTplLabel(r.template))+'</span>'+
+        (opts.showOrder&&r.order_num?'<span style="color:var(--accent);cursor:pointer" onclick="openEditOrderModal(\''+waEsc(r.order_num).replace(/'/g,'')+'\')">'+waEsc(r.order_num)+'</span>':'')+
+        '<span style="font-family:monospace;color:var(--text3)">'+waEsc(waFmtPhone(r.phone)||r.phone)+'</span>'+
+        (r._local?'<span style="color:var(--amber)" title="Запись ещё не ушла в базу: уйдёт при следующем открытии журнала">⏳ не сохранено в базе</span>':'')+
+      '</div>'+
+      '<div style="margin-top:3px;color:var(--text2);white-space:pre-wrap">'+waEsc(r.message)+'</div>'+
+    '</div>';
+  }).join('');
+}
+function waNoTableNote(){
+  return _wa.ok===false?'<div style="font-size:11px;color:var(--amber);margin:6px 0">Журнал в базе пока недоступен (таблица wa_touches ещё не создана или нет связи). Записи сохраняются на этом компьютере и уйдут в базу позже.</div>':'';
+}
+
+// ── Конструктор сообщения (одна форма для карточки заказа и «Нам должны») ──
+// ctx: {order, box: id контейнера, tpls: список шаблонов, tpl: начальный шаблон}
+function waPhoneGuess(o, touches){
+  var t=(touches||[]).find(function(r){ return r.order_num===o.num && r.phone; });
+  if(t) return t.phone;
+  var name=waClientName(o);
+  if(!waGenericName(name)){
+    var t2=(touches||[]).find(function(r){ return r.customer===name && r.phone; });
+    if(t2) return t2.phone;
+  }
+  var p=waPhoneFromText(o.comment); if(p) return p;
+  if(!waGenericName(name)){
+    try{ var pr=(personsData||[]).find(function(x){ return x.name===name && waNormPhone(x.phone); }); if(pr) return waNormPhone(pr.phone); }catch(e){}
+    try{ var ld=(leadsData||[]).find(function(x){ return x.name===name && waNormPhone(x.phone); }); if(ld) return waNormPhone(ld.phone); }catch(e){}
+  }
+  return '';
+}
+async function waOpenComposer(ctx){
+  var o=ctx.order, box=document.getElementById(ctx.box);
+  if(!o || !box) return;
+  ['omt-wa-body','wa-modal-body'].forEach(function(id){ if(id!==ctx.box){ var x=document.getElementById(id); if(x) x.innerHTML=''; } });
+  _wa.ctx=ctx; _wa.tpl=ctx.tpl||ctx.tpls[0];
+  box.innerHTML='<div style="color:var(--text3);padding:12px">⏳ Загрузка...</div>';
+  var name=waClientName(o);
+  var q='select=*&order=created_at.desc&limit=200&order_num=eq.'+encodeURIComponent(o.num);
+  var res=await Promise.all([waFetch(q),
+    waGenericName(name)?Promise.resolve([]):waFetch('select=*&order=created_at.desc&limit=50&customer=eq.'+encodeURIComponent(name)),
+    waLoadPays(o.num)]);
+  if(_wa.ctx!==ctx) return;
+  var mine=(res[0]||[]).concat(waLocalRows(function(r){ return r.order_num===o.num; }));
+  var byName=(res[1]||[]).concat(waGenericName(name)?[]:waLocalRows(function(r){ return r.customer===name; }));
+  mine.sort(function(a,b){ return String(b.created_at||'').localeCompare(String(a.created_at||'')); });
+  ctx.money=waOrderMoney(o, res[2]);
+  ctx.paysKnown=!!res[2];
+  var phone=waPhoneGuess(o, mine.concat(byName));
+  var tplBtns=ctx.tpls.map(function(k){
+    return '<button type="button" class="btn btn-ghost btn-sm wa-tpl-btn" data-tpl="'+k+'" onclick="waPickTpl(\''+k+'\')" style="font-size:12px">'+WA_TEMPLATES[k].icon+' '+WA_TEMPLATES[k].label+'</button>';
+  }).join('');
+  var m=ctx.money;
+  box.innerHTML=
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px">'+
+      [['Сумма заказа',waMoney(m.total),'var(--accent)'],['Остаток',waMoney(m.debt),m.debt>0.5?'var(--red)':'var(--green)'],
+       ['Последняя оплата',m.last?(waMoney(m.last.amount)+' · '+waDateRu(m.last.date)):(ctx.paysKnown?'оплат нет':'—'),'var(--text2)']]
+      .map(function(k){ return '<div class="card" style="padding:10px"><div style="font-size:11px;color:var(--text3)">'+k[0]+'</div><div style="font-size:14px;font-weight:700;color:'+k[2]+'">'+k[1]+'</div></div>'; }).join('')+
+    '</div>'+
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">'+
+      '<div><label class="label">Клиент</label><div style="font-size:13px;padding:6px 0">'+waEsc(name||'—')+'</div></div>'+
+      '<div><label class="label">Телефон WhatsApp</label><input id="wa-phone" type="text" placeholder="+7 7XX XXX XX XX" value="'+waEsc(waFmtPhone(phone))+'" oninput="waPhoneHint()"><div id="wa-phone-hint" style="font-size:11px;min-height:14px"></div></div>'+
+    '</div>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">'+tplBtns+'</div>'+
+    '<div id="wa-when" style="display:none;gap:10px;margin-bottom:10px;grid-template-columns:1fr 1fr">'+
+      '<div><label class="label">Дата</label><input id="wa-date" type="date" onchange="waRebuild()"></div>'+
+      '<div><label class="label">Время</label><input id="wa-time" type="time" value="11:00" onchange="waRebuild()"></div>'+
+    '</div>'+
+    '<label class="label">Текст сообщения <span style="font-size:11px;color:var(--text3);font-weight:400">(можно поправить перед отправкой)</span></label>'+
+    '<textarea id="wa-text" rows="6" style="width:100%;font-size:13px;resize:vertical"></textarea>'+
+    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 4px">'+
+      '<button class="btn btn-primary btn-sm" style="background:#25d366;border-color:#25d366" onclick="waSend()">💬 Открыть WhatsApp</button>'+
+      '<span style="font-size:11px;color:var(--text3)">Откроется WhatsApp с этим текстом, отправьте его там. Нажатие запишется в журнал.</span>'+
+    '</div>'+
+    '<div style="font-size:11px;color:var(--text3);margin-bottom:12px">Подпись: <input id="wa-sign" type="text" value="'+waEsc(waSign())+'" style="font-size:11px;padding:2px 6px;width:180px" onchange="waSetSign(this.value)" title="Подпись в конце сообщений, запоминается на этом компьютере"></div>'+
+    '<div style="font-weight:600;font-size:13px;margin:6px 0">📒 Журнал касаний по заказу</div>'+
+    waNoTableNote()+
+    '<div id="wa-hist">'+waRowsHtml(mine)+'</div>';
+  waPickTpl(_wa.tpl);
+  waPhoneHint();
+}
+function waPickTpl(k){
+  _wa.tpl=k;
+  document.querySelectorAll('#'+((_wa.ctx&&_wa.ctx.box)||'x')+' .wa-tpl-btn').forEach(function(b){
+    var on=b.dataset.tpl===k; b.classList.toggle('btn-primary',on); b.classList.toggle('btn-ghost',!on);
+  });
+  var w=waEl('wa-when');
+  if(w) w.style.display=(k==='measure'||k==='install')?'grid':'none';
+  var ta=waEl('wa-text');
+  if(ta){ waRebuild(); if(k==='free'){ ta.focus(); } }
+}
+function waRebuild(){
+  var c=_wa.ctx, ta=waEl('wa-text'); if(!c||!ta) return;
+  c.date=(waEl('wa-date')||{}).value||'';
+  c.time=(waEl('wa-time')||{}).value||'';
+  ta.value=waBuildText(_wa.tpl, c);
+}
+function waPhoneHint(){
+  var el=waEl('wa-phone-hint'), v=(waEl('wa-phone')||{}).value||'';
+  if(!el) return;
+  if(!v.trim()){ el.innerHTML='<span style="color:var(--text3)">Номера в заказе нет. Введите номер клиента.</span>'; return; }
+  var d=waNormPhone(v);
+  el.innerHTML=d?'<span style="color:var(--green)">✓ '+waFmtPhone(d)+'</span>':'<span style="color:var(--red)">Нужен казахстанский номер: +7 и 10 цифр</span>';
+}
+function waSend(){
+  var c=_wa.ctx; if(!c) return;
+  var phone=waNormPhone((waEl('wa-phone')||{}).value);
+  var text=((waEl('wa-text')||{}).value||'').trim();
+  if(!phone){ waPhoneHint(); prjToast('Укажите номер клиента: +7 и 10 цифр',1); return; }
+  if(!text){ prjToast('Текст сообщения пустой',1); return; }
+  if((_wa.tpl==='measure'||_wa.tpl==='install') && /__/.test(text)){ prjToast('Укажите дату и время',1); return; }
+  if(text.length>4000){ prjToast('Текст длиннее 4000 знаков, сократите его',1); return; }
+  // Окно открываем сразу по нажатию (иначе браузер заблокирует), запись в журнал — следом
+  window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(text),'_blank');
+  var r=getCurrentRole()||{};
+  var o=c.order;
+  var rec={user_login:window._currentUser||'', user_name:r.name||window._currentUser||'',
+    channel:o.channel||'', order_num:o.num, customer:waClientName(o), phone:phone, template:_wa.tpl, message:text};
+  waLog(rec).then(function(ok){
+    if(!ok) prjToast('WhatsApp открыт. Запись в журнал пока сохранена только на этом компьютере',1);
+    else prjToast('WhatsApp открыт, касание записано в журнал');
+    var h=waEl('wa-hist');
+    if(h && _wa.ctx===c){
+      var shown=[Object.assign({created_at:new Date().toISOString(), _local:!ok}, rec)];
+      h.insertAdjacentHTML('afterbegin', waRowsHtml(shown));
+      var empty=h.querySelector('div[style*="color:var(--text3);font-size:12px;padding:8px 0"]'); if(empty) empty.remove();
+    }
+  });
+}
+
+// ── Вход 1: вкладка «WhatsApp» в карточке заказа ────────────────────
+function waOrderTab(){
+  var num=window._editingOrderNum||editingOrderNum;
+  var o=(ordersData||[]).find(function(x){ return x.num===num; });
+  if(!o) return;
+  var tpl=(o.status==='ready'||o.status==='done')?'ready':'accepted';
+  waOpenComposer({order:o, box:'omt-wa-body', tpls:WA_ORDER_TPL, tpl:tpl});
+}
+function waOrderTabVisibility(){
+  var t=document.getElementById('omt-tab-wa'); if(t) t.style.display=waRoleAllowed()?'':'none';
+}
+
+// ── Вход 2: кнопка в «Нам должны» (Финансы → Дебиторка) ───────────────
+function waDebtOpen(num){
+  var o=(ordersData||[]).find(function(x){ return x.num===num; });
+  if(!o) return;
+  var t=document.getElementById('wa-modal-title'); if(t) t.textContent='Напоминание о долге · '+num;
+  showModal('waModal');
+  waOpenComposer({order:o, box:'wa-modal-body', tpls:['debt','free'], tpl:'debt'});
+}
+
+// ── Вход 3: журнал касаний (CRM → «Касания WhatsApp» и кнопка в «Нам должны») ──
+async function waJournalRender(boxId){
+  var box=document.getElementById(boxId||'wa-journal'); if(!box) return;
+  var ownCh=waOwnChannel();
+  if(!box.dataset.ready){
+    var d=new Date(), from=new Date(d.getFullYear(), d.getMonth(), 1);
+    var iso=function(x){ return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'); };
+    box.innerHTML=
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">'+
+        '<div><label class="label">С</label><input type="date" class="waj-from" value="'+iso(from)+'" onchange="waJournalRender(\''+box.id+'\')"></div>'+
+        '<div><label class="label">По</label><input type="date" class="waj-to" value="'+iso(d)+'" onchange="waJournalRender(\''+box.id+'\')"></div>'+
+        '<div><label class="label">Кто</label><select class="waj-user" onchange="waJournalDraw(\''+box.id+'\')"><option value="">Все</option></select></div>'+
+        '<div><label class="label">Шаблон</label><select class="waj-tpl" onchange="waJournalDraw(\''+box.id+'\')"><option value="">Все</option>'+
+          Object.keys(WA_TEMPLATES).map(function(k){ return '<option value="'+k+'">'+waEsc(waTplLabel(k))+'</option>'; }).join('')+'</select></div>'+
+        '<input type="search" class="waj-q" placeholder="🔍 Заказ, клиент, телефон" oninput="waJournalDraw(\''+box.id+'\')" style="font-size:13px;width:220px">'+
+      '</div>'+
+      '<div class="waj-note"></div><div class="waj-kpi" style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px"></div>'+
+      '<div class="card" style="padding:0"><table class="data-table"><thead><tr><th>Когда</th><th>Кто</th><th>Заказ</th><th>Клиент</th><th>Телефон</th><th>Шаблон</th><th>Текст</th></tr></thead><tbody class="waj-body"></tbody></table></div>';
+    box.dataset.ready='1';
+  }
+  var f=box.querySelector('.waj-from').value, t=box.querySelector('.waj-to').value;
+  box.querySelector('.waj-body').innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:16px">⏳ Загрузка...</td></tr>';
+  try{ await waFlushPending(); }catch(e){}
+  var q='select=*&order=created_at.desc&limit=5000';
+  if(f) q+='&created_at=gte.'+encodeURIComponent(new Date(f+'T00:00:00').toISOString());
+  if(t) q+='&created_at=lt.'+encodeURIComponent(new Date(new Date(t+'T00:00:00').getTime()+86400000).toISOString());
+  if(ownCh) q+='&channel=eq.'+encodeURIComponent(ownCh);
+  var rows=await waFetch(q);
+  rows=(rows||[]).concat(waLocalRows(function(r){ return !ownCh || r.channel===ownCh; }));
+  _wa.rows=rows;
+  var us=box.querySelector('.waj-user'), cur=us.value;
+  var names={}; rows.forEach(function(r){ names[r.user_name||r.user_login||'—']=1; });
+  us.innerHTML='<option value="">Все</option>'+Object.keys(names).sort().map(function(n){ return '<option'+(n===cur?' selected':'')+'>'+waEsc(n)+'</option>'; }).join('');
+  waJournalDraw(box.id);
+}
+function waJournalDraw(boxId){
+  var box=document.getElementById(boxId); if(!box) return;
+  var u=box.querySelector('.waj-user').value, tp=box.querySelector('.waj-tpl').value, s=(box.querySelector('.waj-q').value||'').toLowerCase();
+  var sd=s.replace(/\D/g,'');
+  var rows=_wa.rows.filter(function(r){
+    if(u && (r.user_name||r.user_login||'—')!==u) return false;
+    if(tp && r.template!==tp) return false;
+    if(s){
+      var hay=[r.order_num,r.customer,r.message].join(' ').toLowerCase();
+      if(hay.indexOf(s)<0 && !(sd.length>=4 && String(r.phone||'').indexOf(sd)>=0)) return false;
+    }
+    return true;
+  });
+  box.querySelector('.waj-note').innerHTML=waNoTableNote();
+  var by={}; rows.forEach(function(r){ var k=r.user_name||r.user_login||'—'; by[k]=(by[k]||0)+1; });
+  box.querySelector('.waj-kpi').innerHTML='<div class="pl-kpi"><div class="pl-kpi-label">💬 Сообщений</div><div class="pl-kpi-value">'+rows.length+'</div></div>'+
+    Object.keys(by).sort(function(a,b){ return by[b]-by[a]; }).map(function(k){ return '<div class="pl-kpi"><div class="pl-kpi-label">'+waEsc(k)+'</div><div class="pl-kpi-value">'+by[k]+'</div></div>'; }).join('');
+  box.querySelector('.waj-body').innerHTML=rows.map(function(r){
+    var n=waEsc(r.order_num||'');
+    return '<tr>'+
+      '<td style="font-size:12px;white-space:nowrap">'+waWhen(r)+(r._local?' <span title="Ещё не сохранено в базе" style="color:var(--amber)">⏳</span>':'')+'</td>'+
+      '<td style="font-size:12px">'+waEsc(r.user_name||r.user_login||'—')+'</td>'+
+      '<td style="font-family:monospace;font-size:12px">'+(n?'<span style="color:var(--accent);cursor:pointer" onclick="openEditOrderModal(\''+n.replace(/'/g,'')+'\')">'+n+'</span>':'—')+'</td>'+
+      '<td style="font-size:12px">'+waEsc(r.customer||'—')+'</td>'+
+      '<td style="font-family:monospace;font-size:12px;white-space:nowrap">'+waEsc(waFmtPhone(r.phone)||r.phone||'')+'</td>'+
+      '<td style="font-size:12px;white-space:nowrap">'+waEsc(waTplLabel(r.template))+'</td>'+
+      '<td style="font-size:12px;max-width:340px;white-space:pre-wrap;color:var(--text2)">'+waEsc(r.message||'')+'</td>'+
+    '</tr>';
+  }).join('')||'<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:20px">За этот период сообщений нет</td></tr>';
+}
+function waJournalTabVisibility(){
+  var t=document.getElementById('crm-tab-wa'); if(t) t.style.display=waRoleAllowed()?'':'none';
+}
+function waJournalModal(){
+  var t=document.getElementById('wa-modal-title'); if(t) t.textContent='📒 Журнал касаний WhatsApp';
+  _wa.ctx=null;
+  var b=document.getElementById('wa-modal-body'); if(b){ b.innerHTML='<div id="wa-journal-m"></div>'; }
+  showModal('waModal');
+  waJournalRender('wa-journal-m');
+}
+
+// ── Вход 4: карточка клиента салона (CRM → Клиенты → 👤) ───────────────
+async function waClientCardTouches(clientName){
+  var el=document.getElementById('client-card-wa'); if(!el) return;
+  var nums=(ordersData||[]).filter(function(o){ return o.salonClientName===clientName; }).map(function(o){ return o.num; });
+  var res=await Promise.all([
+    waFetch('select=*&order=created_at.desc&limit=200&customer=eq.'+encodeURIComponent(clientName)),
+    nums.length?waFetch('select=*&order=created_at.desc&limit=200&order_num=in.('+nums.map(function(n){ return '"'+String(n).replace(/"/g,'')+'"'; }).map(encodeURIComponent).join(',')+')'):Promise.resolve([])
+  ]);
+  var seen={}, rows=[];
+  (res[0]||[]).concat(res[1]||[]).concat(waLocalRows(function(r){ return r.customer===clientName || nums.indexOf(r.order_num)>=0; }))
+    .forEach(function(r){ if(!seen[r.id]){ seen[r.id]=1; rows.push(r); } });
+  rows.sort(function(a,b){ return String(b.created_at||'').localeCompare(String(a.created_at||'')); });
+  el.innerHTML=waNoTableNote()+waRowsHtml(rows,{showOrder:true});
 }
 
 if(typeof diagLog==='function') diagLog('✅✅✅ Основной скрипт ДОЧИТАН ДО КОНЦА — showPage='+(typeof showPage));
