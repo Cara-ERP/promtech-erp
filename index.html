@@ -5568,11 +5568,12 @@ window.onerror = function(msg, src, line, col){
       <div class="orders-tab" id="orders-queue" style="display:none">
         <div id="ord-stats-queue" style="font-size:12px;color:var(--text3);padding:8px 4px;display:flex;gap:8px;flex-wrap:wrap"></div>
         <div class="card">
-          <table class="data-table">
+          <table class="data-table ord-jt">
             <thead><tr>
   <th onclick="sortOrders('num')" style="cursor:pointer;user-select:none">Номер <span id="sort-icon-num"></span></th>
   <th onclick="sortOrders('customer')" style="cursor:pointer;user-select:none">Покупатель <span id="sort-icon-customer"></span></th>
   <th>Конечный клиент</th>
+  <th>Товары</th>
   <th onclick="sortOrders('total')" style="cursor:pointer;user-select:none;text-align:right">Сумма <span id="sort-icon-total"></span></th>
   <th onclick="sortOrders('paid')" style="cursor:pointer;user-select:none;text-align:right">Оплачено <span id="sort-icon-paid"></span></th>
   <th onclick="sortOrders('debt')" style="cursor:pointer;user-select:none;text-align:right">К оплате <span id="sort-icon-debt"></span></th>
@@ -5586,11 +5587,12 @@ window.onerror = function(msg, src, line, col){
       <div class="orders-tab" id="orders-progress" style="display:none">
         <div id="ord-stats-progress" style="font-size:12px;color:var(--text3);padding:8px 4px;display:flex;gap:8px;flex-wrap:wrap"></div>
         <div class="card">
-          <table class="data-table">
+          <table class="data-table ord-jt">
             <thead><tr>
   <th onclick="sortOrders('num')" style="cursor:pointer;user-select:none">Номер <span id="sort-icon-num"></span></th>
   <th onclick="sortOrders('customer')" style="cursor:pointer;user-select:none">Покупатель <span id="sort-icon-customer"></span></th>
   <th>Конечный клиент</th>
+  <th>Товары</th>
   <th onclick="sortOrders('total')" style="cursor:pointer;user-select:none;text-align:right">Сумма <span id="sort-icon-total"></span></th>
   <th onclick="sortOrders('paid')" style="cursor:pointer;user-select:none;text-align:right">Оплачено <span id="sort-icon-paid"></span></th>
   <th onclick="sortOrders('debt')" style="cursor:pointer;user-select:none;text-align:right">К оплате <span id="sort-icon-debt"></span></th>
@@ -5604,11 +5606,12 @@ window.onerror = function(msg, src, line, col){
       <div class="orders-tab" id="orders-done" style="display:none">
         <div id="ord-stats-done" style="font-size:12px;color:var(--text3);padding:8px 4px;display:flex;gap:8px;flex-wrap:wrap"></div>
         <div class="card">
-          <table class="data-table">
+          <table class="data-table ord-jt">
             <thead><tr>
   <th onclick="sortOrders('num')" style="cursor:pointer;user-select:none">Номер <span id="sort-icon-num"></span></th>
   <th onclick="sortOrders('customer')" style="cursor:pointer;user-select:none">Покупатель <span id="sort-icon-customer"></span></th>
   <th>Конечный клиент</th>
+  <th>Товары</th>
   <th onclick="sortOrders('total')" style="cursor:pointer;user-select:none;text-align:right">Сумма <span id="sort-icon-total"></span></th>
   <th onclick="sortOrders('paid')" style="cursor:pointer;user-select:none;text-align:right">Оплачено <span id="sort-icon-paid"></span></th>
   <th onclick="sortOrders('debt')" style="cursor:pointer;user-select:none;text-align:right">К оплате <span id="sort-icon-debt"></span></th>
@@ -5731,15 +5734,17 @@ window.onerror = function(msg, src, line, col){
           <input type="number" id="ord-amount-max" placeholder="до ₸"
             style="font-size:13px;width:100px" oninput="renderOrders()">
           <button class="btn btn-ghost btn-sm" onclick="clearOrderFilters()">✕ Сбросить</button>
+          <button class="btn btn-ghost btn-sm" id="ord-cols-btn" onclick="ordColsToggle(event)" title="Какие колонки показывать в журнале заказов">⚙ Колонки</button>
           <span id="ord-filter-count" style="font-size:12px;color:var(--text3)"></span>
         </div>
         <div id="ord-summary-stats" style="font-size:12px;color:var(--text3);padding:8px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center"></div>
         <div class="card">
-          <table class="data-table">
+          <table class="data-table ord-jt">
             <thead><tr>
   <th onclick="sortOrders('num')" style="cursor:pointer;user-select:none">Номер <span id="sort-icon-num"></span></th>
   <th onclick="sortOrders('customer')" style="cursor:pointer;user-select:none">Покупатель <span id="sort-icon-customer"></span></th>
   <th>Конечный клиент</th>
+  <th>Товары</th>
   <th onclick="sortOrders('total')" style="cursor:pointer;user-select:none;text-align:right">Сумма <span id="sort-icon-total"></span></th>
   <th onclick="sortOrders('paid')" style="cursor:pointer;user-select:none;text-align:right">Оплачено <span id="sort-icon-paid"></span></th>
   <th onclick="sortOrders('debt')" style="cursor:pointer;user-select:none;text-align:right">К оплате <span id="sort-icon-debt"></span></th>
@@ -38971,7 +38976,103 @@ function getOrderSortValue(order, col){
   }
 }
 
+// ── Выбор колонок в журнале заказов (Продажи → Все заказы / Очередь / В работе / Завершено) ──
+// Только вид страницы: выбор хранится в браузере, отдельно для каждого пользователя. База не меняется.
+const ORD_COLS=[
+  {k:'num',      t:'Номер', fixed:true},
+  {k:'customer', t:'Покупатель'},
+  {k:'client',   t:'Конечный клиент'},
+  {k:'items',    t:'Товары', def:false},
+  {k:'total',    t:'Сумма'},
+  {k:'paid',     t:'Оплачено'},
+  {k:'debt',     t:'К оплате'},
+  {k:'date',     t:'Дата'},
+  {k:'progress', t:'Прогресс'},
+  {k:'term',     t:'Срок'},
+  {k:'status',   t:'Статус'},
+  {k:'seller',   t:'Продавец'},
+  {k:'paypct',   t:'% оплаты'}
+];
+function ordColsKey(){ return 'erp_ord_cols_v1:'+(window._currentUsername||window._currentUser||''); }
+function ordColsDefault(){ const o={}; ORD_COLS.forEach(c=>{ o[c.k]=c.def!==false; }); return o; }
+function ordColsGet(){
+  const o=ordColsDefault();
+  try{ const s=JSON.parse(localStorage.getItem(ordColsKey())||'null'); if(s&&typeof s==='object') ORD_COLS.forEach(c=>{ if(!c.fixed && typeof s[c.k]==='boolean') o[c.k]=s[c.k]; }); }catch(e){}
+  return o;
+}
+function ordColsSave(o){ try{ localStorage.setItem(ordColsKey(), JSON.stringify(o)); }catch(e){} }
+function ordColsApply(){
+  const o=ordColsGet();
+  let css='';
+  ORD_COLS.forEach((c,i)=>{ if(!c.fixed && !o[c.k]) css+='table.ord-jt>thead>tr>th:nth-child('+(i+1)+'),table.ord-jt>tbody>tr>td:nth-child('+(i+1)+'){display:none}\n'; });
+  let st=document.getElementById('ord-cols-style');
+  if(!st){ st=document.createElement('style'); st.id='ord-cols-style'; document.head.appendChild(st); }
+  if(st.textContent!==css) st.textContent=css;
+  const d=ordColsDefault(), changed=ORD_COLS.some(c=>!c.fixed && o[c.k]!==d[c.k]);
+  const vis=ORD_COLS.filter(c=>c.fixed||o[c.k]).length;
+  const b=document.getElementById('ord-cols-btn');
+  if(b){ b.textContent='⚙ Колонки'+(changed?' ('+vis+' из '+ORD_COLS.length+')':''); }
+  return o;
+}
+function ordItemsCell(order){
+  const esc=v=>String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const its=(order&&order.items)||[];
+  if(!its.length) return '<td style="font-size:12px;color:var(--text3)">—</td>';
+  const line=it=>{ const q=(it.qty!=null&&it.qty!=='')?(' × '+it.qty+(it.unit?' '+it.unit:'')):''; return (it.name||'—')+q; };
+  const MAX=5;
+  const shown=its.slice(0,MAX).map(it=>'<div style="white-space:normal;line-height:1.3">'+esc(line(it))+'</div>').join('');
+  const more=its.length>MAX?'<div style="color:var(--text3)">… ещё '+(its.length-MAX)+'</div>':'';
+  return '<td class="ord-items-cell" style="font-size:12px;min-width:170px;max-width:320px" title="'+esc(its.map(line).join('\n'))+'">'+shown+more+'</td>';
+}
+function ordColsClose(){
+  const p=document.getElementById('ord-cols-pop'); if(p) p.remove();
+  document.removeEventListener('mousedown', ordColsOutside, true);
+  document.removeEventListener('keydown', ordColsEsc, true);
+  window.removeEventListener('resize', ordColsClose);
+}
+function ordColsOutside(e){ const p=document.getElementById('ord-cols-pop'), b=document.getElementById('ord-cols-btn'); if(p && !p.contains(e.target) && !(b&&b.contains(e.target))) ordColsClose(); }
+function ordColsEsc(e){ if(e.key==='Escape') ordColsClose(); }
+function ordColsToggle(ev){
+  if(ev) ev.stopPropagation();
+  if(document.getElementById('ord-cols-pop')){ ordColsClose(); return; }
+  const o=ordColsGet();
+  const p=document.createElement('div');
+  p.id='ord-cols-pop';
+  p.style.cssText='position:fixed;z-index:5000;background:var(--bg2,#1e1e24);color:var(--text,inherit);border:1px solid var(--border,#444);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);padding:10px 12px;width:230px;max-width:calc(100vw - 16px);max-height:70vh;overflow-y:auto;font-size:13px';
+  let h='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b style="font-size:13px">Колонки журнала</b><span onclick="ordColsClose()" style="cursor:pointer;color:var(--text3);padding:0 4px" title="Закрыть">✕</span></div>';
+  ORD_COLS.forEach(c=>{
+    h+='<label style="display:flex;align-items:center;gap:8px;padding:3px 0;cursor:'+(c.fixed?'default':'pointer')+';'+(c.fixed?'color:var(--text3)':'')+'">'
+      +'<input type="checkbox" data-oc="'+c.k+'"'+(c.fixed||o[c.k]?' checked':'')+(c.fixed?' disabled':'')+' onchange="ordColsSet(this.dataset.oc,this.checked)" style="width:auto;margin:0">'
+      +c.t+(c.fixed?' <span style="font-size:11px">(всегда)</span>':'')+'</label>';
+  });
+  h+='<div style="display:flex;gap:6px;margin-top:8px;border-top:1px solid var(--border,#444);padding-top:8px">'
+    +'<button class="btn btn-ghost btn-sm" style="flex:1" onclick="ordColsPreset(\'all\')">Все</button>'
+    +'<button class="btn btn-ghost btn-sm" style="flex:1" onclick="ordColsPreset(\'reset\')" title="Вернуть колонки как были: все, кроме «Товары»">Сбросить</button></div>'
+    +'<div style="font-size:11px;color:var(--text3);margin-top:6px">Выбор запоминается для вашего входа на этом компьютере.</div>';
+  p.innerHTML=h;
+  document.body.appendChild(p);
+  const b=document.getElementById('ord-cols-btn');
+  const r=b?b.getBoundingClientRect():{left:8,right:8,bottom:60};
+  const W=p.offsetWidth||230, vw=window.innerWidth||1024, vh=window.innerHeight||768;
+  let left=Math.min(r.left, vw-W-8); if(left<8) left=8;
+  let top=(r.bottom||0)+4; const H=p.offsetHeight||0; if(H && top+H>vh-8) top=Math.max(8, vh-H-8);
+  p.style.left=left+'px'; p.style.top=top+'px';
+  setTimeout(()=>{ document.addEventListener('mousedown', ordColsOutside, true); document.addEventListener('keydown', ordColsEsc, true); window.addEventListener('resize', ordColsClose); },0);
+}
+function ordColsSet(k,on){
+  const o=ordColsGet(); const c=ORD_COLS.find(x=>x.k===k); if(!c||c.fixed) return;
+  o[k]=!!on; ordColsSave(o); ordColsApply();
+}
+function ordColsPreset(kind){
+  const o=kind==='all'?(()=>{const a={};ORD_COLS.forEach(c=>a[c.k]=true);return a;})():ordColsDefault();
+  if(kind==='reset'){ try{ localStorage.removeItem(ordColsKey()); }catch(e){} } else ordColsSave(o);
+  ordColsApply();
+  const p=document.getElementById('ord-cols-pop');
+  if(p) p.querySelectorAll('input[data-oc]').forEach(i=>{ const c=ORD_COLS.find(x=>x.k===i.dataset.oc); i.checked=c.fixed||!!o[c.k]; });
+}
+
 function renderOrders(){
+  try{ ordColsApply(); }catch(e){}
   try{ const _nb=document.getElementById('btn-num-cfg'); if(_nb) _nb.style.display=(typeof orderRestricted==='function'&&orderRestricted())?'none':''; }catch(e){}
   const allBody=document.getElementById('orders-tbody');
   const queueBody=document.getElementById('orders-queue-tbody');
@@ -39129,6 +39230,7 @@ function renderOrders(){
       <td style="font-family:'IBM Plex Mono',monospace;color:var(--accent)">${order.num}</td>
       <td>${customerDisplay}</td>
       <td style="font-size:12px;color:var(--text3)">${order.salonClientName||'—'}</td>
+      ${ordItemsCell(order)}
       <td style="text-align:right;font-family:'IBM Plex Mono',monospace">${fmtCurrency(total)}</td>
       <td style="text-align:right;font-family:'IBM Plex Mono',monospace;color:var(--green)">${paid>0?fmtCurrency(paid):'—'}</td>
       <td style="text-align:right;font-family:'IBM Plex Mono',monospace;color:${debt>0?'var(--red)':'var(--text3)'}">${debt>0?fmtCurrency(debt):'✅'}</td>
