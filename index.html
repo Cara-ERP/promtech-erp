@@ -9402,6 +9402,20 @@ window.onerror = function(msg, src, line, col){
             </div>
           </div>
 
+          <!-- Права в разделе «Бригады» -->
+          <div id="u-brg-rights" style="margin-top:12px;padding:8px 10px;border:1px solid var(--border);border-radius:8px">
+            <div style="font-weight:600;font-size:13px;margin-bottom:6px">Раздел «Бригады (пул и КТУ)»</div>
+            <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;cursor:pointer;margin-bottom:6px">
+              <input type="checkbox" id="u-brg-view" style="width:auto;margin-top:2px" onchange="usrBrgRightsChange('view')">
+              <span><b>Видеть все бригады</b> <span style="color:var(--text3)">— все бригады и расчёты, без права менять</span></span>
+            </label>
+            <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;cursor:pointer">
+              <input type="checkbox" id="u-brg-edit" style="width:auto;margin-top:2px" onchange="usrBrgRightsChange('edit')">
+              <span><b>Править и закрывать</b> <span style="color:var(--text3)">— состав, пул, КТУ, доплата бригадиру, проведение начислений, закрытие и открытие месяца</span></span>
+            </label>
+            <div id="u-brg-note" style="font-size:11px;color:var(--text3);margin-top:6px">Без галочек пользователь с разделом «Бригады» видит только бригаду, к которой привязан его логин.</div>
+          </div>
+
           <div style="display:flex;gap:8px;justify-content:space-between;margin-top:16px">
             <button class="btn btn-ghost" id="u-delete-btn" style="color:var(--red);display:none"
               onclick="deleteAppUser()">🗑 Удалить</button>
@@ -20202,10 +20216,10 @@ async function initBrigadesPage(force){
   }finally{ _brg.loading = false; }
 }
 
-function brgIsBrigadier(){ return !brgCanClose(); }
+function brgIsBrigadier(){ return !brgCanViewAll(); }
 async function brgBindLogin(){
-  const b=_brgBrigade(); if(!b || brgIsBrigadier()) return;
-  const cand=Object.keys(_USERS||{}).filter(k=>{ const pg=(_USERS[k].pages||[]); return pg.includes('brigades') && !['director','foreman','accountant'].includes(k) && !_USERS[k].canCloseBrigades; });
+  const b=_brgBrigade(); if(!b || !brgCanClose()) return;
+  const cand=Object.keys(_USERS||{}).filter(k=>{ const pg=(_USERS[k].pages||[]); return pg.includes('brigades') && !BRG_FULL_LOGINS.includes(k) && !_USERS[k].canCloseBrigades && !pg.includes(BRG_RIGHT_EDIT); });
   const hint=cand.length?'\n\nПользователи с доступом к разделу «Бригады»:\n'+cand.map(k=>k+' — '+(_USERS[k].name||'')).join('\n'):'\n\nСначала создайте пользователя с ролью «Бригадир» (Пользователи → Шаблон роли → Бригадир).';
   const v=prompt('Логин бригадира для «'+b.name+'» (пусто — отвязать):'+hint, b.login||'');
   if(v===null) return;
@@ -20215,8 +20229,8 @@ async function brgBindLogin(){
   catch(e){ alert('Не удалось привязать: '+e.message+(/400/.test(e.message)?'\nВозможно, не выполнен файл brigades_7.sql.':'')); }
 }
 function brgFillSelect(){
-  { const bw=brgIsBrigadier(); ['brg-btn-new','brg-btn-ren','brg-btn-login'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display=bw?'none':''; });
-    const lb=document.getElementById('brg-login-lbl'); const cb=_brgBrigade(); if(lb) lb.textContent=(!bw && cb && cb.login)?('бригадир: '+cb.login):''; }
+  { const bw=!brgCanClose(); ['brg-btn-new','brg-btn-ren','brg-btn-login'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display=bw?'none':''; });
+    const lb=document.getElementById('brg-login-lbl'); const cb=_brgBrigade(); if(lb) lb.textContent=(brgCanViewAll() && cb && cb.login)?('бригадир: '+cb.login):''; }
   const sel = document.getElementById('brg-select'); if(!sel) return;
   sel.innerHTML = (_brg.list||[]).map(b=>'<option value="'+_brgEsc(b.id)+'"'+(String(b.id)===String(_brg.brigadeId)?' selected':'')+'>'+_brgEsc(b.name)+'</option>').join('') || '<option value="">— бригад нет —</option>';
 }
@@ -20261,7 +20275,7 @@ async function brgLoadMonth(){
   }catch(e){ console.warn('Бригады: не удалось загрузить начисления по этапам', e.message); }
   if((typeof ordersData==='undefined' || !ordersData.length) && typeof loadOrdersFromDB==='function'){ try{ await loadOrdersFromDB(); }catch(e){} }
   brgSyncPool();
-  if(_brg.month.pool_source==='worksheet' && !_brgLocked(_brg.month)){
+  if(_brg.month.pool_source==='worksheet' && !_brgStLocked(_brg.month)){
     try{ await brgRecalcPool(true); }catch(e){ console.warn('Бригады: не удалось взять пул из рабочего листа', e.message); }
   }
   renderBrigades();
@@ -20302,6 +20316,7 @@ async function brgChangePeriod(v){
 }
 
 async function brgNewBrigade(){
+  if(!brgCanClose()){ alert('У вас просмотр бригад без права изменений. Право «Править и закрывать» ставит директор в разделе «Пользователи».'); return; }
   const name = (prompt('Название бригады (например, «Бригада 2 — сборка корпусной мебели»):')||'').trim();
   if(!name) return;
   try{
@@ -20310,6 +20325,7 @@ async function brgNewBrigade(){
   }catch(e){ alert('Не удалось создать бригаду: '+e.message); }
 }
 async function brgRenameBrigade(){
+  if(!brgCanClose()){ alert('У вас просмотр бригад без права изменений. Право «Править и закрывать» ставит директор в разделе «Пользователи».'); return; }
   const b = _brgBrigade(); if(!b) return;
   const name = (prompt('Новое название бригады:', b.name)||'').trim();
   if(!name || name===b.name) return;
@@ -20320,6 +20336,7 @@ async function brgSaveMembers(b){
   await sbPatch('brigades','id=eq.'+b.id,{members:b.members});
 }
 async function brgAddMember(){
+  if(brgReadOnly()){ alert('У вас просмотр бригад без права изменений. Право «Править и закрывать» ставит директор в разделе «Пользователи».'); return; }
   if(_brgLocked()){ alert('Расчёт за этот месяц закрыт или проведён — состав менять нельзя.'); return; }
   const b = _brgBrigade(), inp = document.getElementById('brg-new-member'); if(!b||!inp) return;
   const name = inp.value.trim(); if(!name) return;
@@ -20332,6 +20349,7 @@ async function brgAddMember(){
   }catch(e){ b.members.pop(); alert('Не удалось добавить: '+e.message); }
 }
 async function brgRemoveMember(i){
+  if(brgReadOnly()){ alert('У вас просмотр бригад без права изменений. Право «Править и закрывать» ставит директор в разделе «Пользователи».'); return; }
   if(_brgLocked()){ alert('Расчёт за этот месяц закрыт или проведён — состав менять нельзя.'); return; }
   const b = _brgBrigade(); if(!b) return;
   const name = b.members[i];
@@ -20341,10 +20359,25 @@ async function brgRemoveMember(i){
   catch(e){ b.members = old; alert('Не удалось убрать: '+e.message); }
 }
 
-function _brgLocked(m){ m=m||_brg.month; return !m || m.status==='posted' || !!m.closed; }
+// Месяц закрыт или проведён (по самому расчёту, без учёта прав пользователя)
+function _brgStLocked(m){ m=m||_brg.month; return !m || m.status==='posted' || !!m.closed; }
+// Нельзя менять: месяц закрыт/проведён ИЛИ у пользователя только просмотр чужой бригады
+function _brgLocked(m){ return _brgStLocked(m) || brgReadOnly(); }
 function _brgEditable(){ return !_brgLocked(); }
-// Закрывать и открывать расчёт могут директор, начальник цеха (производства) и главный бухгалтер
-function brgCanClose(){ const k=window._currentUser, r=getCurrentRole(); return !!(k && (['director','foreman','accountant'].includes(k) || (r && r.canCloseBrigades))); }
+// Права на раздел «Бригады» задаются галочками в карточке пользователя (служебные значения в списке разделов):
+//   brigades_view_all — видеть все бригады и расчёты без права менять;
+//   brigades_edit     — править и закрывать (как у начальника цеха).
+const BRG_RIGHT_VIEW='brigades_view_all', BRG_RIGHT_EDIT='brigades_edit', BRG_FULL_LOGINS=['director','foreman','accountant'];
+function _brgUserPages(k){ const u=k&&(typeof _USERS!=='undefined')?_USERS[k]:null; return (u&&Array.isArray(u.pages))?u.pages:[]; }
+// Закрывать и открывать расчёт могут директор, начальник цеха (производства), главный бухгалтер и те, у кого галочка «Править и закрывать»
+function brgCanClose(){ const k=window._currentUser, r=getCurrentRole(); return !!(k && (BRG_FULL_LOGINS.includes(k) || (r && r.canCloseBrigades) || _brgUserPages(k).includes(BRG_RIGHT_EDIT))); }
+function brgCanViewAll(){ const k=window._currentUser; return brgCanClose() || !!(k && _brgUserPages(k).includes(BRG_RIGHT_VIEW)); }
+// Только просмотр: видит все бригады, но править не может (кроме своей бригады, если его логин к ней привязан)
+function brgReadOnly(){
+  if(brgCanClose() || !brgCanViewAll()) return false;
+  const b=_brgBrigade(), me=String(window._currentUser||'').toLowerCase();
+  return !(b && me && String(b.login||'').toLowerCase()===me);
+}
 
 // Пул из «Рабочего листа производства»: этапы, проведённые («Завершить работу») в выбранном месяце,
 // где исполнителями указаны люди из этой бригады. Если на этапе есть и другие исполнители,
@@ -20398,7 +20431,8 @@ async function brgComputeSheet(){
   return { total:Math.round(total), lines, noItem };
 }
 async function brgRecalcPool(quiet){
-  const m = _brg.month; if(!m || _brgLocked(m)) return;
+  const m = _brg.month; if(!m || _brgStLocked(m)) return;
+  if(!quiet && brgReadOnly()) return;
   const sh = await brgComputeSheet();
   _brg.sheet = sh;
   if(Math.round(+m.pool||0)!==sh.total){ m.pool = sh.total; if(!quiet) brgMarkDirty(); else _brg.dirty = _brg.dirty; }
@@ -20414,7 +20448,7 @@ function brgJobPool(m,j){ return (+j.qty||0)*(+j.price||0)*brgJobShare(m,j); }
 function brgJobsStep1(m){ return (m.jobs||[]).reduce((t,j)=>t+brgJobPool(m,j),0); }
 function brgJobsTotal(m){ return (m.jobs||[]).reduce((t,j)=>t+(+j.qty||0)*(+j.price||0),0); }
 function brgSyncPool(){
-  const m=_brg.month; if(!m || m.pool_source!=='orders' || _brgLocked(m)) return;
+  const m=_brg.month; if(!m || m.pool_source!=='orders' || _brgStLocked(m)) return;
   const tot=brgJobsTotal(m); m.pool=Math.round(brgJobsStep1(m)*(m.brigade_pct==null?100:(+m.brigade_pct||0))/100);
   const e=document.getElementById('brg-pool'); if(e) e.value=m.pool||'';
 }
@@ -20512,6 +20546,7 @@ function brgFlags(m){
 }
 async function brgSetFlag(k,on){
   const m=_brg.month; if(!m) return; const jobs=m.jobs||[];
+  if(brgReadOnly()){ alert('У вас просмотр бригад без права изменений. Право «Править и закрывать» ставит директор в разделе «Пользователи».'); renderBrigades(); return; }
   const strict=await erpSetReady();
   if(strict && !erpSetCan('brigade_flags')){ alert(erpSetDenyText('brigade_flags')); renderBrigades(); return; }
   if(!on){
@@ -20616,6 +20651,7 @@ async function brgJobsMark(quiet, clearOnly){
   return list.length;
 }
 async function brgJobsMarkClick(clear){
+  if(brgReadOnly()){ alert('У вас просмотр бригад без права изменений. Право «Править и закрывать» ставит директор в разделе «Пользователи».'); return; }
   if(_brg.month&&_brg.month.closed && !brgCanClose()){ alert('Расчёт за этот месяц закрыт.'); return; }
   try{ await brgJobsMark(false, !!clear); }catch(e){ alert('Не удалось '+(clear?'снять отметки':'отметить в рабочем листе')+': '+e.message); }
 }
@@ -20683,8 +20719,8 @@ function brgJobsHtml(){
   const ords=(ordersData||[]).slice(0,600);
   let h='<div class="card" style="padding:14px;margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap"><div style="font-weight:600">Выполненные заказы за месяц <span style="font-weight:400;font-size:12px;color:var(--text3)">— цены ставит начальник производства</span></div>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap">'+(ed?'<button class="btn btn-ghost btn-sm" onclick="brgJobAdd()">＋ Заказ / изделие</button>':'')+
-    '<button class="btn btn-ghost btn-sm" title="Добавляет изделия на рабочий лист производства и доску с этапом бригады" onclick="brgJobsMarkClick(false)">📋 Отметить в рабочем листе</button>'+
-    ((m.jobs||[]).some(j=>j.marked)?'<button class="btn btn-ghost btn-sm" onclick="brgJobsMarkClick(true)">↩ Снять отметки</button>':'')+'</div></div>'+
+    (brgReadOnly()?'':'<button class="btn btn-ghost btn-sm" title="Добавляет изделия на рабочий лист производства и доску с этапом бригады" onclick="brgJobsMarkClick(false)">📋 Отметить в рабочем листе</button>'+
+    ((m.jobs||[]).some(j=>j.marked)?'<button class="btn btn-ghost btn-sm" onclick="brgJobsMarkClick(true)">↩ Снять отметки</button>':''))+'</div></div>'+
     '<div style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:8px;flex-wrap:wrap"><b>Какой этап тех. карты закрывает работа бригады:</b> <input list="brg-stage-list" type="text" placeholder="Работа бригады" value="'+E(((m.jobs||[]).find(j=>j.stageName)||{}).stageName||'')+'" style="width:240px"'+dis+' onchange="brgSetStageName(this.value)"><span style="color:var(--text3)">название должно совпадать с этапом тех. карты (или оставьте пустым)</span></div>'+
     '<datalist id="brg-op-list">'+brgOpNames(m).map(n=>'<option value="'+E(n)+'"></option>').join('')+'</datalist>'+
     '<datalist id="brg-stage-list">'+brgOpNames(m).map(n=>'<option value="'+E(n)+'"></option>').join('')+'</datalist>'+
@@ -20813,6 +20849,7 @@ function brgDelDed(i){ _brg.month.deductions.splice(i,1); brgMarkDirty(); render
 
 async function brgSave(silent){
   const m = _brg.month, b = _brgBrigade(); if(!m||!b) return false;
+  if(brgReadOnly()){ _brg.dirty=false; return false; }
   const payload = { pool:m.pool||0, extra:m.extra||0, rows:m.rows, jobs:m.jobs||[], reserve_pct:m.reserve_pct==null?20:+m.reserve_pct, brigade_pct:m.brigade_pct==null?100:+m.brigade_pct, dist_mode:m.dist_mode||'ktu', closed:!!m.closed, closed_by:m.closed_by||null, closed_at:m.closed_at||null, deductions:m.deductions.filter(d=>(d.name||'').trim()||(+d.amount||0)),
     deduct_stage_paid:!!m.deduct_stage_paid, pool_source:m.pool_source||'manual', foreman:m.foreman||'', foreman_mode:m.foreman_mode||'fixed', foreman_value:+m.foreman_value||0, foreman_from_pool:m.foreman_from_pool!==false, status:m.status, accrual_ids:m.accrual_ids||[], posted_date:m.posted_date||null,
     note:m.note||'', updated_at:new Date().toISOString() };
@@ -21004,7 +21041,7 @@ function renderBrigades(){
     body.innerHTML = '<div class="card" style="padding:20px;line-height:1.7">'+(brgIsBrigadier()?'К вашему логину не привязана бригада. Обратитесь к начальнику производства или директору.':'Бригад пока нет. Нажмите «＋ Бригада», затем добавьте состав.')+'</div>'; return;
   }
   if(!m) return;
-  const ed = !_brgLocked(m), dis = ed?'':' disabled';
+  const ed = !_brgLocked(m), dis = ed?'':' disabled', ro = brgReadOnly(), stEd = !_brgStLocked(m);
   const c = brgCalc(m, _brg.stageMap);
   const money = n => fmtCurrency(Math.round(n));
   let h = '<div id="brg-kpi" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px">'+brgKpiHtml(c)+'</div>';
@@ -21013,8 +21050,9 @@ function renderBrigades(){
   if(m.closed) h += '<div class="card" style="padding:12px 14px;margin-bottom:12px;border:1px solid var(--red);display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="badge badge-red">🔒 Расчёт закрыт</span><span style="font-size:12px;color:var(--text3)">'+_brgEsc(m.closed_by||'')+(m.closed_at?', '+new Date(m.closed_at).toLocaleString('ru-RU'):'')+'. Изменять и добавлять данные за этот месяц нельзя'+(brgCanClose()?'. Чтобы править, нажмите «🔓 Открыть расчёт».':'; открыть расчёт может начальник производства или директор.')+'</span></div>';
 
   // Статус
-  h += '<div class="card" style="padding:12px 14px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap'+(ed?'':';border:1px solid var(--green)')+'">'+
-    (ed ? '<span class="badge badge-amber">Черновик</span><span style="font-size:12px;color:var(--text3)">Изменения не попадут в зарплатную ведомость, пока вы не проведёте расчёт.</span>'
+  h += '<div class="card" style="padding:12px 14px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap'+(stEd?'':';border:1px solid var(--green)')+'">'+
+    (ro ? '<span class="badge badge-blue">👁 Только просмотр</span>' : '')+
+    (stEd ? '<span class="badge badge-amber">Черновик</span><span style="font-size:12px;color:var(--text3)">'+(ro?'Расчёт ещё не проведён. Менять его могут бригадир этой бригады, начальник производства и директор.':'Изменения не попадут в зарплатную ведомость, пока вы не проведёте расчёт.')+'</span>'
         : '<span class="badge badge-green">Проведено '+_brgEsc(m.posted_date||'')+'</span><span style="font-size:12px;color:var(--text3)">Начислений: '+(m.accrual_ids||[]).length+'. Чтобы изменить цифры, снимите проведение.</span>')+
     '<span id="brg-dirty" class="badge badge-red" style="'+(_brg.dirty?'':'display:none')+'">Не сохранено</span></div>';
 
@@ -21093,8 +21131,8 @@ function renderBrigades(){
   h += '<div class="card" style="padding:14px;margin-bottom:12px"><div style="font-weight:600;margin-bottom:8px">Состав бригады</div>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">'+
     ((b.members||[]).map((n,i)=>'<span class="badge badge-blue" style="font-size:12px;display:inline-flex;gap:6px;align-items:center">'+_brgEsc(n)+
-      '<span style="cursor:pointer" title="Убрать из состава" onclick="brgRemoveMember('+i+')">✕</span></span>').join('')||'<span style="font-size:12px;color:var(--text3)">пока никого</span>')+
-    '</div><div style="display:flex;gap:6px;flex-wrap:wrap"><input id="brg-new-member" list="brg-emp-list" placeholder="Фамилия Имя" style="width:260px">'+
+      (ro?'':'<span style="cursor:pointer" title="Убрать из состава" onclick="brgRemoveMember('+i+')">✕</span>')+'</span>').join('')||'<span style="font-size:12px;color:var(--text3)">пока никого</span>')+
+    '</div><div style="display:'+(ro?'none':'flex')+';gap:6px;flex-wrap:wrap"><input id="brg-new-member" list="brg-emp-list" placeholder="Фамилия Имя" style="width:260px">'+
     '<datalist id="brg-emp-list">'+((typeof employeesData!=='undefined'?employeesData:[]).filter(e=>(e.status||'active')!=='fired').map(e=>'<option value="'+_brgEsc(e.name)+'">').join(''))+'</datalist>'+
     '<button class="btn btn-ghost btn-sm" onclick="brgAddMember()">＋ В состав</button></div></div>';
 
@@ -28515,7 +28553,7 @@ async function renderUsersTable(){
       active:d?d.active!==false:true, hasPwd:pwSet?pwSet.has(login):null, emp,
       src:d&&b?'код + база':d?'база':'встроенный'};
   });
-  const pageLabels=r=>{ const l=r.pages.slice(0,4).map(p=>(ALL_PAGES.find(x=>x.id===p)||{}).label||p).join(', '); return l+(r.pages.length>4?` +${r.pages.length-4}`:''); };
+  const pageLabels=r=>{ const l=r.pages.slice(0,4).map(p=>(ALL_PAGES.find(x=>x.id===p)||{}).label||USR_BRG_LABELS[p]||p).join(', '); return l+(r.pages.length>4?` +${r.pages.length-4}`:''); };
   tbody.innerHTML = rows.map(r=>`<tr>
       <td style="font-family:monospace;font-weight:600">${usrEsc(r.login)}</td>
       <td>${usrEsc(r.name)}</td>
@@ -28688,6 +28726,33 @@ function usrCreateFor(empId){
   document.querySelectorAll('#u-pages-grid input[type="checkbox"]').forEach(cb=>{ cb.checked = cb.dataset.page==='mycabinet'; });
 }
 
+// Галочки раздела «Бригады» в карточке пользователя
+const USR_BRG_LABELS={brigades_view_all:'Бригады: видеть все', brigades_edit:'Бригады: править и закрывать'};
+function usrBrgRightsFill(login, pages){
+  const v=document.getElementById('u-brg-view'), e=document.getElementById('u-brg-edit'), n=document.getElementById('u-brg-note'); if(!v||!e) return;
+  const full=['director','foreman','accountant'].includes(String(login||'').toLowerCase());
+  v.checked = full || pages.includes('brigades_view_all') || pages.includes('brigades_edit');
+  e.checked = full || pages.includes('brigades_edit');
+  v.disabled = e.disabled = full;
+  if(n) n.textContent = full ? 'У этого логина полный доступ к бригадам всегда, галочки не нужны.' : 'Без галочек пользователь с разделом «Бригады» видит только бригаду, к которой привязан его логин.';
+}
+function usrBrgRightsChange(which){
+  const v=document.getElementById('u-brg-view'), e=document.getElementById('u-brg-edit'); if(!v||!e) return;
+  if(which==='edit' && e.checked) v.checked=true;
+  if(which==='view' && !v.checked) e.checked=false;
+  if(v.checked||e.checked){ const pg=document.querySelector('#u-pages-grid input[data-page="brigades"]'); if(pg) pg.checked=true; }
+}
+function usrBrgRightsPages(login, pages){
+  const out=pages.filter(p=>p!=='brigades_view_all' && p!=='brigades_edit');
+  if(['director','foreman','accountant'].includes(String(login||'').toLowerCase())) return out;
+  const v=document.getElementById('u-brg-view'), e=document.getElementById('u-brg-edit');
+  const ed=!!(e&&e.checked), vw=ed||!!(v&&v.checked);
+  if((vw||ed) && !out.includes('brigades')) out.push('brigades');
+  if(vw) out.push('brigades_view_all');
+  if(ed) out.push('brigades_edit');
+  return out;
+}
+
 function openUserModal(userId){
   let u=null, builtin=null;
   if(typeof userId==='string' && userId.startsWith('login:')){
@@ -28718,6 +28783,7 @@ function openUserModal(userId){
       <input type="checkbox" data-page="${p.id}" ${userPages.includes(p.id)?'checked':''}>
       ${p.label}
     </label>`).join('');
+  usrBrgRightsFill(src?.login||'', userPages);
   showModal('userModal');
 }
 
@@ -28734,7 +28800,7 @@ async function saveAppUser(){
   if(!editId && !builtin && !password){ errEl.textContent='Введите пароль'; return; }
   if(password && password.length<8){ errEl.textContent='Пароль минимум 8 символов'; return; }
   if(login==='director' && password && window._currentUser!=='director'){ errEl.textContent='Пароль директора меняет только директор'; return; }
-  const pages = [...document.querySelectorAll('#u-pages-grid input:checked')].map(cb=>cb.dataset.page);
+  const pages = usrBrgRightsPages(login, [...document.querySelectorAll('#u-pages-grid input:checked')].map(cb=>cb.dataset.page));
   const initials = (name.split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase())||'??';
   const obj = { login, name, label, channel, pages, initials, active: true, can_price: (login==='director') || !!document.getElementById('u-canprice')?.checked };
   try{
