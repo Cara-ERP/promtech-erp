@@ -51733,20 +51733,28 @@ async function tpLoad(){
     if(e.message==='__notable__'){ TP.ok=false; TP.err=''; } else { TP.ok=null; TP.err=e.message; }
   }
   TP.byOrder={}; TP.byProject={};
-  TP.cards.forEach(c=>{
+  TP.cards.slice().sort((a,b)=>a.id-b.id).forEach(c=>{
     if(c.status==='cancel') return;
-    if(c.order_num) TP.byOrder[c.order_num]=c;
+    if(c.order_num) (TP.byOrder[c.order_num]=TP.byOrder[c.order_num]||[]).push(c);
     if(c.project_id!=null) TP.byProject[c.project_id]=c;
   });
 }
 
-// ── Метка в журнале заказов ─────────────────────────────────────────────────
-function tpOrderBadge(num){
-  const c=TP.byOrder[num]; if(!c) return '';
-  const t = c.status==='shop' ? '🏭 Передан в производство' : c.status==='approved' ? '✔ Утверждено КТО' : '🛠 В разработке (КТО)';
-  return ' <span class="badge '+(TP_ST_BADGE[c.status]||'')+'" style="cursor:pointer" title="'+tpE(c.num+' · '+(TP_ST[c.status]||''))+'" onclick="event.stopPropagation();tpOpen('+c.id+')">'+t+'</span>';
+// ── Метка в журнале заказов (по заказу может быть несколько карт) ─────────────
+function tpOrderCards(num){ return (num && TP.byOrder[num]) || []; }
+// Какие товары заказа уже в картах: {номер товара: карта}. Считаются только карты по заказу.
+function tpCoveredIdx(num, exceptId){
+  const s={}; tpOrderCards(num).forEach(c=>{ if(c.source!=='order' || c.id===exceptId) return; (c.items||[]).forEach(it=>{ if(s[it.idx]==null) s[it.idx]=c; }); }); return s;
 }
-function tpOrderInDev(num){ const c=TP.byOrder[num]; return !!c && ['new','dev','review'].includes(c.status); }
+function tpOrderRest(o){ const cov=tpCoveredIdx(o.num); return (o.items||[]).map((it,i)=>i).filter(i=>!cov[i]); }
+function tpOrderBadge(num){
+  const cs=tpOrderCards(num); if(!cs.length) return '';
+  const rank={new:0,dev:0,review:0,approved:1,shop:2};
+  const c=cs.slice().sort((a,b)=>(rank[a.status]||0)-(rank[b.status]||0)||a.id-b.id)[0];
+  const t = c.status==='shop' ? '🏭 Передан в производство' : c.status==='approved' ? '✔ Утверждено КТО' : '🛠 В разработке (КТО)';
+  return ' <span class="badge '+(TP_ST_BADGE[c.status]||'')+'" style="cursor:pointer" title="'+tpE(cs.map(x=>x.num+' · '+(TP_ST[x.status]||'')).join('; '))+'" onclick="event.stopPropagation();tpOpen('+c.id+')">'+t+(cs.length>1?' · карт: '+cs.length:'')+'</span>';
+}
+function tpOrderInDev(num){ return tpOrderCards(num).some(c=>['new','dev','review'].includes(c.status)); }
 
 // ── Страница раздела ────────────────────────────────────────────────────────
 async function tpOnShow(){
@@ -51832,9 +51840,9 @@ function tpRefreshOrders(){ try{ if(document.getElementById('page-sales')&&typeo
 function tpEnsureNewModal(){
   if(document.getElementById('tpNewModal')) return;
   const d=document.createElement('div'); d.className='modal-overlay'; d.id='tpNewModal';
-  d.innerHTML='<div class="modal" style="max-width:520px"><div class="modal-header"><div class="modal-title">Новая карта разработки</div><button class="modal-close" onclick="closeModal(\'tpNewModal\')">✕</button></div>'+
+  d.innerHTML='<div class="modal" style="max-width:580px"><div class="modal-header"><div class="modal-title">Новая карта разработки</div><button class="modal-close" onclick="closeModal(\'tpNewModal\')">✕</button></div>'+
     '<div style="display:flex;gap:16px;margin-bottom:12px;font-size:13px"><label><input type="radio" name="tp-src" value="order" checked onchange="tpNewSrc()"> Полученный заказ</label><label><input type="radio" name="tp-src" value="project" onchange="tpNewSrc()"> Проект</label></div>'+
-    '<div id="tp-new-order"><div class="form-label">Номер заказа</div><input id="tp-new-num" list="tp-new-orders" placeholder="Например, НФНФ-000736 или 736" style="width:100%"><datalist id="tp-new-orders"></datalist></div>'+
+    '<div id="tp-new-order"><div class="form-label">Номер заказа</div><input id="tp-new-num" list="tp-new-orders" oninput="tpNewItems()" placeholder="Например, НФНФ-000736 или 736" style="width:100%"><datalist id="tp-new-orders"></datalist><div id="tp-new-items"></div></div>'+
     '<div id="tp-new-project" style="display:none"><div class="form-label">Проект</div><select id="tp-new-prj" style="width:100%"></select></div>'+
     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px"><div><div class="form-label">Конструктор КТО</div><input id="tp-new-des" list="tp-people" style="width:100%"></div>'+
     '<div><div class="form-label">Срок разработки</div><input id="tp-new-due" type="date" style="width:100%"></div></div>'+
@@ -51852,7 +51860,33 @@ function tpNewSrc(){
   const src=(document.querySelector('input[name="tp-src"]:checked')||{}).value||'order';
   document.getElementById('tp-new-order').style.display=src==='order'?'':'none';
   document.getElementById('tp-new-project').style.display=src==='project'?'':'none';
+  tpNewItems();
 }
+// Список товаров заказа с галочками: всё отмечено, кроме того, что уже в других картах
+function tpNewFindOrder(){
+  const q=(document.getElementById('tp-new-num')||{}).value; if(!q||!q.trim()) return null;
+  return (typeof findOrderBySearchNum==='function'?findOrderBySearchNum(q.trim()):null)||(ordersData||[]).find(x=>x.num===q.trim())||null;
+}
+function tpNewItems(){
+  const box=document.getElementById('tp-new-items'); if(!box) return;
+  const src=(document.querySelector('input[name="tp-src"]:checked')||{}).value||'order';
+  const o=src==='order'?tpNewFindOrder():null;
+  box.dataset.order=o?o.num:'';
+  if(!o){ box.innerHTML=''; return; }
+  const items=o.items||[];
+  if(!items.length){ box.innerHTML='<div style="font-size:13px;color:var(--text3);margin-top:10px">В заказе нет товаров.</div>'; return; }
+  const cov=tpCoveredIdx(o.num), free=items.filter((it,i)=>!cov[i]).length;
+  box.innerHTML='<div class="form-label" style="margin-top:12px">Товары для КТО</div>'+
+    '<div style="font-size:12px;color:var(--text3);margin-bottom:4px">Снимите галочки с того, что разрабатывать не нужно: готовые и покупные товары, услуги (доставка, сборка), повторы по готовой карте. Остальное можно передать позже.</div>'+
+    '<div style="max-height:230px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:4px 8px">'+
+    items.map((it,i)=>{ const c=cov[i];
+      return '<label style="display:flex;gap:8px;align-items:center;padding:3px 0;font-size:13px'+(c?';color:var(--text3)':'')+'"><input type="checkbox" class="tp-new-it" value="'+i+'"'+(c?' disabled':' checked')+'>'+
+        '<span style="flex:1">'+tpE(it.name||'Товар')+(it.category?' <span style="color:var(--text3);font-size:12px">· '+tpE(it.category)+'</span>':'')+'</span><span>×'+tpFmt(+it.qty||1,2)+'</span>'+
+        (c?' <a href="javascript:void(0)" style="font-size:12px;white-space:nowrap" onclick="closeModal(\'tpNewModal\');tpOpen('+c.id+')">в карте '+tpE(c.num)+'</a>':'')+'</label>'; }).join('')+'</div>'+
+    (free>1?'<div style="font-size:12px;margin-top:4px"><a href="javascript:void(0)" onclick="document.querySelectorAll(\'.tp-new-it:not(:disabled)\').forEach(x=>x.checked=true)">Отметить все</a> · <a href="javascript:void(0)" onclick="document.querySelectorAll(\'.tp-new-it:not(:disabled)\').forEach(x=>x.checked=false)">Снять все</a></div>':'')+
+    (!free?'<div style="font-size:12px;color:var(--text3);margin-top:4px">Все товары заказа уже переданы в КТО.</div>':'');
+}
+
 async function tpNew(pre){
   if(TP.ok===null && !TP.err) await tpLoad();
   if(TP.ok===false){ alert('Раздел «Техподготовка» ещё не включён в базе (скрипт 2_vklyuchit.sql).'); return; }
@@ -51860,7 +51894,7 @@ async function tpNew(pre){
   if((typeof ordersData==='undefined'||!ordersData.length) && typeof loadOrdersFromDB==='function'){ try{ await loadOrdersFromDB(); }catch(e){} }
   if(typeof loadProjects==='function' && (typeof prjData==='undefined'||!prjData.length)){ try{ await loadProjects(); }catch(e){} }
   if((typeof employeesData==='undefined'||!employeesData.length) && typeof loadStaffFromDB==='function'){ try{ await loadStaffFromDB(); }catch(e){} }
-  const ords=(ordersData||[]).filter(o=>o.status!=='done' && !TP.byOrder[o.num]);
+  const ords=(ordersData||[]).filter(o=>o.status!=='done' && tpOrderRest(o).length);
   document.getElementById('tp-new-orders').innerHTML=ords.slice(0,800).map(o=>'<option value="'+tpE(o.num)+'">'+tpE((o.customer||'')+' · '+((o.items||[])[0]||{}).name||'')+'</option>').join('');
   const prjs=(typeof prjData!=='undefined'?prjData:[]).filter(p=>p.status!=='closed' && !TP.byProject[p.id]);
   document.getElementById('tp-new-prj').innerHTML=prjs.length?prjs.map(p=>'<option value="'+p.id+'">'+tpE((p.num||'')+' · '+(p.title||'')+(p.customer_name?' · '+p.customer_name:''))+'</option>').join(''):'<option value="">Нет проектов без карты</option>';
@@ -51875,6 +51909,7 @@ async function tpNew(pre){
   tpNewSrc();
   showModal('tpNewModal');
 }
+
 function tpItemsFromOrder(o){
   return (o.items||[]).map((it,i)=>({idx:i, name:it.name||'', qty:+it.qty||1, category:it.category||'', attrs:it.attributes||it.attrs||null}));
 }
@@ -51889,12 +51924,19 @@ async function tpCreate(){
   const des=document.getElementById('tp-new-des').value.trim();
   const due=document.getElementById('tp-new-due').value||null;
   let rec={source:src, designer:des||null, due_date:due, status:'new', created_by:tpWho(), params:{sheet_l:2800, sheet_w:2070, waste:15, prices:{}, edge_prices:{}, hw_prices:{}}, totals:{}};
+  let second=false;
   if(src==='order'){
     const q=document.getElementById('tp-new-num').value.trim();
-    const o=(typeof findOrderBySearchNum==='function'?findOrderBySearchNum(q):null)||(ordersData||[]).find(x=>x.num===q);
+    const o=tpNewFindOrder();
     if(!o){ err.textContent='Заказ «'+q+'» не найден.'; return; }
-    if(TP.byOrder[o.num]){ err.textContent='По заказу '+o.num+' уже есть карта '+TP.byOrder[o.num].num+'.'; return; }
-    rec.order_num=o.num; rec.items=tpItemsFromOrder(o); rec.customer=o.salonClientName||o.customer||'';
+    const box=document.getElementById('tp-new-items');
+    if(box && box.dataset.order!==o.num){ tpNewItems(); err.textContent='Проверьте товары и нажмите «Создать карту» ещё раз.'; return; }
+    if(!(o.items||[]).length){ err.textContent='В заказе нет товаров.'; return; }
+    const cov=tpCoveredIdx(o.num);
+    const pick=[...document.querySelectorAll('.tp-new-it:checked')].map(x=>+x.value).filter(i=>!cov[i]);
+    if(!pick.length){ err.textContent=tpOrderRest(o).length?'Отметьте хотя бы один товар.':'Все товары заказа уже в картах разработки.'; return; }
+    second=tpOrderCards(o.num).some(c=>c.source==='order');
+    rec.order_num=o.num; rec.items=tpItemsFromOrder(o).filter(it=>pick.includes(it.idx)); rec.customer=o.salonClientName||o.customer||'';
     rec.title=(rec.items[0]?rec.items[0].name:'')+(rec.items.length>1?' и ещё '+(rec.items.length-1):'');
   } else {
     const id=document.getElementById('tp-new-prj').value; const p=(prjData||[]).find(x=>String(x.id)===String(id));
@@ -51907,15 +51949,22 @@ async function tpCreate(){
     const r=await tpReq('tp_cards','POST',rec);
     closeModal('tpNewModal'); await tpLoad(); tpRender(); tpRefreshOrders(); tpUpdateOrderBtn();
     if(r&&r[0]) tpOpen(r[0].id);
-  }catch(e){ err.textContent=e.message==='__notable__'?'Раздел ещё не включён в базе.':e.message; }
+  }catch(e){
+    let m=e.message==='__notable__'?'Раздел ещё не включён в базе.':e.message;
+    if(second && /уже есть карта|tp_cards_order_uq/.test(m)) m='Вторую карту по одному заказу база пока не принимает (нужен скрипт 1_vtoraya_karta.sql). Пока остальные товары можно добавить в имеющуюся карту кнопкой «☰ Товары заказа».';
+    err.textContent=m;
+  }
   btn.disabled=false;
 }
+
 function tpFromOrderModal(){
   const num=window._editingOrderNum; if(!num) return;
-  const c=TP.byOrder[num];
-  if(c){ closeModal('editOrderModal'); return tpOpen(c.id); }
+  const cs=tpOrderCards(num); const o=(ordersData||[]).find(x=>x.num===num);
+  const rest=o?tpOrderRest(o).length:0;
+  if(cs.length===1 && !rest){ closeModal('editOrderModal'); return tpOpen(cs[0].id); }
   return tpNew({order:num});
 }
+
 function tpFromProject(id){
   const c=TP.byProject[id];
   try{ const m=document.getElementById('prjModal'); if(m) m.classList.remove('open'); }catch(e){}
@@ -51927,9 +51976,11 @@ async function tpUpdateOrderBtn(){
   if(TP.ok===null && !TP.err) await tpLoad();
   if(TP.ok===false){ b.style.display='none'; return; }
   b.style.display='';
-  const c=TP.byOrder[window._editingOrderNum];
-  b.textContent=c ? '🛠 '+c.num+' · '+(TP_ST[c.status]||'') : '🛠 Передать в КТО';
-  b.title=c ? 'Открыть карту разработки' : 'Создать карту разработки для отдела КТО';
+  const num=window._editingOrderNum, cs=tpOrderCards(num);
+  const o=(ordersData||[]).find(x=>x.num===num); const rest=o?tpOrderRest(o).length:0;
+  if(!cs.length){ b.textContent='🛠 Передать в КТО'; b.title='Выбрать товары и создать карту разработки для отдела КТО'; }
+  else if(cs.length===1 && !rest){ const c=cs[0]; b.textContent='🛠 '+c.num+' · '+(TP_ST[c.status]||''); b.title='Открыть карту разработки'; }
+  else { b.textContent='🛠 '+cs.map(c=>c.num).join(', ')+(rest?' · не передано: '+rest:''); b.title='Открыть карты или передать в КТО остальные товары'; }
 }
 
 // ── Карта разработки (редактор) ─────────────────────────────────────────────
@@ -51986,7 +52037,7 @@ function tpEdRender(){
   h+='<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><span style="font-size:12px;color:var(--text3)">Изделия:</span>'+
     items.map(it=>{ const np=TP.parts.filter(p=>p.item_idx===it.idx&&p.kind==='part').length, no=TP.ops.filter(o=>o.item_idx===it.idx).length;
       return '<button class="btn btn-sm '+(it.idx===TP.item?'btn-primary':'btn-ghost')+'" onclick="tpPickItem('+it.idx+')">'+tpE(it.name||'Изделие')+' ×'+tpFmt(it.qty,2)+' <span style="opacity:.7;font-size:11px">('+np+' дет., '+no+' оп.)</span></button>'; }).join('')+
-    (c.source==='order'&&!ro?'<button class="btn btn-ghost btn-sm" title="Подтянуть изделия из заказа заново (детали и маршрут сохраняются)" onclick="tpResyncItems()">↻ из заказа</button>':'')+'</div>';
+    (c.source==='order'&&!ro?'<button class="btn btn-ghost btn-sm" title="Какие товары заказа входят в эту карту; названия и количество обновятся из заказа" onclick="tpResyncItems()">☰ Товары заказа</button>':'')+'</div>';
   const it=tpItemOf(TP.item);
   const parts=TP.parts.filter(p=>p.item_idx===TP.item&&p.kind==='part');
   const hws=TP.parts.filter(p=>p.item_idx===TP.item&&p.kind==='hw');
@@ -52127,10 +52178,36 @@ function tpCsvToParts(rows){
             qty:tpN(g('qty'))||1, unit:null, edge_l:el, edge_w:ew, edge_mat:'', grain:false, note:g('note')};
   }).filter(p=>p.len && p.wid);
 }
+// Состав карты: какие товары заказа в ней. Товары из других карт недоступны.
 function tpResyncItems(){
   const c=TP.cur; const o=(ordersData||[]).find(x=>x.num===c.order_num);
   if(!o){ alert('Заказ '+c.order_num+' не загружен.'); return; }
-  c.items=tpItemsFromOrder(o); TP.dirty=true; tpEdRender();
+  if(!document.getElementById('tpItemsModal')){
+    const d=document.createElement('div'); d.className='modal-overlay'; d.id='tpItemsModal'; d.style.zIndex='1200';
+    d.innerHTML='<div class="modal" style="max-width:560px"><div class="modal-header"><div class="modal-title">Товары заказа в карте</div><button class="modal-close" onclick="closeModal(\'tpItemsModal\')">✕</button></div><div id="tp-items-body"></div></div>';
+    document.body.appendChild(d);
+  }
+  const cov=tpCoveredIdx(o.num, c.id), mine=new Set((c.items||[]).map(it=>it.idx));
+  document.getElementById('tp-items-body').innerHTML='<div style="font-size:13px;margin-bottom:6px">Заказ '+tpE(o.num)+'. Отмеченные товары входят в эту карту; названия и количество обновятся из заказа.</div>'+
+    '<div style="max-height:300px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:4px 8px">'+
+    (o.items||[]).map((it,i)=>{ const oc=cov[i];
+      return '<label style="display:flex;gap:8px;align-items:center;padding:3px 0;font-size:13px'+(oc?';color:var(--text3)':'')+'"><input type="checkbox" class="tp-it-pick" value="'+i+'"'+(oc?' disabled':'')+(mine.has(i)&&!oc?' checked':'')+'><span style="flex:1">'+tpE(it.name||'Товар')+'</span><span>×'+tpFmt(+it.qty||1,2)+'</span>'+(oc?' <span style="font-size:12px">в карте '+tpE(oc.num)+'</span>':'')+'</label>'; }).join('')+'</div>'+
+    '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn btn-ghost" onclick="closeModal(\'tpItemsModal\')">Отмена</button><button class="btn btn-primary" onclick="tpItemsApply()">Применить</button></div>';
+  showModal('tpItemsModal');
+}
+function tpItemsApply(){
+  const c=TP.cur; const o=(ordersData||[]).find(x=>x.num===c.order_num); if(!o) return;
+  const pick=[...document.querySelectorAll('.tp-it-pick:checked')].map(x=>+x.value);
+  if(!pick.length){ alert('В карте должен остаться хотя бы один товар.'); return; }
+  const gone=(c.items||[]).filter(it=>!pick.includes(it.idx));
+  const lost=gone.filter(it=>TP.parts.some(p=>p.item_idx===it.idx)||TP.ops.some(x=>x.item_idx===it.idx));
+  if(lost.length && !confirm('Из карты уйдут товары с уже внесёнными деталями или маршрутом: '+lost.map(x=>x.name).join(', ')+'. Их детали и этапы удалятся из карты после сохранения. Продолжить?')) return;
+  const old={}; (c.items||[]).forEach(it=>{ old[it.idx]=it; });
+  c.items=tpItemsFromOrder(o).filter(it=>pick.includes(it.idx)).map(it=>old[it.idx]&&old[it.idx].tpl?Object.assign(it,{tpl:old[it.idx].tpl}):it);
+  const keep=new Set(pick);
+  TP.parts=TP.parts.filter(p=>keep.has(p.item_idx)); TP.ops=TP.ops.filter(x=>keep.has(x.item_idx));
+  c.title=(c.items[0]?c.items[0].name:'')+(c.items.length>1?' и ещё '+(c.items.length-1):'');
+  TP.dirty=true; closeModal('tpItemsModal'); tpEdRender();
 }
 
 // ── Итоги: детали, площадь, листы, кромка, трудоёмкость, плановая себестоимость ──
