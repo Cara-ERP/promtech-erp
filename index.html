@@ -922,6 +922,247 @@ function erpSetLegacyDiff(){
   return out;
 }
 function erpSetLegacyDone(){ try{ const s=JSON.parse(localStorage.getItem('erp_set_legacy_v1')||'{}'); s.done=new Date().toISOString(); localStorage.setItem('erp_set_legacy_v1', JSON.stringify(s)); }catch(e){} }
+// ── История изменений документов (база пишет прежние и новые значения: istoriya-izmeneniy/2_vklyuchit.sql) ──
+// Кнопки «🕘 История» видны, только если в базе включена история (иначе страница работает как раньше).
+(function(){ try{ const st=document.createElement('style');
+  st.textContent='body:not(.erp-hist-on) .erp-hist-btn{display:none!important}'
+   +'body:not(.erp-hist-boss) .erp-hist-boss-only{display:none!important}'
+   +'.erp-hist-btn{font-size:12px}'
+   +'.erp-hist-ev{border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin:8px 0;background:var(--bg)}'
+   +'.erp-hist-ev table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}'
+   +'.erp-hist-ev td,.erp-hist-ev th{border-top:1px solid var(--border);padding:3px 6px;text-align:left;vertical-align:top}'
+   +'.erp-hist-ev th{color:var(--text3);font-weight:500}'
+   +'.erp-hist-old{color:var(--red)}.erp-hist-new{color:var(--green)}';
+  document.head.appendChild(st); }catch(e){} })();
+
+window._erpHistOn=false;
+async function erpHistProbe(){
+  if(!window._erpToken || window._currentUser==='__pin__') return false;
+  try{
+    const res=await fetch(SUPABASE_URL+'/rest/v1/rpc/erp_doc_history',{method:'POST',headers:{...sbHeaders},body:JSON.stringify({p_kind:'order',p_key:''})});
+    window._erpHistOn=res.ok;
+  }catch(e){ window._erpHistOn=false; }
+  document.body.classList.toggle('erp-hist-on', !!window._erpHistOn);
+  document.body.classList.toggle('erp-hist-boss', !!window._erpHistOn && (window._currentUser==='director'||window._currentUser==='hr'));
+  return window._erpHistOn;
+}
+setTimeout(function(){ erpAfterLogin(erpHistProbe); }, 2500);
+
+const ERP_HIST_FIELDS={
+  num:'Номер', channel:'Канал продаж', customer:'Заказчик', status:'Статус', date:'Дата', payment:'Оплата',
+  comment:'Комментарий', seller:'Продавец', delivery_date:'Срок сдачи', created_date:'Дата заказа', payment_due:'Срок оплаты',
+  end_client:'Конечный клиент', deletion_mark:'Пометка на удаление', name:'Наименование', category:'Статья', qty:'Количество',
+  price:'Цена', progress:'Готовность', item_type:'Тип позиции', resp:'Ответственный', attributes:'Характеристики',
+  order_num:'Заказ', tx_id:'Операция «Деньги»', amount:'Сумма', account_id:'Счёт / касса', flow:'Приход / расход',
+  description:'Описание', counterparty:'Контрагент', subcategory:'Подстатья', amount_fx:'Сумма в валюте', fx_currency:'Валюта',
+  bin:'БИН', doc_num:'Номер документа', doc_date:'Дата документа', unit:'Ед.', revenue:'Выручка', emp_name:'Сотрудник',
+  op:'Операция', rate:'Расценка', workshop:'Цех', type:'Вид документа', from_wh:'Склад', to_ws:'Куда', ws_id:'Цех',
+  writeoff_type:'Вид списания', writeoff_src:'Основание списания', supplier:'Поставщик', esf_ref:'ЭСФ', note:'Примечание',
+  items:'Строки', created_by:'Создал', posted_by:'Провёл', source_kind:'Основание', source_id:'Основание (номер)',
+  reg_num:'Рег. номер', supplier_name:'Поставщик', supplier_bin:'БИН поставщика', buyer_name:'Покупатель', buyer_bin:'БИН покупателя',
+  currency:'Валюта', total_amount:'Сумма без НДС', total_nds:'НДС', total_with_nds:'Сумма с НДС', invoice_type:'Вид ЭСФ',
+  unit_price:'Цена', nds_rate:'Ставка НДС', nds_amount:'НДС', total:'Итого', warehouse_id:'Склад', purpose:'Назначение',
+  issued:'Выдано', spent:'Потрачено', returned:'Возвращено', tx_ids:'Операции «Деньги»', lines:'Строки', item_name:'Наименование',
+  attrs:'Характеристики', attrs_short:'Характеристики', driver:'Водитель', delivered:'Доставлено', posted:'Проведено',
+  line_kind:'Вид строки', restoration_id:'Реставрация', item_no:'№ позиции', id:'Код записи'
+};
+const ERP_HIST_HIDE=['id','tx_id','tx_ids','created_at','updated_at','acc_date','real_date','source_id','deletion_by','deletion_at'];
+const ERP_HIST_OPS={INSERT:'Создано', UPDATE:'Изменено', DELETE:'Удалено', LINES:'Изменён состав'};
+const ERP_HIST_KINDS={order:'Заказы', money:'Деньги', waybill:'Накладные', realization:'Реализация', wh:'Склад', esf:'Входящие ЭСФ', advance:'Авансовые отчёты'};
+
+function _erpHistE(s){ return _erpSetEsc(s); }
+function _erpHistVal(f, v, tbl){
+  if(v===null || v===undefined || v==='') return '—';
+  if(typeof v==='boolean') return v?'да':'нет';
+  try{
+    if(f==='account_id' && typeof bankAccounts!=='undefined'){ const a=bankAccounts.find(x=>x.id===v); if(a) return a.name||v; }
+    if(f==='flow') return v==='income'?'Приход':v==='expense'?'Расход':String(v);
+    if(f==='category' && tbl==='money_tx' && typeof txCatLabel==='function') return txCatLabel(v);
+    if(f==='status' && tbl==='order_items' && typeof STATUS_LABELS!=='undefined' && STATUS_LABELS[v]) return STATUS_LABELS[v];
+  }catch(e){}
+  if(typeof v==='number') return v.toLocaleString('ru-RU',{maximumFractionDigits:2});
+  if(typeof v==='object'){
+    if(Array.isArray(v)) return v.length ? v.map(x=>typeof x==='object'?_erpHistLineText(x):String(x)).join('; ') : 'пусто';
+    return Object.keys(v).filter(k=>v[k]!==null&&v[k]!=='').map(k=>k+': '+(typeof v[k]==='object'?JSON.stringify(v[k]):v[k])).join(', ');
+  }
+  if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(v))) return _erpSetFmtAt(v);
+  return String(v);
+}
+function _erpHistField(f){ return ERP_HIST_FIELDS[f] || f; }
+function _erpHistNum(x){ return (x===null||x===undefined||x==='')?'':(+x).toLocaleString('ru-RU',{maximumFractionDigits:2}); }
+function _erpHistLineName(x){ return x.name||x.item_name||x.description||x.materialName||x.op||''; }
+function _erpHistLineText(x){
+  if(!x || typeof x!=='object') return String(x==null?'':x);
+  let t=_erpHistLineName(x)||'строка';
+  if(x.attrs_short) t+=' ('+x.attrs_short+')';
+  const q=x.qty!=null?_erpHistNum(x.qty)+' '+(x.unit||''):'';
+  const p=x.price!=null?x.price:(x.unit_price!=null?x.unit_price:null);
+  const s=x.amount!=null?x.amount:(x.total!=null?x.total:null);
+  if(q) t+=' — '+q.trim();
+  if(p!=null) t+=' × '+_erpHistNum(p);
+  if(s!=null) t+=' = '+_erpHistNum(s);
+  if(x.order_num) t+=' · заказ '+x.order_num;
+  return t;
+}
+function _erpHistStable(v){ return _erpSetStable(v); }
+// Сравнение двух списков строк: что убрали, что добавили, что поменяли у строки с тем же названием
+function _erpHistListDiff(a, b){
+  a=Array.isArray(a)?a:[]; b=Array.isArray(b)?b:[];
+  const bs=b.map(_erpHistStable), used=new Array(b.length).fill(false), rem=[];
+  a.forEach(x=>{ const s=_erpHistStable(x); const i=bs.findIndex((y,j)=>!used[j]&&y===s); if(i>=0) used[i]=true; else rem.push(x); });
+  let add=b.filter((x,j)=>!used[j]);
+  const chg=[];
+  const rem2=[];
+  rem.forEach(x=>{
+    if(!x || typeof x!=='object'){ rem2.push(x); return; }
+    const nm=_erpHistLineName(x);
+    const i=nm?add.findIndex(y=>y&&typeof y==='object'&&_erpHistLineName(y)===nm):-1;
+    if(i>=0){ chg.push([x,add[i]]); add.splice(i,1); } else rem2.push(x);
+  });
+  return {rem:rem2, add, chg};
+}
+function _erpHistListHtml(a, b, tbl){
+  const d=_erpHistListDiff(a,b); let h='';
+  d.chg.forEach(p=>{
+    const o=p[0], n=p[1], keys=[...new Set([...Object.keys(o),...Object.keys(n)])].filter(k=>_erpHistStable(o[k])!==_erpHistStable(n[k]) && _erpHistVal(k,o[k],tbl)!==_erpHistVal(k,n[k],tbl));
+    h+='<div style="margin-top:4px">✎ <b>'+_erpHistE(_erpHistLineName(n))+'</b>: '
+      +keys.map(k=>_erpHistE(_erpHistField(k))+' <span class="erp-hist-old">'+_erpHistE(_erpHistVal(k,o[k],tbl))+'</span> → <span class="erp-hist-new">'+_erpHistE(_erpHistVal(k,n[k],tbl))+'</span>').join('; ')+'</div>';
+  });
+  d.rem.forEach(x=>{ h+='<div class="erp-hist-old" style="margin-top:4px">− '+_erpHistE(_erpHistLineText(x))+'</div>'; });
+  d.add.forEach(x=>{ h+='<div class="erp-hist-new" style="margin-top:4px">+ '+_erpHistE(_erpHistLineText(x))+'</div>'; });
+  return h || '<div style="color:var(--text3)">строки не изменились</div>';
+}
+function _erpHistEventHtml(ev, showDoc){
+  const who=ev.name ? ev.name+(ev.login&&ev.login!==ev.name?' ('+ev.login+')':'') : (ev.login||'—');
+  const ch=ev.changes||{};
+  let opLabel=ERP_HIST_OPS[ev.op]||ev.op;
+  if(ev.op==='LINES'){
+    const ol0=((ch.old||{}).lines||[]).length, nl0=((ch.new||{}).lines||[]).length;
+    if(!ol0 && nl0) opLabel='Создано'; else if(ol0 && !nl0) opLabel='Удалено';
+  }
+  let h='<div class="erp-hist-ev"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;font-size:12px">'
+    +'<b>'+_erpHistE(_erpSetFmtAt(ev.at))+'</b>'
+    +'<span>'+_erpHistE(who)+'</span>'
+    +'<span style="color:var(--text3)">'+_erpHistE(ev.title||ev.tbl)+(showDoc&&ev.doc_key?' · '+_erpHistE(ev.doc_key):'')+'</span>'
+    +'<span style="margin-left:auto;font-weight:600;color:'+(ev.op==='DELETE'?'var(--red)':ev.op==='INSERT'?'var(--green)':'var(--accent)')+'">'+_erpHistE(opLabel)+'</span></div>';
+  if(ev.op==='UPDATE'){
+    h+='<table><tr><th>Поле</th><th>Было</th><th>Стало</th></tr>';
+    Object.keys(ch).forEach(f=>{
+      const p=Array.isArray(ch[f])?ch[f]:[null,ch[f]];
+      if(Array.isArray(p[0])||Array.isArray(p[1])){
+        h+='<tr><td>'+_erpHistE(_erpHistField(f))+'</td><td colspan="2">'+_erpHistListHtml(p[0],p[1],ev.tbl)+'</td></tr>';
+      } else {
+        h+='<tr><td>'+_erpHistE(_erpHistField(f))+'</td><td class="erp-hist-old">'+_erpHistE(_erpHistVal(f,p[0],ev.tbl))+'</td><td class="erp-hist-new">'+_erpHistE(_erpHistVal(f,p[1],ev.tbl))+'</td></tr>';
+      }
+    });
+    h+='</table>';
+  } else if(ev.op==='LINES'){
+    const o=ch.old||{}, n=ch.new||{}, oh=o.head||{}, nh=n.head||{};
+    const hk=[...new Set([...Object.keys(oh),...Object.keys(nh)])].filter(k=>_erpHistStable(oh[k])!==_erpHistStable(nh[k]) && _erpHistVal(k,oh[k],ev.tbl)!==_erpHistVal(k,nh[k],ev.tbl));
+    if(hk.length){
+      h+='<table><tr><th>Поле</th><th>Было</th><th>Стало</th></tr>'
+        +hk.map(k=>'<tr><td>'+_erpHistE(_erpHistField(k))+'</td><td class="erp-hist-old">'+_erpHistE(_erpHistVal(k,oh[k],ev.tbl))+'</td><td class="erp-hist-new">'+_erpHistE(_erpHistVal(k,nh[k],ev.tbl))+'</td></tr>').join('')+'</table>';
+    }
+    const ol=o.lines||[], nl=n.lines||[];
+    if(!ol.length && nl.length) h+='<div style="font-size:12px;margin-top:6px;color:var(--text3)">Строк: '+nl.length+'</div>';
+    if(ol.length && !nl.length) h+='<div style="font-size:12px;margin-top:6px;color:var(--red)">Все строки удалены (было '+ol.length+')</div>';
+    if(_erpHistStable(ol)!==_erpHistStable(nl) || !hk.length) h+='<div style="font-size:12px;margin-top:4px">'+_erpHistListHtml(ol,nl,ev.tbl)+'</div>';
+  } else {
+    const keys=Object.keys(ch).filter(k=>ch[k]!==null && ch[k]!=='' && !ERP_HIST_HIDE.includes(k));
+    h+='<table>'+keys.map(k=>'<tr><td style="width:35%">'+_erpHistE(_erpHistField(k))+'</td><td'+(ev.op==='DELETE'?' class="erp-hist-old"':'')+'>'
+      +(Array.isArray(ch[k])&&ch[k].length&&typeof ch[k][0]==='object' ? ch[k].map(x=>'<div>'+_erpHistE(_erpHistLineText(x))+'</div>').join('') : _erpHistE(_erpHistVal(k,ch[k],ev.tbl)))
+      +'</td></tr>').join('')+'</table>';
+  }
+  return h+'</div>';
+}
+function _erpHistBox(){
+  let box=document.getElementById('erp-hist-modal');
+  if(!box){ box=document.createElement('div'); box.id='erp-hist-modal'; document.body.appendChild(box); }
+  box.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10050;display:flex;align-items:center;justify-content:center';
+  box.onclick=function(e){ if(e.target===box) box.style.display='none'; };
+  return box;
+}
+function _erpHistFrame(title, sub, body){
+  return '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:16px 18px;width:760px;max-width:96vw;max-height:90vh;overflow:auto">'
+    +'<div style="display:flex;align-items:center;gap:8px"><div style="font-weight:700;font-size:15px">'+title+'</div>'
+    +'<button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="document.getElementById(\'erp-hist-modal\').style.display=\'none\'">✕</button></div>'
+    +(sub?'<div style="font-size:12px;color:var(--text3);margin:4px 0 8px">'+sub+'</div>':'')
+    +'<div id="erp-hist-body">'+body+'</div></div>';
+}
+async function _erpHistRpc(fn, args){
+  const res=await fetch(SUPABASE_URL+'/rest/v1/rpc/'+fn,{method:'POST',headers:{...sbHeaders},body:JSON.stringify(args)});
+  if(!res.ok){
+    let m=''; try{ const j=await res.json(); m=j.message||''; }catch(e){}
+    if(res.status===404) throw new Error('История изменений в базе ещё не включена.');
+    throw new Error(m||('Ошибка '+res.status));
+  }
+  const j=await res.json(); return Array.isArray(j)?j:[];
+}
+// kind: order | money | waybill | realization | wh | esf | advance; key — номер заказа / код документа в базе
+async function erpHistOpen(kind, key, label, extraKind, extraKey){
+  const box=_erpHistBox();
+  const title='🕘 История: '+_erpHistE(label||((ERP_HIST_KINDS[kind]||'документ')+(key?' '+key:'')));
+  if(!key){ box.innerHTML=_erpHistFrame(title,'','<div style="font-size:13px;color:var(--text2)">История появится после первого сохранения документа.</div>'); return; }
+  box.innerHTML=_erpHistFrame(title,'','<div style="font-size:13px;color:var(--text3)">Загружаю…</div>');
+  try{
+    let arr=await _erpHistRpc('erp_doc_history',{p_kind:kind,p_key:String(key)});
+    if(extraKind && extraKey){
+      const more=await _erpHistRpc('erp_doc_history',{p_kind:extraKind,p_key:String(extraKey)});
+      const seen=new Set(arr.map(e=>e.id)); more.forEach(e=>{ if(!seen.has(e.id)) arr.push(e); });
+      arr.sort((a,b)=>b.id-a.id);
+    }
+    const sub='Новые изменения сверху. История ведётся с дня, когда её включили в базе; более ранние правки не видны.';
+    const body=arr.length ? arr.map(e=>_erpHistEventHtml(e,false)).join('') : '<div style="font-size:13px;color:var(--text2)">Изменений пока не было.</div>';
+    box.innerHTML=_erpHistFrame(title,sub,body);
+  }catch(e){
+    box.innerHTML=_erpHistFrame(title,'','<div style="font-size:13px;color:var(--red)">'+_erpHistE(e.message)+'</div>');
+  }
+}
+function erpHistOrder(){ erpHistOpen('order', window._editingOrderNum||'', 'заказ '+(window._editingOrderNum||'')); }
+function erpHistMoney(){
+  const id=(document.getElementById('tx-edit-id')||{}).value||'';
+  const tx=id && typeof moneyTx!=='undefined' ? moneyTx.find(t=>t.sbId===id||String(t.id)===String(id)) : null;
+  erpHistOpen('money', tx&&tx.sbId ? tx.sbId : '', 'операция «Деньги»');
+}
+function erpHistEsf(){ erpHistOpen('esf', typeof _currentEsfId!=='undefined'&&_currentEsfId!=null ? _currentEsfId : '', 'входящий ЭСФ'); }
+function erpHistWh(){ erpHistOpen('wh', typeof _whDocEditId!=='undefined'&&_whDocEditId ? _whDocEditId : '', 'складской документ'); }
+function erpHistAdvance(){ erpHistOpen('advance', window._erpHistAdvKey||'', 'авансовый отчёт'); }
+function erpHistWaybill(docId){
+  const r=(typeof swRows!=='undefined'?swRows:[]).find(x=>String(x.doc_id)===String(docId));
+  erpHistOpen('waybill', docId, 'накладная'+(r&&r.doc_num?' № '+r.doc_num:''), r&&r.doc_num?'realization':null, r&&r.doc_num);
+}
+
+// ── Общий журнал изменений (директор и кадры) ──
+window._erpHistRecent={rows:[], login:'', kind:''};
+async function erpHistRecentOpen(){
+  const box=_erpHistBox();
+  const st=window._erpHistRecent; st.rows=[];
+  const kinds='<option value="">Все документы</option>'+Object.keys(ERP_HIST_KINDS).map(k=>'<option value="'+k+'"'+(st.kind===k?' selected':'')+'>'+ERP_HIST_KINDS[k]+'</option>').join('');
+  const sub='Кто, когда и что менял в документах. Видят директор и кадры. Для одного документа есть кнопка «🕘» в его окне.';
+  box.innerHTML=_erpHistFrame('🕘 Журнал изменений', sub,
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">'
+    +'<select id="erp-hist-kind" style="width:auto;font-size:12px" onchange="window._erpHistRecent.kind=this.value;erpHistRecentLoad(true)">'+kinds+'</select>'
+    +'<input id="erp-hist-login" placeholder="Логин сотрудника" value="'+_erpHistE(st.login)+'" style="width:180px;font-size:12px" onchange="window._erpHistRecent.login=this.value.trim();erpHistRecentLoad(true)">'
+    +'</div><div id="erp-hist-list"><div style="font-size:13px;color:var(--text3)">Загружаю…</div></div>'
+    +'<div style="text-align:center;margin-top:8px"><button class="btn btn-ghost btn-sm" id="erp-hist-more" style="display:none" onclick="erpHistRecentLoad(false)">Показать ещё</button></div>');
+  erpHistRecentLoad(true);
+}
+async function erpHistRecentLoad(reset){
+  const st=window._erpHistRecent, list=document.getElementById('erp-hist-list'), more=document.getElementById('erp-hist-more');
+  if(!list) return;
+  if(reset) st.rows=[];
+  const before=st.rows.length ? st.rows[st.rows.length-1].id : null;
+  try{
+    const arr=await _erpHistRpc('erp_doc_history_recent',{p_limit:100,p_before_id:before,p_login:st.login||null,p_kind:st.kind||null});
+    st.rows=st.rows.concat(arr);
+    list.innerHTML=st.rows.length ? st.rows.map(e=>_erpHistEventHtml(e,true)).join('') : '<div style="font-size:13px;color:var(--text2)">Изменений пока не было.</div>';
+    if(more) more.style.display=arr.length>=100?'':'none';
+  }catch(e){
+    list.innerHTML='<div style="font-size:13px;color:var(--red)">'+_erpHistE(e.message)+'</div>';
+    if(more) more.style.display='none';
+  }
+}
+
 // ── Окно «Общие настройки ERP» ──
 async function erpSetOpen(){
   await erpSetReady();
@@ -3173,6 +3414,7 @@ window.onerror = function(msg, src, line, col){
         <span id="svd-label" style="font-size:12px;color:var(--accent);font-weight:600"></span>
         <span style="font-size:11px;color:var(--text3);margin-left:auto">Этот период действует и в Финансах, Деньгах и Центрах прибыли</span>
         <button class="btn btn-ghost btn-sm" onclick="erpSetOpen()" title="Налог, план, нумерация, ОПР, срок оплаты поставщикам, особенности бригад — общие для всех">⚙ Общие настройки</button>
+        <button class="btn btn-ghost btn-sm erp-hist-btn erp-hist-boss-only" onclick="erpHistRecentOpen()" title="Кто, когда и что менял в документах">🕘 Журнал изменений</button>
       </div>
       <div id="svd-load" style="display:none;margin-bottom:14px"></div>
       <div id="svd-alerts"></div>
@@ -4066,6 +4308,7 @@ window.onerror = function(msg, src, line, col){
       <div class="modal" style="max-width:700px;max-height:90vh;overflow-y:auto">
         <div class="modal-header">
           <span class="modal-title" id="wh-doc-modal-title">Документ</span>
+          <button class="btn btn-ghost btn-sm erp-hist-btn" style="margin-left:auto;margin-right:8px" onclick="erpHistWh()" title="Кто, когда и что менял в документе">🕘 История</button>
           <button class="modal-close" onclick="closeModal('whDocModal')">✕</button>
         </div>
         <!-- Шапка документа -->
@@ -4493,6 +4736,7 @@ window.onerror = function(msg, src, line, col){
         <div class="modal" style="max-width:800px">
           <div class="modal-header">
             <div class="modal-title" id="esf-modal-title">ЭСФ</div>
+            <button class="btn btn-ghost btn-sm erp-hist-btn" style="margin-left:auto;margin-right:8px" onclick="erpHistEsf()" title="Кто, когда и что менял в ЭСФ">🕘 История</button>
             <button class="modal-close" onclick="closeModal('esfDetailModal')">✕</button>
           </div>
           <div class="modal-body" id="esf-modal-body"></div>
@@ -6612,6 +6856,7 @@ window.onerror = function(msg, src, line, col){
       <div class="modal" style="max-width:780px">
         <div class="modal-header">
           <div class="modal-title">Заказ <span id="eo-num-label" style="color:var(--accent);font-family:'IBM Plex Mono',monospace"></span></div>
+          <button class="btn btn-ghost btn-sm erp-hist-btn" style="margin-left:auto;margin-right:8px" onclick="erpHistOrder()" title="Кто, когда и что менял в заказе">🕘 История</button>
           <button class="modal-close" onclick="closeModal('editOrderModal')">✕</button>
         </div>
         <div id="editorder-form-error" style="color:var(--red);font-size:13px;margin-bottom:8px;min-height:18px"></div>
@@ -8031,6 +8276,7 @@ window.onerror = function(msg, src, line, col){
           font-size:12px;color:var(--text3)" id="tx-doc-info"></div>
 
         <div style="display:flex;gap:8px;justify-content:space-between;margin-top:16px">
+          <button class="btn btn-ghost btn-sm erp-hist-btn" id="tx-hist-btn" onclick="erpHistMoney()" style="display:none" title="Кто, когда и что менял в этой операции">🕘 История</button>
           <button class="btn btn-ghost btn-sm" id="tx-delete-btn" onclick="deleteMoneyTx()"
             style="color:var(--red);display:none">🗑 Пометить на удаление</button>
           <div style="display:flex;gap:8px;margin-left:auto">
@@ -8152,6 +8398,7 @@ window.onerror = function(msg, src, line, col){
       <div class="modal" style="max-width:680px;max-height:92vh;overflow-y:auto">
         <div class="modal-header">
           <span class="modal-title" id="advance-modal-title">Авансовый отчёт</span>
+          <button class="btn btn-ghost btn-sm erp-hist-btn" style="margin-left:auto;margin-right:8px" onclick="erpHistAdvance()" title="Кто, когда и что менял в отчёте">🕘 История</button>
           <button class="modal-close" onclick="closeModal('advanceModal')">✕</button>
         </div>
 
@@ -13139,6 +13386,7 @@ function openMoneyTxModal(type, flow, editId, preOrderNum){
     : null;
   document.getElementById('tx-edit-id').value=editId||'';
   document.getElementById('tx-delete-btn').style.display=tx?'':'none';
+  { const hb=document.getElementById('tx-hist-btn'); if(hb) hb.style.display=(tx&&tx.sbId)?'':'none'; }
   _txSalRows=[]; { const d=document.getElementById('tx-desc'); if(d) delete d.dataset.auto; }
   if(typeof txShowSalaryBreakdown==='function') txShowSalaryBreakdown(tx);
   document.getElementById('tx-date').value=tx?.date||new Date().toISOString().slice(0,10);
@@ -17577,6 +17825,7 @@ function openAdvanceModal(id){
     return;
   }
   const a = id ? advanceReports.find(x=>(x.sbId||x.id)===id) : null;
+  window._erpHistAdvKey = a ? (a.sbId||'') : '';
   document.getElementById('advance-modal-title').textContent =
     a ? (a.docNum||'АО') + ' · ' + a.empName : 'Новый авансовый отчёт';
   document.getElementById('adv-edit-id').value = id||'';
@@ -39100,6 +39349,7 @@ function swRender(){
       const b=[];
       const id=`'${r.doc_id}'`;
       b.push(`<button class="btn btn-ghost btn-sm" title="Печать накладной" onclick="swPrintDoc(${id})">🖨</button>`);
+      b.push(`<button class="btn btn-ghost btn-sm erp-hist-btn" title="История изменений накладной" onclick="erpHistWaybill(${id})">🕘</button>`);
       if(swCanDeliver(docRows)) b.push(`<button class="btn btn-ghost btn-sm" title="${r.delivered?'Снять отметку о доставке':'Отметить: доставлено'}" onclick="swToggleDelivered(${id})">${r.delivered?'↩🚚':'🚚'}</button>`);
       if(!swIsDriverUser() && docRows.some(x=>(x.line_kind||'sale')==='sale')) b.push(`<button class="btn btn-ghost btn-sm" title="Принять позицию на реставрацию" onclick="rsFromSwDoc(${id})">🔧</button>`);
       if(swCanEdit(docRows)) b.push(`<button class="btn btn-ghost btn-sm" title="Редактировать" onclick="swOpenDoc(${id})">✏️</button>`);
