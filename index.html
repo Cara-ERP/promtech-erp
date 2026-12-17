@@ -2494,7 +2494,7 @@ async function updateOrderInDB(num, fields){
 // Содержит всё необходимое для входа — доступен сразу при клике.
  var _USERS={
   director:   {name:'Тургамбаев Булат Сагинтаевич', initials:'ТБ', color:'#4f8ef7', label:'Директор',
-    pages:['svodka','dashboard','mrp','warehouse','purchases','esf','suppliers','catalog','sales','customers','crm','finance','money','channels','chanbal','expense_cats','reconcile','salon_report','hr','wages','payroll','ejournal','brigades','workshops_admin','accruals','techcards','mycabinet','ai']},
+    pages:['svodka','dashboard','tekhprep','mrp','warehouse','purchases','esf','suppliers','catalog','sales','customers','crm','finance','money','channels','chanbal','expense_cats','reconcile','salon_report','hr','wages','payroll','ejournal','brigades','workshops_admin','accruals','techcards','mycabinet','ai']},
   manager:    {name:'Алтыбасова Акерке', initials:'АА', color:'#3dd68c', label:'Бухгалтер (продажи)',
     pages:['dashboard','catalog','sales','customers','crm','mycabinet']},
   storekeeper:{name:'Угламова Халидам',  initials:'УХ', color:'#f5a623', label:'Кладовщик',
@@ -2847,7 +2847,7 @@ function doLoginOk(u, role, _typedLogin){
   document.querySelectorAll('.nav-item[onclick]').forEach(function(it){
     var m=(it.getAttribute('onclick')||'').match(/showPage\('(\w+)'/);
     if(!m)return;
-    it.style.display=role.pages.indexOf(m[1])>=0?'':'none';
+    it.style.display=(role.pages.indexOf(m[1])>=0 || (m[1]==='tekhprep' && role.pages.indexOf('mrp')>=0 && !role.channel && !role.isManager))?'':'none';
   });
   try{ navHideEmptySections(); }catch(e){}
   // Сводка директора: короткое меню и общий период — только для директора
@@ -3241,6 +3241,10 @@ window.onerror = function(msg, src, line, col){
 
   <div class="nav-section">
     <div class="nav-label">Операции</div>
+    <div class="nav-item" onclick="showPage('tekhprep',this)">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6"/><path d="M9 10h6"/></svg>
+      <span>Техподготовка</span>
+    </div>
     <div class="nav-item" onclick="showPage('mrp',this)">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
       <span>Производство</span>
@@ -3496,6 +3500,24 @@ window.onerror = function(msg, src, line, col){
           <div id="dash-critical"></div>
         </div>
       </div>
+    </div>
+    <!-- ===== ТЕХПОДГОТОВКА (КТО) ===== -->
+    <div class="page" id="page-tekhprep">
+      <div class="section-header">
+        <div><div class="section-title">Техподготовка</div><div style="font-size:13px;color:var(--text3)">Карты разработки КТО: детали, размеры, фурнитура, маршрут и исполнители по заказам и проектам</div></div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button class="btn btn-ghost btn-sm" id="tp-v-board" onclick="TP.view='board';tpRender()">Доска</button>
+          <button class="btn btn-ghost btn-sm" id="tp-v-table" onclick="TP.view='table';tpRender()">Таблица</button>
+          <button class="btn btn-primary btn-sm" onclick="tpNew()">+ Новая карта</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+        <input id="tp-f-q" placeholder="Поиск: номер, заказ, изделие, заказчик" style="width:280px;font-size:13px" oninput="TP.fQ=this.value;tpRender()">
+        <select id="tp-f-des" style="font-size:13px" onchange="TP.fDes=this.value;tpRender()"><option value="">Все конструкторы</option></select>
+        <label style="font-size:13px"><input type="checkbox" onchange="TP.fLate=this.checked;tpRender()"> Срок прошёл</label>
+        <span id="tp-count" style="font-size:12px;color:var(--text3);margin-left:auto"></span>
+      </div>
+      <div id="tp-body"></div>
     </div>
     <!-- ===== MRP ===== -->
     <div class="page" id="page-mrp">
@@ -5687,6 +5709,7 @@ window.onerror = function(msg, src, line, col){
           <select id="ord-status-filter" onchange="renderOrders()" style="font-size:13px">
             <option value="">Все статусы</option>
             <option value="queue">⏳ В очереди</option>
+            <option value="kto">🛠 В разработке (КТО)</option>
             <option value="production">🔨 В производстве</option>
             <option value="ready">📦 Готов</option>
             <option value="delivered">🚚 Доставлен</option>
@@ -6857,6 +6880,7 @@ window.onerror = function(msg, src, line, col){
         <div class="modal-header">
           <div class="modal-title">Заказ <span id="eo-num-label" style="color:var(--accent);font-family:'IBM Plex Mono',monospace"></span></div>
           <button class="btn btn-ghost btn-sm erp-hist-btn" style="margin-left:auto;margin-right:8px" onclick="erpHistOrder()" title="Кто, когда и что менял в заказе">🕘 История</button>
+          <button class="btn btn-ghost btn-sm" id="eo-tp-btn" style="margin-right:8px;display:none" onclick="tpFromOrderModal()">🛠 Передать в КТО</button>
           <button class="modal-close" onclick="closeModal('editOrderModal')">✕</button>
         </div>
         <div id="editorder-form-error" style="color:var(--red);font-size:13px;margin-bottom:8px;min-height:18px"></div>
@@ -23097,10 +23121,11 @@ function showPage(id, el){
   }
   if(el) el.classList.add('active');
   if(typeof dirSyncActive==='function') dirSyncActive(id);
-  const titles={svodka:'Сводка директора',ejournal:'Журнал выработки',dashboard:'Дашборд',mrp:'Производство (MRP)',warehouse:'Склад',purchases:'Закупки',suppliers:'Поставщики',catalog:'Каталог продукции',sales:'Продажи',customers:'Покупатели',crm:'CRM',finance:'Финансы — P&L',money:'Деньги',channels:'Центры прибыли',chanbal:'Баланс по каналам',brigades:'Бригады (пул и КТУ)',workshops_admin:'Цеха и участники',money_salon:'Касса салона',reconcile:'Сверка с офисом',hr:'Сотрудники',wages:'Сдельная оплата',techcards:'Тех. карты',mycabinet:'Личный кабинет',ai:'AI Ассистент'};
+  const titles={tekhprep:'Техподготовка (КТО)',svodka:'Сводка директора',ejournal:'Журнал выработки',dashboard:'Дашборд',mrp:'Производство (MRP)',warehouse:'Склад',purchases:'Закупки',suppliers:'Поставщики',catalog:'Каталог продукции',sales:'Продажи',customers:'Покупатели',crm:'CRM',finance:'Финансы — P&L',money:'Деньги',channels:'Центры прибыли',chanbal:'Баланс по каналам',brigades:'Бригады (пул и КТУ)',workshops_admin:'Цеха и участники',money_salon:'Касса салона',reconcile:'Сверка с офисом',hr:'Сотрудники',wages:'Сдельная оплата',techcards:'Тех. карты',mycabinet:'Личный кабинет',ai:'AI Ассистент'};
   document.getElementById('topbar-title').textContent=titles[id]||id;
   if(typeof updateHelpBtn==='function') updateHelpBtn(id);
   if(id==='money' || id==='sales'){ try{ erpLockLoad(); }catch(e){} }
+  if(id==='tekhprep'){ try{ tpOnShow(); }catch(e){} }
   if(id==='mrp'){
     // Вкладка "Производственные заказы" открывается первой по умолчанию, но
     // сама не загружает данные (в отличие от "Рабочего листа производства") —
@@ -28346,6 +28371,7 @@ function showHRTab(tab, el){
 const ALL_PAGES = [
   {id:'svodka',     label:'Сводка директора'},
   {id:'dashboard',  label:'Дашборд'},
+  {id:'tekhprep',   label:'Техподготовка (КТО)'},
   {id:'mrp',        label:'Производство'},
   {id:'warehouse',  label:'Склад'},
   {id:'purchases',  label:'Закупки'},
@@ -38974,7 +39000,8 @@ function renderOrders(){
   let visibleOrders = ordersData.filter(order=>{
     if(chFilter && !channelMatches(order.channel, chFilter)) return false;
     if(channelF  && !channelMatches(order.channel, channelF))  return false;
-    if(statusF   && order.status!==statusF)    return false;
+    if(statusF==='kto'){ if(typeof tpOrderInDev!=='function' || !tpOrderInDev(order.num)) return false; }
+    else if(statusF   && order.status!==statusF)    return false;
     if(sellerF   && (order.seller||'')!==sellerF) return false;
     if(paymentF==='paid'    && (order.payment||0)<100) return false;
     if(paymentF==='unpaid'  && (order.payment||0)>0)   return false;
@@ -39107,7 +39134,7 @@ function renderOrders(){
       <td style="font-size:12px;color:var(--text3)">${order.createdDate||'—'}</td>
       <td><div style="display:flex;align-items:center;gap:8px"><div class="progress" style="flex:1"><div class="progress-fill ${progClass}" style="width:${avgProgress}%"></div></div><span style="font-size:11px;font-family:'IBM Plex Mono',monospace;color:var(--text3)">${avgProgress}%</span></div></td>
       <td style="font-size:12px">${order.date}</td>
-      <td><span class="badge ${badgeClass}">${statusLabel}</span>${completeBtn}</td>
+      <td><span class="badge ${badgeClass}">${statusLabel}</span>${typeof tpOrderBadge==='function'?tpOrderBadge(order.num):''}${completeBtn}</td>
       <td style="font-size:12px">${order.seller||'—'}</td>
       <td style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:${order.payment>=100?'var(--green)':(order.payment>0?'var(--amber)':'var(--red)')}">${order.payment}%</td>`;
 
@@ -40213,7 +40240,8 @@ function prjCalcHtml(p, cur, client){
       <button class="btn btn-primary btn-sm" onclick="prjCalcSave(false)">💾 Сохранить расчёт</button>
       <button class="btn btn-ghost btn-sm" onclick="prjCalcSave(true)" title="Сохранить как новую версию">＋ Новая версия</button>
       <button class="btn btn-ghost btn-sm" onclick="prjCalcSend()">📤 Отправить заказчику</button>
-      <button class="btn btn-ghost btn-sm" onclick="prjCalcPrint()">🖨 Печать</button></div>`;
+      <button class="btn btn-ghost btn-sm" onclick="prjCalcPrint()">🖨 Печать</button>
+      ${(typeof tpFromProject==='function' && !prjIsClient())?'<button class="btn btn-ghost btn-sm" onclick="tpFromProject(prjCurId)" title="Карта разработки КТО по проекту">🛠 В КТО</button>':''}</div>`;
   const total=prjTotal(items), cost=prjCostTotal(items);
   const totalClient = items.reduce((t,i)=>t+(+i.qty||0)*prjUnitPrice(i,true),0);
   // Утверждение цены директором (скрин из WhatsApp — обязательное поле)
@@ -51553,6 +51581,616 @@ async function waClientCardTouches(clientName){
 }
 
 if(typeof diagLog==='function') diagLog('✅✅✅ Основной скрипт ДОЧИТАН ДО КОНЦА — showPage='+(typeof showPage));
+</script>
+<script>
+// ═══════════════════════════════════════════════════════════════════════════
+// ТЕХПОДГОТОВКА (КТО): карты разработки по заказам и проектам
+// Таблицы в базе: tp_cards (карта), tp_parts (детали и фурнитура), tp_ops (маршрут).
+// Пока таблицы не включены в базе, раздел показывает пояснение и ничего не пишет.
+// Статусы заказа в базе не меняются: метка «В разработке (КТО)» в журнале заказов
+// берётся из карты разработки.
+// ═══════════════════════════════════════════════════════════════════════════
+const TP_ST = {new:'Новая', dev:'В разработке', review:'На проверке', approved:'Утверждено', shop:'В цехе', cancel:'Отменена'};
+const TP_ST_BADGE = {new:'badge-amber', dev:'badge-blue', review:'badge-purple', approved:'badge-green', shop:'badge-green', cancel:'badge-red'};
+const TP_COLS = ['new','dev','review','approved','shop'];
+const TP = {ok:null, err:'', cards:[], byOrder:{}, byProject:{}, view:'board', fDes:'', fQ:'', fLate:false,
+            cur:null, parts:[], ops:[], item:0, dirty:false, busy:false};
+
+function tpE(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function tpN(v){ const n=parseFloat(String(v==null?'':v).replace(',','.').replace(/\s/g,'')); return isFinite(n)?n:0; }
+function tpFmt(n,d){ return (+n||0).toLocaleString('ru-RU',{maximumFractionDigits:d==null?2:d}); }
+function tpToday(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function tpDate(s){ if(!s) return '—'; const m=String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); return m?m[3]+'.'+m[2]+'.'+m[1]:String(s); }
+function tpLate(c){ return c.due_date && c.due_date<tpToday() && ['new','dev','review'].includes(c.status); }
+function tpRole(){ try{ return getCurrentRole()||{}; }catch(e){ return {}; } }
+function tpIsClient(){ const r=tpRole(); return !!(r.channel||r.isManager); }
+function tpWho(){ const r=tpRole(); return r.name||window._currentUser||''; }
+
+// Запрос к базе с понятным текстом ошибки (защита таблиц отвечает по-русски)
+async function tpReq(path, method, body, prefer){
+  const res = await fetch(SUPABASE_URL+'/rest/v1/'+path, {method:method||'GET',
+    headers:Object.assign({}, sbHeaders, {'Prefer':prefer||'return=representation'}), body:body?JSON.stringify(body):undefined});
+  if(!res.ok){
+    let t=''; try{ t=await res.text(); }catch(e){}
+    let m=t; try{ const j=JSON.parse(t); m=j.message||t; if(j.code==='PGRST205'||j.code==='42P01') m='__notable__'; }catch(e){}
+    if(res.status===404 && /tp_/.test(path)) m='__notable__';
+    if(/tp_cards_(order|project)_uq/.test(m)) m='По этому документу уже есть карта разработки.';
+    throw new Error(m||('Ошибка '+res.status));
+  }
+  if(res.status===204) return [];
+  const tx=await res.text(); return tx?JSON.parse(tx):[];
+}
+
+async function tpLoad(){
+  try{
+    const rows = await tpReq('tp_cards?select=id,num,source,order_num,project_id,title,customer,designer,due_date,status,items,params,totals,note,approved_by,approved_at,sent_at,created_at,updated_at&order=id.desc&limit=3000');
+    TP.ok=true; TP.err=''; TP.cards=rows||[];
+  }catch(e){
+    TP.cards=[];
+    if(e.message==='__notable__'){ TP.ok=false; TP.err=''; } else { TP.ok=null; TP.err=e.message; }
+  }
+  TP.byOrder={}; TP.byProject={};
+  TP.cards.forEach(c=>{
+    if(c.status==='cancel') return;
+    if(c.order_num) TP.byOrder[c.order_num]=c;
+    if(c.project_id!=null) TP.byProject[c.project_id]=c;
+  });
+}
+
+// ── Метка в журнале заказов ─────────────────────────────────────────────────
+function tpOrderBadge(num){
+  const c=TP.byOrder[num]; if(!c) return '';
+  const t = c.status==='shop' ? '🏭 Передан в производство' : c.status==='approved' ? '✔ Утверждено КТО' : '🛠 В разработке (КТО)';
+  return ' <span class="badge '+(TP_ST_BADGE[c.status]||'')+'" style="cursor:pointer" title="'+tpE(c.num+' · '+(TP_ST[c.status]||''))+'" onclick="event.stopPropagation();tpOpen('+c.id+')">'+t+'</span>';
+}
+function tpOrderInDev(num){ const c=TP.byOrder[num]; return !!c && ['new','dev','review'].includes(c.status); }
+
+// ── Страница раздела ────────────────────────────────────────────────────────
+async function tpOnShow(){
+  const box=document.getElementById('tp-body'); if(box) box.innerHTML='<div style="padding:24px;color:var(--text3)">Загрузка…</div>';
+  await tpLoad();
+  tpRender();
+}
+function tpDesigners(){ return [...new Set(TP.cards.map(c=>c.designer).filter(Boolean))].sort(); }
+function tpFiltered(){
+  const q=TP.fQ.trim().toLowerCase();
+  return TP.cards.filter(c=>{
+    if(c.status==='cancel' && TP.view==='board') return false;
+    if(TP.fDes && (c.designer||'')!==TP.fDes) return false;
+    if(TP.fLate && !tpLate(c)) return false;
+    if(q && ![c.num,c.title,c.customer,c.order_num,c.designer].join(' ').toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+function tpSrcLabel(c){
+  if(c.source==='project'){ const p=(typeof prjData!=='undefined'?prjData:[]).find(x=>String(x.id)===String(c.project_id)); return 'Проект '+(p&&p.num?p.num:'#'+c.project_id)+(c.order_num?' → заказ '+c.order_num:''); }
+  return 'Заказ '+(c.order_num||'');
+}
+function tpRender(){
+  const box=document.getElementById('tp-body'); if(!box) return;
+  const desSel=document.getElementById('tp-f-des');
+  if(desSel){ const v=TP.fDes; desSel.innerHTML='<option value="">Все конструкторы</option>'+tpDesigners().map(d=>'<option'+(d===v?' selected':'')+'>'+tpE(d)+'</option>').join(''); }
+  ['board','table'].forEach(v=>{ const b=document.getElementById('tp-v-'+v); if(b) b.classList.toggle('btn-primary',TP.view===v); });
+  if(TP.ok===false){
+    box.innerHTML='<div class="card" style="padding:18px;font-size:14px;line-height:1.6">Раздел «Техподготовка» ещё не включён в базе.<br>'+
+      '<span style="color:var(--text3);font-size:13px">Его включают один раз скриптом <b>2_vklyuchit.sql</b> из папки «tekhpodgotovka». До этого карты разработки создавать нельзя, остальная программа работает как раньше.</span></div>';
+    return;
+  }
+  if(TP.err){ box.innerHTML='<div class="card" style="padding:18px;color:var(--red)">Не удалось загрузить карты: '+tpE(TP.err)+'</div>'; return; }
+  const list=tpFiltered();
+  const cnt=document.getElementById('tp-count'); if(cnt) cnt.textContent='Карт: '+list.length+(TP.cards.length!==list.length?' из '+TP.cards.length:'');
+  if(TP.view==='board'){
+    box.innerHTML='<div class="kanban" style="min-height:420px">'+TP_COLS.map(st=>{
+      const cs=list.filter(c=>c.status===st);
+      return '<div class="kanban-col" style="min-width:240px;flex:1"><div class="kanban-col-header"><span class="kanban-col-title">'+TP_ST[st]+'</span><span class="badge '+TP_ST_BADGE[st]+'">'+cs.length+'</span></div>'+
+        (cs.length?cs.map(tpTile).join(''):'<div style="font-size:12px;color:var(--text3);padding:6px 2px">Пусто</div>')+'</div>';
+    }).join('')+'</div>';
+  } else {
+    box.innerHTML='<div class="card" style="padding:0;overflow:auto"><table class="data-table"><thead><tr><th>№</th><th>Документ</th><th>Изделие</th><th>Заказчик</th><th>Конструктор</th><th>Срок</th><th>Статус</th><th style="text-align:right">Деталей</th><th style="text-align:right">Плитных листов</th><th style="text-align:right">План. себестоимость</th></tr></thead><tbody>'+
+      (list.length?list.map(c=>{ const t=c.totals||{};
+        return '<tr style="cursor:pointer" onclick="tpOpen('+c.id+')"><td style="font-family:\'IBM Plex Mono\',monospace;color:var(--accent)">'+tpE(c.num)+'</td><td>'+tpE(tpSrcLabel(c))+'</td><td>'+tpE(c.title)+'</td><td>'+tpE(c.customer||'—')+'</td><td>'+tpE(c.designer||'—')+'</td>'+
+          '<td style="'+(tpLate(c)?'color:var(--red);font-weight:600':'')+'">'+tpDate(c.due_date)+'</td><td><span class="badge '+(TP_ST_BADGE[c.status]||'')+'">'+(TP_ST[c.status]||c.status)+'</span></td>'+
+          '<td style="text-align:right">'+tpFmt(t.parts||0,0)+'</td><td style="text-align:right">'+tpFmt(t.sheets||0,0)+'</td><td style="text-align:right">'+(t.cost?fmtCurrency(t.cost):'—')+'</td></tr>'; }).join('')
+        :'<tr><td colspan="10" style="padding:18px;color:var(--text3)">Карт нет. Нажмите «+ Новая карта» или «🛠 В КТО» в карточке заказа.</td></tr>')+'</tbody></table></div>';
+  }
+}
+function tpTile(c){
+  const t=c.totals||{}; const i=TP_COLS.indexOf(c.status);
+  return '<div class="card" style="padding:10px 12px;margin-bottom:8px;cursor:pointer" onclick="tpOpen('+c.id+')">'+
+    '<div style="display:flex;justify-content:space-between;gap:6px"><span style="font-family:\'IBM Plex Mono\',monospace;color:var(--accent);font-size:12px">'+tpE(c.num)+'</span>'+
+    '<span style="font-size:11px;'+(tpLate(c)?'color:var(--red);font-weight:600':'color:var(--text3)')+'">'+(c.due_date?'до '+tpDate(c.due_date):'')+'</span></div>'+
+    '<div style="font-size:13px;font-weight:600;margin:4px 0 2px">'+tpE(c.title||'—')+'</div>'+
+    '<div style="font-size:12px;color:var(--text3)">'+tpE(tpSrcLabel(c))+(c.customer?' · '+tpE(c.customer):'')+'</div>'+
+    '<div style="font-size:12px;color:var(--text2);margin-top:4px">👤 '+tpE(c.designer||'не назначен')+(t.parts?' · деталей '+tpFmt(t.parts,0):'')+'</div>'+
+    '<div style="display:flex;gap:4px;margin-top:6px" onclick="event.stopPropagation()">'+
+      (i>0?'<button class="btn btn-ghost btn-sm" style="padding:0 8px" title="Назад: '+TP_ST[TP_COLS[i-1]]+'" onclick="tpMove('+c.id+',\''+TP_COLS[i-1]+'\')">◀</button>':'')+
+      '<span style="flex:1"></span>'+
+      (i>=0&&i<TP_COLS.length-1?'<button class="btn btn-ghost btn-sm" style="padding:0 8px" title="Дальше: '+TP_ST[TP_COLS[i+1]]+'" onclick="tpMove('+c.id+',\''+TP_COLS[i+1]+'\')">▶</button>':'')+
+    '</div></div>';
+}
+
+// ── Смена статуса ───────────────────────────────────────────────────────────
+async function tpSetStatus(card, st){
+  const body={status:st};
+  if(st==='approved'){ body.approved_by=tpWho(); body.approved_at=new Date().toISOString(); }
+  if(st==='shop') body.sent_at=new Date().toISOString();
+  const r=await tpReq('tp_cards?id=eq.'+card.id,'PATCH',body);
+  Object.assign(card, (r&&r[0])||body);
+}
+async function tpMove(id, st){
+  const c=TP.cards.find(x=>x.id===id); if(!c) return;
+  if(st==='shop'){ await tpOpen(id); return tpSendToShop(); }
+  try{ await tpSetStatus(c, st); await tpLoad(); tpRender(); tpRefreshOrders(); }
+  catch(e){ alert('Не удалось сменить статус: '+e.message); }
+}
+function tpRefreshOrders(){ try{ if(document.getElementById('page-sales')&&typeof renderOrders==='function') renderOrders(); }catch(e){} }
+
+// ── Новая карта ─────────────────────────────────────────────────────────────
+function tpEnsureNewModal(){
+  if(document.getElementById('tpNewModal')) return;
+  const d=document.createElement('div'); d.className='modal-overlay'; d.id='tpNewModal';
+  d.innerHTML='<div class="modal" style="max-width:520px"><div class="modal-header"><div class="modal-title">Новая карта разработки</div><button class="modal-close" onclick="closeModal(\'tpNewModal\')">✕</button></div>'+
+    '<div style="display:flex;gap:16px;margin-bottom:12px;font-size:13px"><label><input type="radio" name="tp-src" value="order" checked onchange="tpNewSrc()"> Полученный заказ</label><label><input type="radio" name="tp-src" value="project" onchange="tpNewSrc()"> Проект</label></div>'+
+    '<div id="tp-new-order"><div class="form-label">Номер заказа</div><input id="tp-new-num" list="tp-new-orders" placeholder="Например, НФНФ-000736 или 736" style="width:100%"><datalist id="tp-new-orders"></datalist></div>'+
+    '<div id="tp-new-project" style="display:none"><div class="form-label">Проект</div><select id="tp-new-prj" style="width:100%"></select></div>'+
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px"><div><div class="form-label">Конструктор КТО</div><input id="tp-new-des" list="tp-people" style="width:100%"></div>'+
+    '<div><div class="form-label">Срок разработки</div><input id="tp-new-due" type="date" style="width:100%"></div></div>'+
+    '<datalist id="tp-people"></datalist>'+
+    '<div id="tp-new-err" style="color:var(--red);font-size:13px;min-height:18px;margin-top:8px"></div>'+
+    '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px"><button class="btn btn-ghost" onclick="closeModal(\'tpNewModal\')">Отмена</button><button class="btn btn-primary" id="tp-new-go" onclick="tpCreate()">Создать карту</button></div></div>';
+  document.body.appendChild(d);
+}
+function tpPeopleList(){
+  const s=new Set(); (typeof employeesData!=='undefined'?employeesData:[]).forEach(e=>{ if(e&&e.name) s.add(e.name); });
+  TP.cards.forEach(c=>{ if(c.designer) s.add(c.designer); });
+  return [...s].sort();
+}
+function tpNewSrc(){
+  const src=(document.querySelector('input[name="tp-src"]:checked')||{}).value||'order';
+  document.getElementById('tp-new-order').style.display=src==='order'?'':'none';
+  document.getElementById('tp-new-project').style.display=src==='project'?'':'none';
+}
+async function tpNew(pre){
+  if(TP.ok===null && !TP.err) await tpLoad();
+  if(TP.ok===false){ alert('Раздел «Техподготовка» ещё не включён в базе (скрипт 2_vklyuchit.sql).'); return; }
+  tpEnsureNewModal();
+  if((typeof ordersData==='undefined'||!ordersData.length) && typeof loadOrdersFromDB==='function'){ try{ await loadOrdersFromDB(); }catch(e){} }
+  if(typeof loadProjects==='function' && (typeof prjData==='undefined'||!prjData.length)){ try{ await loadProjects(); }catch(e){} }
+  if((typeof employeesData==='undefined'||!employeesData.length) && typeof loadStaffFromDB==='function'){ try{ await loadStaffFromDB(); }catch(e){} }
+  const ords=(ordersData||[]).filter(o=>o.status!=='done' && !TP.byOrder[o.num]);
+  document.getElementById('tp-new-orders').innerHTML=ords.slice(0,800).map(o=>'<option value="'+tpE(o.num)+'">'+tpE((o.customer||'')+' · '+((o.items||[])[0]||{}).name||'')+'</option>').join('');
+  const prjs=(typeof prjData!=='undefined'?prjData:[]).filter(p=>p.status!=='closed' && !TP.byProject[p.id]);
+  document.getElementById('tp-new-prj').innerHTML=prjs.length?prjs.map(p=>'<option value="'+p.id+'">'+tpE((p.num||'')+' · '+(p.title||'')+(p.customer_name?' · '+p.customer_name:''))+'</option>').join(''):'<option value="">Нет проектов без карты</option>';
+  document.getElementById('tp-people').innerHTML=tpPeopleList().map(n=>'<option value="'+tpE(n)+'">').join('');
+  document.getElementById('tp-new-err').textContent='';
+  document.getElementById('tp-new-des').value='';
+  document.getElementById('tp-new-due').value='';
+  document.getElementById('tp-new-num').value=(pre&&pre.order)||'';
+  const src=(pre&&pre.project!=null)?'project':'order';
+  document.querySelectorAll('input[name="tp-src"]').forEach(r=>{ r.checked=(r.value===src); });
+  if(pre&&pre.project!=null) document.getElementById('tp-new-prj').value=String(pre.project);
+  tpNewSrc();
+  showModal('tpNewModal');
+}
+function tpItemsFromOrder(o){
+  return (o.items||[]).map((it,i)=>({idx:i, name:it.name||'', qty:+it.qty||1, category:it.category||'', attrs:it.attributes||it.attrs||null}));
+}
+function tpItemsFromProject(p){
+  const cs=(typeof prjCalcs!=='undefined'?prjCalcs:[]).filter(c=>String(c.project_id)===String(p.id)).sort((a,b)=>(a.version||0)-(b.version||0));
+  const cur=cs[cs.length-1]; const items=(cur&&cur.items)||[];
+  return items.map((it,i)=>({idx:i, name:it.name||'', qty:+it.qty||1, category:it.category||'', attrs:it.attrs||null}));
+}
+async function tpCreate(){
+  const err=document.getElementById('tp-new-err'); err.textContent='';
+  const src=(document.querySelector('input[name="tp-src"]:checked')||{}).value||'order';
+  const des=document.getElementById('tp-new-des').value.trim();
+  const due=document.getElementById('tp-new-due').value||null;
+  let rec={source:src, designer:des||null, due_date:due, status:'new', created_by:tpWho(), params:{sheet_l:2800, sheet_w:2070, waste:15, prices:{}, edge_prices:{}, hw_prices:{}}, totals:{}};
+  if(src==='order'){
+    const q=document.getElementById('tp-new-num').value.trim();
+    const o=(typeof findOrderBySearchNum==='function'?findOrderBySearchNum(q):null)||(ordersData||[]).find(x=>x.num===q);
+    if(!o){ err.textContent='Заказ «'+q+'» не найден.'; return; }
+    if(TP.byOrder[o.num]){ err.textContent='По заказу '+o.num+' уже есть карта '+TP.byOrder[o.num].num+'.'; return; }
+    rec.order_num=o.num; rec.items=tpItemsFromOrder(o); rec.customer=o.salonClientName||o.customer||'';
+    rec.title=(rec.items[0]?rec.items[0].name:'')+(rec.items.length>1?' и ещё '+(rec.items.length-1):'');
+  } else {
+    const id=document.getElementById('tp-new-prj').value; const p=(prjData||[]).find(x=>String(x.id)===String(id));
+    if(!p){ err.textContent='Выберите проект.'; return; }
+    rec.project_id=p.id; rec.order_num=p.order_num||null; rec.items=tpItemsFromProject(p); rec.customer=p.customer_name||'';
+    rec.title=p.title||((rec.items[0]||{}).name)||p.num||'';
+  }
+  const btn=document.getElementById('tp-new-go'); btn.disabled=true;
+  try{
+    const r=await tpReq('tp_cards','POST',rec);
+    closeModal('tpNewModal'); await tpLoad(); tpRender(); tpRefreshOrders(); tpUpdateOrderBtn();
+    if(r&&r[0]) tpOpen(r[0].id);
+  }catch(e){ err.textContent=e.message==='__notable__'?'Раздел ещё не включён в базе.':e.message; }
+  btn.disabled=false;
+}
+function tpFromOrderModal(){
+  const num=window._editingOrderNum; if(!num) return;
+  const c=TP.byOrder[num];
+  if(c){ closeModal('editOrderModal'); return tpOpen(c.id); }
+  return tpNew({order:num});
+}
+function tpFromProject(id){
+  const c=TP.byProject[id];
+  try{ const m=document.getElementById('prjModal'); if(m) m.classList.remove('open'); }catch(e){}
+  return c ? tpOpen(c.id) : tpNew({project:id});
+}
+async function tpUpdateOrderBtn(){
+  const b=document.getElementById('eo-tp-btn'); if(!b) return;
+  if(tpIsClient()){ b.style.display='none'; return; }
+  if(TP.ok===null && !TP.err) await tpLoad();
+  if(TP.ok===false){ b.style.display='none'; return; }
+  b.style.display='';
+  const c=TP.byOrder[window._editingOrderNum];
+  b.textContent=c ? '🛠 '+c.num+' · '+(TP_ST[c.status]||'') : '🛠 Передать в КТО';
+  b.title=c ? 'Открыть карту разработки' : 'Создать карту разработки для отдела КТО';
+}
+
+// ── Карта разработки (редактор) ─────────────────────────────────────────────
+function tpEnsureEditor(){
+  if(document.getElementById('tpCardModal')) return;
+  const d=document.createElement('div'); d.className='modal-overlay'; d.id='tpCardModal';
+  d.innerHTML='<div class="modal" style="max-width:1180px;width:97vw"><div class="modal-header"><div class="modal-title">Карта разработки <span id="tp-c-num" style="color:var(--accent);font-family:\'IBM Plex Mono\',monospace"></span> <span id="tp-c-st"></span></div>'+
+    '<button class="btn btn-ghost btn-sm" style="margin-left:auto;margin-right:8px" onclick="tpHist()">🕘 История</button><button class="modal-close" onclick="tpClose()">✕</button></div><div id="tp-c-body"></div></div>';
+  document.body.appendChild(d);
+}
+async function tpOpen(id){
+  if(TP.ok===null && !TP.err) await tpLoad();
+  let c=TP.cards.find(x=>x.id===id);
+  if(!c){ await tpLoad(); c=TP.cards.find(x=>x.id===id); }
+  if(!c){ alert('Карта не найдена.'); return; }
+  tpEnsureEditor();
+  TP.cur=JSON.parse(JSON.stringify(c)); TP.cur.params=Object.assign({sheet_l:2800,sheet_w:2070,waste:15,prices:{},edge_prices:{},hw_prices:{}}, TP.cur.params||{});
+  TP.item=0; TP.dirty=false;
+  document.getElementById('tp-c-body').innerHTML='<div style="padding:20px;color:var(--text3)">Загрузка…</div>';
+  showModal('tpCardModal');
+  try{
+    const [p,o]=await Promise.all([tpReq('tp_parts?card_id=eq.'+id+'&order=item_idx,line_no,id'), tpReq('tp_ops?card_id=eq.'+id+'&order=item_idx,line_no,id')]);
+    TP.parts=p||[]; TP.ops=o||[];
+  }catch(e){ document.getElementById('tp-c-body').innerHTML='<div style="padding:20px;color:var(--red)">'+tpE(e.message)+'</div>'; return; }
+  if(!_wsLoaded && typeof wsLoadWorkshops==='function'){ try{ await wsLoadWorkshops(); }catch(e){} }
+  if(typeof prLoad==='function'){ try{ await prLoad(); }catch(e){} }
+  if(typeof techCardsData!=='undefined' && !techCardsData.length){ try{ techCardsData=await sbFetchAllPages('tech_cards','select=*')||[]; }catch(e){} }
+  tpEdRender();
+}
+function tpClose(){
+  if(TP.dirty && !confirm('Есть несохранённые изменения. Закрыть без сохранения?')) return;
+  TP.dirty=false; closeModal('tpCardModal');
+}
+function tpHist(){ const c=TP.cur; if(c && typeof erpHistOpen==='function') erpHistOpen('tp', String(c.id), 'карта '+c.num); }
+function tpItems(){ const it=(TP.cur&&TP.cur.items)||[]; return it.length?it:[{idx:0,name:TP.cur.title||'Изделие',qty:1}]; }
+function tpItemOf(idx){ return tpItems().find(x=>x.idx===idx)||{idx, name:'Изделие', qty:1}; }
+function tpCanEdit(){ return TP.cur && !['shop','cancel'].includes(TP.cur.status); }
+
+function tpEdRender(){
+  const c=TP.cur; if(!c) return;
+  document.getElementById('tp-c-num').textContent=c.num||'';
+  document.getElementById('tp-c-st').innerHTML='<span class="badge '+(TP_ST_BADGE[c.status]||'')+'">'+(TP_ST[c.status]||c.status)+'</span>';
+  const ro=!tpCanEdit(); const dis=ro?' disabled':'';
+  const items=tpItems(); if(!items.some(x=>x.idx===TP.item)) TP.item=items[0].idx;
+  const srcLink = c.source==='project'
+    ? '<a href="javascript:void(0)" onclick="tpOpenSource()">'+tpE(tpSrcLabel(c))+'</a>'
+    : '<a href="javascript:void(0)" onclick="tpOpenSource()">'+tpE(tpSrcLabel(c))+'</a>';
+  let h='<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;font-size:13px;margin-bottom:10px">'+
+    '<div><div class="form-label">Документ</div>'+srcLink+(c.customer?'<div style="color:var(--text3);font-size:12px">'+tpE(c.customer)+'</div>':'')+'</div>'+
+    '<div><div class="form-label">Конструктор КТО</div><input id="tp-c-des" list="tp-people" value="'+tpE(c.designer||'')+'" style="width:100%" onchange="TP.cur.designer=this.value.trim();TP.dirty=true"'+dis+'><datalist id="tp-people">'+tpPeopleList().map(n=>'<option value="'+tpE(n)+'">').join('')+'</datalist></div>'+
+    '<div><div class="form-label">Срок разработки</div><input type="date" value="'+tpE(c.due_date||'')+'" style="width:100%" onchange="TP.cur.due_date=this.value||null;TP.dirty=true"'+dis+'></div>'+
+    '<div><div class="form-label">Примечание</div><input value="'+tpE(c.note||'')+'" style="width:100%" onchange="TP.cur.note=this.value;TP.dirty=true"'+dis+'></div></div>';
+  // Изделия
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><span style="font-size:12px;color:var(--text3)">Изделия:</span>'+
+    items.map(it=>{ const np=TP.parts.filter(p=>p.item_idx===it.idx&&p.kind==='part').length, no=TP.ops.filter(o=>o.item_idx===it.idx).length;
+      return '<button class="btn btn-sm '+(it.idx===TP.item?'btn-primary':'btn-ghost')+'" onclick="tpPickItem('+it.idx+')">'+tpE(it.name||'Изделие')+' ×'+tpFmt(it.qty,2)+' <span style="opacity:.7;font-size:11px">('+np+' дет., '+no+' оп.)</span></button>'; }).join('')+
+    (c.source==='order'&&!ro?'<button class="btn btn-ghost btn-sm" title="Подтянуть изделия из заказа заново (детали и маршрут сохраняются)" onclick="tpResyncItems()">↻ из заказа</button>':'')+'</div>';
+  const it=tpItemOf(TP.item);
+  const parts=TP.parts.filter(p=>p.item_idx===TP.item&&p.kind==='part');
+  const hws=TP.parts.filter(p=>p.item_idx===TP.item&&p.kind==='hw');
+  const ops=TP.ops.filter(o=>o.item_idx===TP.item);
+  const inp=(tbl,row,f,v,w,type,extra)=>'<input'+(type?' type="'+type+'"':'')+' value="'+tpE(v==null?'':v)+'" style="width:'+w+';font-size:12px;padding:3px 5px" onchange="tpSet(\''+tbl+'\','+row+',\''+f+'\',this.value)"'+(extra||'')+dis+'>';
+  // Детали
+  h+='<div class="card" style="padding:10px 12px;margin-bottom:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:13px">Детали</b><span style="font-size:12px;color:var(--text3)">на 1 изделие, размеры в мм; кромка: сколько сторон по длине и по ширине (0, 1 или 2)</span><span style="flex:1"></span>'+
+    (ro?'':'<button class="btn btn-ghost btn-sm" onclick="tpAddPart(\'part\')">+ Деталь</button><label class="btn btn-ghost btn-sm" style="cursor:pointer" title="CSV из Базис-Мебельщик, PRO100 или Excel: наименование; материал; длина; ширина; толщина; кол-во; кромка">⤓ Импорт CSV<input type="file" accept=".csv,.txt" style="display:none" onchange="tpImportCsv(this)"></label>')+'</div>'+
+    '<div style="overflow:auto"><table class="data-table" style="font-size:12px"><thead><tr><th>#</th><th>Деталь</th><th>Материал</th><th>Длина</th><th>Ширина</th><th>Толщ.</th><th>Кол-во</th><th>Кромка Д</th><th>Кромка Ш</th><th>Материал кромки</th><th>Текстура</th><th>Примечание</th><th></th></tr></thead><tbody>'+
+    (parts.length?parts.map((p,i)=>{ const r=TP.parts.indexOf(p);
+      return '<tr><td>'+(i+1)+'</td><td>'+inp('parts',r,'name',p.name,'140px')+'</td><td>'+inp('parts',r,'material',p.material,'130px','',' list="tp-mats"')+'</td><td>'+inp('parts',r,'len',p.len,'64px','number')+'</td><td>'+inp('parts',r,'wid',p.wid,'64px','number')+'</td><td>'+inp('parts',r,'thk',p.thk,'48px','number')+'</td><td>'+inp('parts',r,'qty',p.qty,'50px','number')+'</td>'+
+        '<td>'+inp('parts',r,'edge_l',p.edge_l,'40px','number',' min="0" max="2"')+'</td><td>'+inp('parts',r,'edge_w',p.edge_w,'40px','number',' min="0" max="2"')+'</td><td>'+inp('parts',r,'edge_mat',p.edge_mat,'110px','',' list="tp-edges"')+'</td>'+
+        '<td style="text-align:center"><input type="checkbox"'+(p.grain?' checked':'')+' onchange="tpSet(\'parts\','+r+',\'grain\',this.checked)"'+dis+'></td><td>'+inp('parts',r,'note',p.note,'110px')+'</td>'+
+        '<td>'+(ro?'':'<button class="btn btn-ghost btn-sm" style="padding:0 5px" title="Копия" onclick="tpDupRow(\'parts\','+r+')">⧉</button><button class="btn btn-ghost btn-sm" style="padding:0 5px" onclick="tpDelRow(\'parts\','+r+')">✕</button>')+'</td></tr>'; }).join('')
+      :'<tr><td colspan="13" style="color:var(--text3);padding:10px">Деталей пока нет.</td></tr>')+'</tbody></table></div>'+
+    '<datalist id="tp-mats">'+[...new Set(TP.parts.map(p=>p.material).filter(Boolean))].map(m=>'<option value="'+tpE(m)+'">').join('')+'</datalist>'+
+    '<datalist id="tp-edges">'+[...new Set(TP.parts.map(p=>p.edge_mat).filter(Boolean))].map(m=>'<option value="'+tpE(m)+'">').join('')+'</datalist></div>';
+  // Фурнитура
+  h+='<div class="card" style="padding:10px 12px;margin-bottom:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:13px">Фурнитура и комплектующие</b><span style="font-size:12px;color:var(--text3)">на 1 изделие</span><span style="flex:1"></span>'+(ro?'':'<button class="btn btn-ghost btn-sm" onclick="tpAddPart(\'hw\')">+ Позиция</button>')+'</div>'+
+    '<table class="data-table" style="font-size:12px"><thead><tr><th>Наименование</th><th>Кол-во</th><th>Ед.</th><th>Примечание</th><th></th></tr></thead><tbody>'+
+    (hws.length?hws.map(p=>{ const r=TP.parts.indexOf(p);
+      return '<tr><td>'+inp('parts',r,'name',p.name,'260px')+'</td><td>'+inp('parts',r,'qty',p.qty,'60px','number')+'</td><td>'+inp('parts',r,'unit',p.unit||'шт','50px')+'</td><td>'+inp('parts',r,'note',p.note,'200px')+'</td><td>'+(ro?'':'<button class="btn btn-ghost btn-sm" style="padding:0 5px" onclick="tpDelRow(\'parts\','+r+')">✕</button>')+'</td></tr>'; }).join('')
+      :'<tr><td colspan="5" style="color:var(--text3);padding:10px">Нет позиций.</td></tr>')+'</tbody></table></div>';
+  // Маршрут
+  const wsOpts=(typeof PIECE_WORKSHOPS!=='undefined'?PIECE_WORKSHOPS:[]);
+  h+='<div class="card" style="padding:10px 12px;margin-bottom:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:13px">Маршрут: этапы и исполнители</b><span style="font-size:12px;color:var(--text3)">расценка за 1 изделие</span><span style="flex:1"></span>'+
+    (ro?'':'<button class="btn btn-ghost btn-sm" onclick="tpOpsFromTc()" title="Этапы, цеха, исполнители и расценки из тех. карты изделия">⚙ Из тех. карты</button><button class="btn btn-ghost btn-sm" onclick="tpAddOp()">+ Этап</button>')+'</div>'+
+    '<table class="data-table" style="font-size:12px"><thead><tr><th>#</th><th>Операция</th><th>Цех</th><th>Исполнитель</th><th>Норма, мин</th><th>Расценка, ₸</th><th>Примечание</th><th></th></tr></thead><tbody>'+
+    (ops.length?ops.map((o,i)=>{ const r=TP.ops.indexOf(o); const mem=((((typeof _wsMeta!=='undefined'?_wsMeta:{})||{})[o.workshop]||{}).members)||[];
+      return '<tr><td>'+(i+1)+'</td><td>'+inp('ops',r,'operation',o.operation,'170px','',' list="tp-opnames"')+'</td>'+
+        '<td><select style="font-size:12px" onchange="tpSet(\'ops\','+r+',\'workshop\',this.value)"'+dis+'><option value="">—</option>'+wsOpts.map(w=>'<option value="'+tpE(w.id)+'"'+(w.id===o.workshop?' selected':'')+'>'+tpE((w.icon||'')+' '+w.name)+'</option>').join('')+'</select></td>'+
+        '<td>'+inp('ops',r,'worker',o.worker,'150px','',' list="tp-mem-'+r+'"')+'<datalist id="tp-mem-'+r+'">'+mem.map(m=>'<option value="'+tpE(typeof m==='string'?m:(m&&m.name)||'')+'">').join('')+'</datalist></td>'+
+        '<td>'+inp('ops',r,'norm_min',o.norm_min,'64px','number')+'</td><td>'+inp('ops',r,'rate',o.rate,'80px','number')+'</td><td>'+inp('ops',r,'note',o.note,'130px')+'</td>'+
+        '<td>'+(ro?'':'<button class="btn btn-ghost btn-sm" style="padding:0 5px" title="Выше" onclick="tpOpUp('+r+')">▲</button><button class="btn btn-ghost btn-sm" style="padding:0 5px" onclick="tpDelRow(\'ops\','+r+')">✕</button>')+'</td></tr>'; }).join('')
+      :'<tr><td colspan="8" style="color:var(--text3);padding:10px">Этапов пока нет. «⚙ Из тех. карты» заполнит их по тех. карте изделия.</td></tr>')+'</tbody></table>'+
+    '<datalist id="tp-opnames">'+(typeof wsAllOpNames==='function'?wsAllOpNames():[]).map(n=>'<option value="'+tpE(n)+'">').join('')+'</datalist></div>';
+  // Итоги
+  h+='<div id="tp-totals"></div>';
+  // Кнопки
+  const st=c.status;
+  h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">'+
+    (st!=='cancel'?'<button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="tpCancel()">Отменить карту</button>':'')+
+    '<button class="btn btn-ghost btn-sm" onclick="tpPrint()">🖨 Печать</button><span style="flex:1"></span>'+
+    (ro?'':'<button class="btn btn-ghost" onclick="tpSave()">💾 Сохранить</button>')+
+    (st==='new'?'<button class="btn btn-primary" onclick="tpSaveAnd(\'dev\')">Взять в работу</button>':'')+
+    (st==='dev'?'<button class="btn btn-primary" onclick="tpSaveAnd(\'review\')">На проверку</button>':'')+
+    (st==='review'?'<button class="btn btn-ghost" onclick="tpSaveAnd(\'dev\')">Вернуть в работу</button><button class="btn btn-primary" onclick="tpSaveAnd(\'approved\')">✔ Утвердить</button>':'')+
+    (st==='approved'?'<button class="btn btn-ghost" onclick="tpSaveAnd(\'dev\')">Вернуть в работу</button><button class="btn btn-primary" onclick="tpSendToShop()">🏭 Передать в цех</button>':'')+
+    (st==='cancel'?'<button class="btn btn-ghost" onclick="tpRestore()">Вернуть карту</button>':'')+
+    '</div>';
+  if(c.approved_by) h+='<div style="font-size:12px;color:var(--text3);margin-top:6px">Утвердил: '+tpE(c.approved_by)+(c.approved_at?' · '+new Date(c.approved_at).toLocaleString('ru-RU'):'')+(c.sent_at?' · передано в цех '+new Date(c.sent_at).toLocaleString('ru-RU'):'')+'</div>';
+  document.getElementById('tp-c-body').innerHTML=h;
+  tpRenderTotals();
+}
+function tpPickItem(idx){ TP.item=idx; tpEdRender(); }
+function tpSet(tbl, r, f, v){
+  const row=(tbl==='ops'?TP.ops:TP.parts)[r]; if(!row) return;
+  if(['len','wid','thk','qty','norm_min','rate'].includes(f)) v = v===''?null:tpN(v);
+  else if(f==='edge_l'||f==='edge_w'){ v=Math.max(0,Math.min(2,Math.round(tpN(v)))); }
+  else if(f==='grain') v=!!v;
+  else v=String(v).trim();
+  row[f]=v; TP.dirty=true;
+  if(tbl==='ops' && f==='workshop'){ tpEdRender(); return; }
+  if(tbl==='ops' && f==='operation' && v){
+    if(!row.workshop && typeof wsGuessByOp==='function') row.workshop=wsGuessByOp(v)||'';
+    const it=tpItemOf(row.item_idx); const rate=(typeof prRateFor==='function')?prRateFor(v,it.name,it.category):null;
+    if(rate!=null && !row.rate) row.rate=rate;
+    tpEdRender(); return;
+  }
+  tpRenderTotals();
+}
+function tpAddPart(kind){
+  const n=TP.parts.filter(p=>p.item_idx===TP.item).length;
+  TP.parts.push({item_idx:TP.item, line_no:n+1, kind, name:'', material:'', len:null, wid:null, thk:kind==='part'?16:null, qty:1, unit:kind==='hw'?'шт':null, edge_l:0, edge_w:0, edge_mat:'', grain:false, note:''});
+  TP.dirty=true; tpEdRender();
+}
+function tpAddOp(){ TP.ops.push({item_idx:TP.item, line_no:TP.ops.filter(o=>o.item_idx===TP.item).length+1, operation:'', workshop:'', worker:'', norm_min:null, rate:null, note:''}); TP.dirty=true; tpEdRender(); }
+function tpDelRow(tbl, r){ (tbl==='ops'?TP.ops:TP.parts).splice(r,1); TP.dirty=true; tpEdRender(); }
+function tpDupRow(tbl, r){ const a=(tbl==='ops'?TP.ops:TP.parts); const x=Object.assign({},a[r]); delete x.id; a.splice(r+1,0,x); TP.dirty=true; tpEdRender(); }
+function tpOpUp(r){
+  const a=TP.ops; const me=a[r]; let j=r-1; while(j>=0 && a[j].item_idx!==me.item_idx) j--; if(j<0) return;
+  a[r]=a[j]; a[j]=me; TP.dirty=true; tpEdRender();
+}
+function tpOpsFromTc(){
+  const it=tpItemOf(TP.item);
+  const tc=(typeof sfResolveTc==='function')?sfResolveTc({name:it.name, category:it.category}):null;
+  if(!tc){ alert('Для изделия «'+(it.name||'')+'» тех. карта не найдена. Её можно назначить в разделе «Тех. карты».'); return; }
+  const have=TP.ops.filter(o=>o.item_idx===TP.item).length;
+  if(have && !confirm('В маршруте уже есть этапы ('+have+'). Заменить их этапами тех. карты «'+(tc.name||tc.link_key)+'»?')) return;
+  TP.ops=TP.ops.filter(o=>o.item_idx!==TP.item);
+  (tc.stages||[]).forEach((t,i)=>{
+    const rate=(typeof prRateFor==='function')?prRateFor(t.name,it.name,it.category):null;
+    TP.ops.push({item_idx:TP.item, line_no:i+1, operation:t.name||'', workshop:t.workshop||((typeof wsGuessByOp==='function')?wsGuessByOp(t.name)||'':''),
+      worker:t.responsible||'', norm_min:null, rate:rate!=null?rate:(+t.rate||0), note:''});
+  });
+  TP.dirty=true; tpEdRender();
+}
+// Импорт CSV: ; , или табуляция; первая строка — заголовки (по-русски или по-английски), иначе порядок колонок
+function tpImportCsv(inp){
+  const f=inp.files&&inp.files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=function(){
+    let txt=String(rd.result||''); if(txt.indexOf('\uFFFD')>=0 && !rd._cp){ rd._cp=1; rd.readAsText(f,'windows-1251'); return; }
+    const rows=tpParseCsv(txt); inp.value='';
+    if(!rows.length){ alert('В файле нет строк.'); return; }
+    const parts=tpCsvToParts(rows);
+    if(!parts.length){ alert('Не удалось распознать детали. Нужны колонки: наименование, материал, длина, ширина, толщина, количество.'); return; }
+    const have=TP.parts.filter(p=>p.item_idx===TP.item&&p.kind==='part').length;
+    const replace = have ? confirm('Заменить '+have+' деталей изделия на '+parts.length+' из файла? «Отмена» — добавить к имеющимся.') : false;
+    if(replace) TP.parts=TP.parts.filter(p=>!(p.item_idx===TP.item&&p.kind==='part'));
+    parts.forEach(p=>{ p.item_idx=TP.item; TP.parts.push(p); });
+    TP.dirty=true; tpEdRender();
+  };
+  rd.readAsText(f,'utf-8');
+}
+function tpParseCsv(txt){
+  const lines=txt.replace(/\r/g,'').split('\n').filter(l=>l.trim());
+  if(!lines.length) return [];
+  const sep=[';','\t',','].map(s=>[s,(lines[0].match(new RegExp(s==='\t'?'\t':'\\'+s,'g'))||[]).length]).sort((a,b)=>b[1]-a[1])[0][0];
+  return lines.map(l=>{ const out=[]; let cur='', q=false;
+    for(let i=0;i<l.length;i++){ const ch=l[i];
+      if(ch==='"'){ if(q && l[i+1]==='"'){ cur+='"'; i++; } else q=!q; }
+      else if(ch===sep && !q){ out.push(cur.trim()); cur=''; } else cur+=ch; }
+    out.push(cur.trim()); return out; });
+}
+function tpCsvToParts(rows){
+  const H=rows[0].map(h=>h.toLowerCase());
+  const find=(...keys)=>H.findIndex(h=>keys.some(k=>h.includes(k)));
+  let idx={name:find('наимен','деталь','name','назв'), material:find('матер','material','плита','декор'), len:find('длин','length','дл.'), wid:find('шир','width'),
+           thk:find('толщ','thick'), qty:find('кол','qty','шт','count'), edge:find('кром','edge'), note:find('прим','note')};
+  let body=rows.slice(1);
+  if(idx.len<0 || idx.wid<0){ idx={name:0,material:1,len:2,wid:3,thk:4,qty:5,edge:6,note:7}; body=rows.filter(r=>tpN(r[2])>0); }
+  return body.map((r,i)=>{
+    const g=k=>idx[k]>=0?(r[idx[k]]||''):'';
+    let el=0, ew=0; const e=g('edge');
+    if(e){ const m=String(e).match(/(\d)\s*[^\d]+\s*(\d)/); if(m){ el=Math.min(2,+m[1]); ew=Math.min(2,+m[2]); } else if(tpN(e)>0){ el=Math.min(2,tpN(e)); } }
+    return {line_no:i+1, kind:'part', name:g('name'), material:g('material'), len:tpN(g('len'))||null, wid:tpN(g('wid'))||null, thk:tpN(g('thk'))||null,
+            qty:tpN(g('qty'))||1, unit:null, edge_l:el, edge_w:ew, edge_mat:'', grain:false, note:g('note')};
+  }).filter(p=>p.len && p.wid);
+}
+function tpResyncItems(){
+  const c=TP.cur; const o=(ordersData||[]).find(x=>x.num===c.order_num);
+  if(!o){ alert('Заказ '+c.order_num+' не загружен.'); return; }
+  c.items=tpItemsFromOrder(o); TP.dirty=true; tpEdRender();
+}
+
+// ── Итоги: детали, площадь, листы, кромка, трудоёмкость, плановая себестоимость ──
+function tpCalc(){
+  const c=TP.cur, P=c.params||{};
+  const sheet=(tpN(P.sheet_l)||2800)*(tpN(P.sheet_w)||2070)/1e6, waste=Math.min(90,Math.max(0,tpN(P.waste)))/100;
+  const mats={}, edges={}, hw={}; let parts=0, normMin=0, wages=0;
+  tpItems().forEach(it=>{
+    const q=+it.qty||1;
+    TP.parts.filter(p=>p.item_idx===it.idx).forEach(p=>{
+      const n=(+p.qty||0)*q;
+      if(p.kind==='hw'){ const k=(p.name||'—')+'|'+(p.unit||'шт'); hw[k]=(hw[k]||0)+n; return; }
+      parts+=n;
+      const area=(+p.len||0)*(+p.wid||0)/1e6*n; const m=p.material||'Без материала';
+      mats[m]=(mats[m]||0)+area;
+      const el=((+p.edge_l||0)*(+p.len||0)+(+p.edge_w||0)*(+p.wid||0))/1000*n;
+      if(el>0){ const em=p.edge_mat||'Кромка'; edges[em]=(edges[em]||0)+el; }
+    });
+    TP.ops.filter(o=>o.item_idx===it.idx).forEach(o=>{ normMin+=(+o.norm_min||0)*q; wages+=(+o.rate||0)*q; });
+  });
+  let sheets=0, matCost=0, edgeCost=0, hwCost=0;
+  const matRows=Object.keys(mats).sort().map(m=>{ const s=sheet>0?Math.ceil(mats[m]/(sheet*(1-waste))-1e-9):0; sheets+=s; const pr=tpN((P.prices||{})[m]); matCost+=s*pr; return {m, area:mats[m], sheets:s, price:pr}; });
+  const edgeRows=Object.keys(edges).sort().map(m=>{ const len=edges[m]*1.1; const pr=tpN((P.edge_prices||{})[m]); edgeCost+=len*pr; return {m, len, price:pr}; });
+  const hwRows=Object.keys(hw).sort().map(k=>{ const [n,u]=k.split('|'); const pr=tpN((P.hw_prices||{})[n]); hwCost+=hw[k]*pr; return {n, u, qty:hw[k], price:pr}; });
+  const cost=matCost+edgeCost+hwCost+wages;
+  return {parts, matRows, edgeRows, hwRows, sheets, normMin, wages, matCost, edgeCost, hwCost, cost,
+    totals:{parts:Math.round(parts), sheets, edge_m:Math.round(edgeRows.reduce((a,r)=>a+r.len,0)*10)/10, hw:hwRows.length, norm_h:Math.round(normMin/6)/10, wages:Math.round(wages), cost:Math.round(cost)}};
+}
+function tpRenderTotals(){
+  const el=document.getElementById('tp-totals'); if(!el) return;
+  const r=tpCalc(), P=TP.cur.params, ro=!tpCanEdit(), dis=ro?' disabled':'';
+  const pin=(grp,key,v)=>'<input type="number" value="'+tpE(v||'')+'" placeholder="цена" style="width:90px;font-size:12px;padding:2px 4px" onchange="tpSetPrice(\''+grp+'\',\''+tpE(String(key).replace(/'/g,"\\'"))+'\',this.value)"'+dis+'>';
+  el.innerHTML='<div class="card" style="padding:10px 12px"><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><b style="font-size:13px">Итоги по карте</b>'+
+    '<span style="font-size:12px;color:var(--text3)">Лист</span><input type="number" value="'+tpE(P.sheet_l)+'" style="width:64px;font-size:12px" onchange="TP.cur.params.sheet_l=tpN(this.value);TP.dirty=true;tpRenderTotals()"'+dis+'>×<input type="number" value="'+tpE(P.sheet_w)+'" style="width:64px;font-size:12px" onchange="TP.cur.params.sheet_w=tpN(this.value);TP.dirty=true;tpRenderTotals()"'+dis+'><span style="font-size:12px;color:var(--text3)">мм, отход</span><input type="number" value="'+tpE(P.waste)+'" style="width:50px;font-size:12px" onchange="TP.cur.params.waste=tpN(this.value);TP.dirty=true;tpRenderTotals()"'+dis+'><span style="font-size:12px;color:var(--text3)">%</span></div>'+
+    '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:10px">'+
+      [['Деталей',tpFmt(r.parts,0)],['Листов плиты',tpFmt(r.sheets,0)],['Кромки, м',tpFmt(r.totals.edge_m,1)],['Трудоёмкость, ч',tpFmt(r.totals.norm_h,1)],['Сдельно по маршруту',fmtCurrency(r.wages)]]
+      .map(x=>'<div style="background:var(--bg3);border-radius:8px;padding:8px 10px"><div style="font-size:11px;color:var(--text3)">'+x[0]+'</div><div style="font-size:16px;font-weight:600">'+x[1]+'</div></div>').join('')+'</div>'+
+    '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;font-size:12px">'+
+      '<div><b>Плита по материалам</b>'+(r.matRows.length?'<table class="data-table" style="font-size:12px"><tr><th>Материал</th><th style="text-align:right">м²</th><th style="text-align:right">Листов</th><th>Цена листа</th></tr>'+r.matRows.map(x=>'<tr><td>'+tpE(x.m)+'</td><td style="text-align:right">'+tpFmt(x.area,2)+'</td><td style="text-align:right">'+x.sheets+'</td><td>'+pin('prices',x.m,x.price)+'</td></tr>').join('')+'</table>':'<div style="color:var(--text3)">нет деталей</div>')+'</div>'+
+      '<div><b>Кромка</b> <span style="color:var(--text3)">(+10% на торцовку)</span>'+(r.edgeRows.length?'<table class="data-table" style="font-size:12px"><tr><th>Кромка</th><th style="text-align:right">м</th><th>Цена м</th></tr>'+r.edgeRows.map(x=>'<tr><td>'+tpE(x.m)+'</td><td style="text-align:right">'+tpFmt(x.len,1)+'</td><td>'+pin('edge_prices',x.m,x.price)+'</td></tr>').join('')+'</table>':'<div style="color:var(--text3)">нет кромки</div>')+'</div>'+
+      '<div><b>Фурнитура</b>'+(r.hwRows.length?'<table class="data-table" style="font-size:12px"><tr><th>Позиция</th><th style="text-align:right">Кол-во</th><th>Цена</th></tr>'+r.hwRows.map(x=>'<tr><td>'+tpE(x.n)+'</td><td style="text-align:right">'+tpFmt(x.qty,2)+' '+tpE(x.u)+'</td><td>'+pin('hw_prices',x.n,x.price)+'</td></tr>').join('')+'</table>':'<div style="color:var(--text3)">нет позиций</div>')+'</div>'+
+    '</div>'+
+    '<div style="margin-top:8px;font-size:13px">Плановая себестоимость: <b>'+fmtCurrency(r.cost)+'</b> <span style="color:var(--text3);font-size:12px">= плита '+fmtCurrency(r.matCost)+' + кромка '+fmtCurrency(r.edgeCost)+' + фурнитура '+fmtCurrency(r.hwCost)+' + сдельная оплата '+fmtCurrency(r.wages)+'. Считается только по введённым ценам.</span></div></div>';
+}
+function tpSetPrice(grp, key, v){ const P=TP.cur.params; P[grp]=P[grp]||{}; P[grp][key]=tpN(v); TP.dirty=true; tpRenderTotals(); }
+
+// ── Сохранение ──────────────────────────────────────────────────────────────
+async function tpSave(silent){
+  const c=TP.cur; if(!c || TP.busy) return false;
+  TP.busy=true;
+  try{
+    const r=tpCalc();
+    await tpReq('tp_cards?id=eq.'+c.id,'PATCH',{designer:c.designer||null, due_date:c.due_date||null, note:c.note||null, items:c.items, params:c.params, totals:r.totals});
+    c.totals=r.totals;
+    // Строки заменяются целиком: удалить и записать заново (история запишет одну правку списка)
+    const clean=(a,cols)=>a.map((x,i)=>{ const o={card_id:c.id}; cols.forEach(k=>{ o[k]=x[k]===undefined?null:x[k]; }); return o; });
+    const lineNo=a=>{ const cnt={}; a.forEach(x=>{ cnt[x.item_idx]=(cnt[x.item_idx]||0)+1; x.line_no=cnt[x.item_idx]; }); return a; };
+    const parts=clean(lineNo(TP.parts.filter(p=>p.kind==='hw'?p.name:(p.name||p.len||p.wid))),['item_idx','line_no','kind','name','material','len','wid','thk','qty','unit','edge_l','edge_w','edge_mat','grain','note']);
+    const ops=clean(lineNo(TP.ops.filter(o=>o.operation)),['item_idx','line_no','operation','workshop','worker','norm_min','rate','note']);
+    parts.forEach(p=>{ p.edge_l=+p.edge_l||0; p.edge_w=+p.edge_w||0; p.grain=!!p.grain; if(p.qty==null) p.qty=1; p.name=p.name||''; });
+    await tpReq('tp_parts?card_id=eq.'+c.id,'DELETE',null,'return=minimal');
+    if(parts.length) TP.parts=await tpReq('tp_parts','POST',parts); else TP.parts=[];
+    await tpReq('tp_ops?card_id=eq.'+c.id,'DELETE',null,'return=minimal');
+    if(ops.length) TP.ops=await tpReq('tp_ops','POST',ops); else TP.ops=[];
+    TP.dirty=false;
+    const i=TP.cards.findIndex(x=>x.id===c.id); if(i>=0) TP.cards[i]=Object.assign({},TP.cards[i],{designer:c.designer,due_date:c.due_date,note:c.note,items:c.items,params:c.params,totals:c.totals});
+    if(!silent){ tpEdRender(); tpRender(); }
+    TP.busy=false; return true;
+  }catch(e){ TP.busy=false; alert('Не удалось сохранить карту: '+e.message); return false; }
+}
+async function tpSaveAnd(st){
+  if(tpCanEdit() && !(await tpSave(true))) return;
+  try{ await tpSetStatus(TP.cur, st); }catch(e){ alert('Не удалось сменить статус: '+e.message); }
+  await tpLoad(); tpRender(); tpRefreshOrders(); tpEdRender();
+}
+async function tpCancel(){
+  if(!confirm('Отменить карту '+TP.cur.num+'? Детали и маршрут сохранятся, но карта уйдёт с доски, а по заказу можно будет создать новую.')) return;
+  try{ await tpSetStatus(TP.cur,'cancel'); }catch(e){ alert(e.message); return; }
+  TP.dirty=false; await tpLoad(); tpRender(); tpRefreshOrders(); closeModal('tpCardModal');
+}
+async function tpRestore(){
+  try{ await tpSetStatus(TP.cur,'dev'); }catch(e){ alert(e.message); return; }
+  await tpLoad(); tpRender(); tpRefreshOrders(); tpEdRender();
+}
+function tpOpenSource(){
+  const c=TP.cur;
+  if(c.source==='project' && typeof prjOpen==='function'){
+    const go=()=>{ closeModal('tpCardModal'); prjOpen(c.project_id); };
+    if(typeof prjData==='undefined'||!prjData.length){ loadProjects().then(go); } else go();
+    return;
+  }
+  if(c.order_num && typeof openEditOrderModal==='function'){ closeModal('tpCardModal'); openEditOrderModal(c.order_num); }
+}
+
+// ── Передать в цех: изделия на Рабочий лист производства + этапы маршрута ────
+async function tpSendToShop(){
+  const c=TP.cur; if(!c) return;
+  if(!c.order_num){ alert('Карта по проекту без заказа. Передать в цех можно после того, как по проекту оформлен заказ.'); return; }
+  const o=(ordersData||[]).find(x=>x.num===c.order_num);
+  if(!o){ if(typeof loadOrdersFromDB==='function'){ try{ await loadOrdersFromDB(); }catch(e){} } }
+  const ord=(ordersData||[]).find(x=>x.num===c.order_num);
+  if(!ord){ alert('Заказ '+c.order_num+' не найден в журнале заказов.'); return; }
+  if(TP.dirty && !(await tpSave(true))) return;
+  const items=tpItems().filter(it=>ord.items && ord.items[it.idx]);
+  if(!confirm('Передать карту '+c.num+' в цех?\n\nИзделия заказа '+c.order_num+' ('+items.length+') попадут на «Рабочий лист производства». Этапы маршрута с цехами, исполнителями и расценками добавятся только тем изделиям, у которых этапов на рабочем листе ещё нет. Начисления зарплаты не создаются.')) return;
+  try{
+    if(!_prodWbLoaded){
+      const [wb,pr]=await Promise.all([sbFetchAllPages('production_worksheet','select=*'), sbFetchAllPages('production_progress','select=*')]);
+      (pr||[]).forEach(p=>{ prodProgress[p.item_key]={id:p.id, version:1, stages:p.stages||[], materials:p.materials||[], completed:p.completed||false}; });
+      prodWbRows=(wb||[]).map(r=>({orderNum:r.order_num, itemIdx:r.item_idx, itemKey:itemKeyOf(r.order_num,r.item_idx)}));
+      _prodWbLoaded=true;
+    }
+    let added=0, staged=0, kept=0;
+    for(const it of items){
+      const key=itemKeyOf(ord.num, it.idx);
+      const was=prodWbRows.some(r=>r.itemKey===key);
+      await addOrderItemToWorksheet(ord.num, it.idx); if(!was) added++;
+      const p=prodProgress[key]||await ensureProgressForItem(key);
+      const ops=TP.ops.filter(x=>x.item_idx===it.idx);
+      if(p && !p.stages.length && ops.length){
+        const q=+ord.items[it.idx].qty||it.qty||1;
+        ops.forEach(x=>p.stages.push({stage:x.operation, workshop:x.workshop||'', assignees:x.worker?[{name:x.worker,ktu:1}]:[], payMethod:'rate', rate:+x.rate||0, percent:0, qty:q, started:false, startedDate:null, posted:false, accrualIds:[]}));
+        await saveProdProgress(key); staged++;
+      } else if(p && p.stages.length) kept++;
+    }
+    await tpSetStatus(c,'shop');
+    await tpLoad(); tpRender(); tpRefreshOrders(); tpEdRender();
+    alert('Карта '+c.num+' передана в цех.\nНовых строк на рабочем листе: '+added+'. Этапы добавлены: '+staged+'.'+(kept?' У '+kept+' изделий этапы уже были, их не меняли.':''));
+  }catch(e){ alert('Не удалось передать в цех: '+e.message); }
+}
+
+// ── Печать карты для цеха ───────────────────────────────────────────────────
+function tpPrint(){
+  const c=TP.cur, r=tpCalc(); const w=window.open('','_blank'); if(!w) return;
+  const ws=id=>(typeof wsName==='function'?wsName(id):id)||'';
+  let h='<html><head><meta charset="utf-8"><title>'+tpE(c.num)+'</title><style>body{font-family:Arial,sans-serif;font-size:12px;margin:18px}table{border-collapse:collapse;width:100%;margin:6px 0 12px}td,th{border:1px solid #999;padding:3px 5px;text-align:left}th{background:#eee}h2{margin:0 0 4px}h3{margin:12px 0 2px}</style></head><body>'+
+    '<h2>Карта разработки '+tpE(c.num)+'</h2><div>'+tpE(tpSrcLabel(c))+(c.customer?' · '+tpE(c.customer):'')+' · Конструктор: '+tpE(c.designer||'—')+' · Срок: '+tpDate(c.due_date)+' · Статус: '+tpE(TP_ST[c.status]||'')+'</div>';
+  tpItems().forEach(it=>{
+    const ps=TP.parts.filter(p=>p.item_idx===it.idx&&p.kind==='part'), hs=TP.parts.filter(p=>p.item_idx===it.idx&&p.kind==='hw'), os=TP.ops.filter(o=>o.item_idx===it.idx);
+    h+='<h3>'+tpE(it.name)+' × '+tpFmt(it.qty,2)+'</h3>';
+    if(ps.length) h+='<table><tr><th>#</th><th>Деталь</th><th>Материал</th><th>Д×Ш×Т</th><th>Кол-во</th><th>Кромка Д/Ш</th><th>Текстура</th><th>Прим.</th></tr>'+ps.map((p,i)=>'<tr><td>'+(i+1)+'</td><td>'+tpE(p.name)+'</td><td>'+tpE(p.material)+'</td><td>'+tpFmt(p.len,1)+'×'+tpFmt(p.wid,1)+'×'+tpFmt(p.thk,1)+'</td><td>'+tpFmt(p.qty,2)+'</td><td>'+(p.edge_l||0)+'/'+(p.edge_w||0)+' '+tpE(p.edge_mat||'')+'</td><td>'+(p.grain?'да':'')+'</td><td>'+tpE(p.note)+'</td></tr>').join('')+'</table>';
+    if(hs.length) h+='<table><tr><th>Фурнитура</th><th>Кол-во</th></tr>'+hs.map(p=>'<tr><td>'+tpE(p.name)+'</td><td>'+tpFmt(p.qty,2)+' '+tpE(p.unit||'')+'</td></tr>').join('')+'</table>';
+    if(os.length) h+='<table><tr><th>#</th><th>Операция</th><th>Цех</th><th>Исполнитель</th><th>Норма, мин</th><th>Расценка</th></tr>'+os.map((o,i)=>'<tr><td>'+(i+1)+'</td><td>'+tpE(o.operation)+'</td><td>'+tpE(ws(o.workshop))+'</td><td>'+tpE(o.worker)+'</td><td>'+tpFmt(o.norm_min,0)+'</td><td>'+tpFmt(o.rate,0)+'</td></tr>').join('')+'</table>';
+  });
+  h+='<h3>Итого</h3><div>Деталей: '+tpFmt(r.parts,0)+' · Листов: '+r.sheets+' · Кромки: '+tpFmt(r.totals.edge_m,1)+' м · Трудоёмкость: '+tpFmt(r.totals.norm_h,1)+' ч · Плановая себестоимость: '+tpFmt(r.cost,0)+' ₸</div>'+
+    '<div style="margin-top:8px;color:#777">Распечатано '+new Date().toLocaleString('ru-RU')+'</div></body></html>';
+  w.document.write(h); w.document.close(); setTimeout(()=>{ try{ w.print(); }catch(e){} },300);
+}
+
+// ── Подключение к остальной программе ───────────────────────────────────────
+try{
+  ERP_HIST_KINDS.tp='Техподготовка';
+  Object.assign(ERP_HIST_FIELDS,{designer:'Конструктор', due_date:'Срок разработки', source:'Источник', project_id:'Проект', approved_by:'Утвердил', approved_at:'Когда утверждено', sent_at:'Передано в цех',
+    len:'Длина', wid:'Ширина', thk:'Толщина', edge_l:'Кромка по длине', edge_w:'Кромка по ширине', edge_mat:'Материал кромки', grain:'Текстура', operation:'Операция', workshop:'Цех', worker:'Исполнитель', norm_min:'Норма, мин', rate:'Расценка', material:'Материал', item_idx:'Изделие №'});
+  const _hv=_erpHistVal; _erpHistVal=function(f,v,tbl){ if(f==='status' && tbl==='tp_cards' && TP_ST[v]) return TP_ST[v]; return _hv(f,v,tbl); };
+  const _hn=_erpHistLineName; _erpHistLineName=function(x){ return _hn(x) || (x&&x.operation) || ''; };
+}catch(e){}
+try{
+  const _oeo=openEditOrderModal;
+  openEditOrderModal=function(){ const r=_oeo.apply(this,arguments); try{ tpUpdateOrderBtn(); }catch(e){} return r; };
+}catch(e){}
+erpAfterLogin(function(){ if(tpIsClient()) return; tpLoad().then(()=>{ tpRefreshOrders(); }).catch(()=>{}); });
+
 </script>
 </body>
 </html>
