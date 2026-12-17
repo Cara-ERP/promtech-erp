@@ -2494,7 +2494,7 @@ async function updateOrderInDB(num, fields){
 // Содержит всё необходимое для входа — доступен сразу при клике.
  var _USERS={
   director:   {name:'Тургамбаев Булат Сагинтаевич', initials:'ТБ', color:'#4f8ef7', label:'Директор',
-    pages:['svodka','dashboard','tekhprep','mrp','warehouse','purchases','esf','suppliers','catalog','sales','customers','crm','finance','money','channels','chanbal','expense_cats','reconcile','salon_report','hr','wages','payroll','ejournal','brigades','workshops_admin','accruals','techcards','mycabinet','ai']},
+    pages:['svodka','dashboard','chat','tekhprep','mrp','warehouse','purchases','esf','suppliers','catalog','sales','customers','crm','finance','money','channels','chanbal','expense_cats','reconcile','salon_report','hr','wages','payroll','ejournal','brigades','workshops_admin','accruals','techcards','mycabinet','ai']},
   manager:    {name:'Алтыбасова Акерке', initials:'АА', color:'#3dd68c', label:'Бухгалтер (продажи)',
     pages:['dashboard','catalog','sales','customers','crm','mycabinet']},
   storekeeper:{name:'Угламова Халидам',  initials:'УХ', color:'#f5a623', label:'Кладовщик',
@@ -2847,7 +2847,7 @@ function doLoginOk(u, role, _typedLogin){
   document.querySelectorAll('.nav-item[onclick]').forEach(function(it){
     var m=(it.getAttribute('onclick')||'').match(/showPage\('(\w+)'/);
     if(!m)return;
-    it.style.display=(role.pages.indexOf(m[1])>=0 || (m[1]==='tekhprep' && role.pages.indexOf('mrp')>=0 && !role.channel && !role.isManager))?'':'none';
+    it.style.display=(role.pages.indexOf(m[1])>=0 || (m[1]==='tekhprep' && role.pages.indexOf('mrp')>=0 && !role.channel && !role.isManager) || (m[1]==='chat' && typeof chAllowed==='function' && chAllowed()))?'':'none';
   });
   try{ navHideEmptySections(); }catch(e){}
   // Сводка директора: короткое меню и общий период — только для директора
@@ -2855,6 +2855,7 @@ function doLoginOk(u, role, _typedLogin){
   try{ if(window._currentUser==='director') localStorage.setItem('erp_dir_menu','short'); }catch(e){}
   try{ dirMenuApply(); }catch(e){}
   diagLog('Меню обновлено');
+  try{ if(typeof chAfterLogin==='function') chAfterLogin(); }catch(e){}
   // Скрываем экран входа
   var ls=document.getElementById('login-screen');
   if(ls){ls.style.transition='opacity .35s';ls.style.opacity='0';
@@ -2898,6 +2899,7 @@ function fillLogin(u,p){
 }
 
 function doLogout(){
+  try{ if(typeof chStop==='function') chStop(); }catch(e){}
   if(window._erpToken){ erpRpc('erp_logout',{p_token:window._erpToken}).catch(function(){}); window._erpToken=null; }
   window._currentRole=null;
   window._currentUsername=null;
@@ -3240,6 +3242,14 @@ window.onerror = function(msg, src, line, col){
   </div>
 
   <div class="nav-section">
+    <div class="nav-label">Общение</div>
+    <div class="nav-item" onclick="showPage('chat',this)">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span>Чат</span><span id="ch-nav-badge" class="ch-badge" style="display:none">0</span>
+    </div>
+  </div>
+
+  <div class="nav-section">
     <div class="nav-label">Операции</div>
     <div class="nav-item" onclick="showPage('tekhprep',this)">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6"/><path d="M9 10h6"/></svg>
@@ -3394,6 +3404,7 @@ window.onerror = function(msg, src, line, col){
     <div class="page-title" id="topbar-title">Дашборд</div>
     <div class="breadcrumb" id="topbar-sub"></div>
     <div class="topbar-right">
+      <button id="ch-top-btn" class="btn btn-ghost btn-sm" onclick="showPage('chat',document.querySelector('.nav-item[onclick*=&quot;\'chat\'&quot;]'))" title="Чат сотрудников" style="display:none;font-size:15px;padding:4px 8px;position:relative">💬<span id="ch-top-badge" class="ch-badge ch-badge-top" style="display:none">0</span></button>
       <button id="help-btn" class="btn btn-ghost btn-sm" onclick="openHelp()" title="Что на этой странице и как с ней работать" style="display:none">❓ Как работать</button>
       <button id="theme-toggle-btn" class="btn btn-ghost btn-sm" onclick="toggleTheme()" title="Переключить тему" style="font-size:16px;padding:4px 8px">☀️</button>
       <div class="notif-btn" onclick="showPage('mrp',document.querySelector('.nav-item:nth-child(2)'))">
@@ -3502,6 +3513,23 @@ window.onerror = function(msg, src, line, col){
       </div>
     </div>
     <!-- ===== ТЕХПОДГОТОВКА (КТО) ===== -->
+    <div class="page" id="page-chat">
+      <div class="ch-wrap" id="ch-wrap">
+        <div class="ch-side">
+          <div class="ch-side-top">
+            <input id="ch-q" type="search" placeholder="Поиск: заказ, товар, ФИО…" oninput="chSearchInput(this.value)">
+            <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+              <button class="btn btn-ghost btn-sm" onclick="chNewDirect()">＋ Личный</button>
+              <button class="btn btn-ghost btn-sm" onclick="chNewGroup()">＋ Группа</button>
+              <button class="btn btn-ghost btn-sm" id="ch-notif-btn" style="display:none" onclick="chEnableNotify()" title="Показывать уведомления о новых сообщениях, когда окно свёрнуто">🔔</button>
+            </div>
+          </div>
+          <div class="ch-rooms" id="ch-rooms"></div>
+        </div>
+        <div class="ch-main" id="ch-main"><div class="ch-empty">Загрузка…</div></div>
+      </div>
+    </div>
+
     <div class="page" id="page-tekhprep">
       <div class="section-header">
         <div><div class="section-title">Техподготовка</div><div style="font-size:13px;color:var(--text3)">Карты разработки КТО: детали, размеры, фурнитура, маршрут и исполнители по заказам и проектам</div></div>
@@ -23127,11 +23155,13 @@ function showPage(id, el){
   }
   if(el) el.classList.add('active');
   if(typeof dirSyncActive==='function') dirSyncActive(id);
-  const titles={tekhprep:'Техподготовка (КТО)',svodka:'Сводка директора',ejournal:'Журнал выработки',dashboard:'Дашборд',mrp:'Производство (MRP)',warehouse:'Склад',purchases:'Закупки',suppliers:'Поставщики',catalog:'Каталог продукции',sales:'Продажи',customers:'Покупатели',crm:'CRM',finance:'Финансы — P&L',money:'Деньги',channels:'Центры прибыли',chanbal:'Баланс по каналам',brigades:'Бригады (пул и КТУ)',workshops_admin:'Цеха и участники',money_salon:'Касса салона',reconcile:'Сверка с офисом',hr:'Сотрудники',wages:'Сдельная оплата',techcards:'Тех. карты',mycabinet:'Личный кабинет',ai:'AI Ассистент'};
+  const titles={chat:'Чат',tekhprep:'Техподготовка (КТО)',svodka:'Сводка директора',ejournal:'Журнал выработки',dashboard:'Дашборд',mrp:'Производство (MRP)',warehouse:'Склад',purchases:'Закупки',suppliers:'Поставщики',catalog:'Каталог продукции',sales:'Продажи',customers:'Покупатели',crm:'CRM',finance:'Финансы — P&L',money:'Деньги',channels:'Центры прибыли',chanbal:'Баланс по каналам',brigades:'Бригады (пул и КТУ)',workshops_admin:'Цеха и участники',money_salon:'Касса салона',reconcile:'Сверка с офисом',hr:'Сотрудники',wages:'Сдельная оплата',techcards:'Тех. карты',mycabinet:'Личный кабинет',ai:'AI Ассистент'};
   document.getElementById('topbar-title').textContent=titles[id]||id;
   if(typeof updateHelpBtn==='function') updateHelpBtn(id);
   if(id==='money' || id==='sales'){ try{ erpLockLoad(); }catch(e){} }
   if(id==='tekhprep'){ try{ tpOnShow(); }catch(e){} }
+  try{ if(typeof chOnPage==='function') chOnPage(id); }catch(e){}
+  if(id==='chat'){ try{ chOnShow(); }catch(e){} }
   if(id==='mrp'){
     // Вкладка "Производственные заказы" открывается первой по умолчанию, но
     // сама не загружает данные (в отличие от "Рабочего листа производства") —
@@ -28377,6 +28407,7 @@ function showHRTab(tab, el){
 const ALL_PAGES = [
   {id:'svodka',     label:'Сводка директора'},
   {id:'dashboard',  label:'Дашборд'},
+  {id:'chat',       label:'Чат'},
   {id:'tekhprep',   label:'Техподготовка (КТО)'},
   {id:'mrp',        label:'Производство'},
   {id:'warehouse',  label:'Склад'},
@@ -52705,5 +52736,617 @@ async function tplSave(){
 }
 
 </script>
+<style>
+/* ═══ Чат сотрудников ═══ */
+#page-chat{padding:0}
+.ch-wrap{display:flex;height:calc(100vh - 120px);min-height:420px;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--bg2)}
+.ch-side{width:320px;min-width:260px;border-right:1px solid var(--border);display:flex;flex-direction:column;background:var(--bg2)}
+.ch-side-top{padding:10px;border-bottom:1px solid var(--border)}
+.ch-side-top input{width:100%;font-size:13px}
+.ch-rooms{flex:1;overflow:auto}
+.ch-room{display:flex;gap:10px;padding:9px 10px;cursor:pointer;border-bottom:1px solid var(--border)}
+.ch-room:hover{background:var(--bg3)} .ch-room.active{background:var(--bg4)}
+.ch-av{width:36px;height:36px;min-width:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600;font-size:13px}
+.ch-room-b{flex:1;min-width:0}
+.ch-room-t{display:flex;justify-content:space-between;gap:6px;align-items:center}
+.ch-room-n{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-room-w{font-size:11px;color:var(--text3);white-space:nowrap}
+.ch-room-p{font-size:12px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-unread,.ch-badge{background:var(--accent);color:#fff;border-radius:10px;font-size:11px;padding:0 6px;min-width:18px;text-align:center;line-height:18px;font-weight:600}
+.nav-item .ch-badge{margin-left:auto}
+.ch-badge-top{position:absolute;top:-4px;right:-4px;font-size:10px;line-height:15px;min-width:15px;padding:0 4px}
+.ch-main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
+.ch-main.ch-drop{outline:2px dashed var(--accent);outline-offset:-6px}
+.ch-head{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);background:var(--bg2)}
+.ch-head-t{font-weight:600} .ch-head-s{font-size:11px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-back{display:none}
+.ch-msgs{flex:1;overflow:auto;padding:10px 14px}
+.ch-empty{padding:30px 16px;text-align:center;color:var(--text3);font-size:13px}
+.ch-day{text-align:center;margin:10px 0} .ch-day span{background:var(--bg3);color:var(--text2);font-size:11px;padding:2px 10px;border-radius:10px}
+.ch-msg{display:flex;margin:2px 0} .ch-msg.head{margin-top:8px} .ch-msg.mine{justify-content:flex-end}
+.ch-bub{position:relative;max-width:min(620px,78%);background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:6px 10px 4px;font-size:13px;line-height:1.4;word-wrap:break-word;overflow-wrap:anywhere}
+.ch-msg.mine .ch-bub{background:color-mix(in srgb,var(--accent) 16%,var(--bg2))}
+.ch-msg.ch-hit .ch-bub{box-shadow:0 0 0 2px var(--amber)}
+.ch-auth{font-size:12px;font-weight:600;margin-bottom:2px}
+.ch-meta{font-size:10px;color:var(--text3);text-align:right;margin-top:2px}
+.ch-tick{letter-spacing:-2px} .ch-tick-r{color:var(--accent)}
+.ch-acts{display:none;position:absolute;top:-12px;right:6px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:1px 4px;gap:2px}
+.ch-acts a{cursor:pointer;padding:0 4px;font-size:12px}
+.ch-bub:hover .ch-acts{display:flex}
+@media (hover:none){ .ch-acts{display:flex;position:static;background:none;border:0;justify-content:flex-end;padding:0} }
+.ch-quote{border-left:3px solid var(--accent);padding:2px 6px;margin-bottom:4px;font-size:12px;color:var(--text2);background:var(--bg3);border-radius:4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-text a{color:var(--accent)} a.ch-ord{cursor:pointer;text-decoration:underline;font-weight:600}
+.ch-img{margin-top:4px;cursor:pointer;min-height:40px} .ch-img img{max-width:260px;max-height:260px;border-radius:6px;display:block}
+.ch-file{margin-top:4px;padding:5px 8px;background:var(--bg3);border-radius:6px;cursor:pointer;font-size:12px}
+.ch-dim{color:var(--text3)}
+.ch-compose{border-top:1px solid var(--border);padding:8px 10px;background:var(--bg2)}
+.ch-inrow{display:flex;gap:6px;align-items:flex-end}
+.ch-inrow textarea{flex:1;resize:none;font-size:13px;min-height:34px;max-height:160px;padding:7px 9px;font-family:inherit}
+.ch-pend{display:flex;flex-wrap:wrap;gap:6px} .ch-pend:not(:empty){margin-bottom:6px}
+.ch-chip{background:var(--bg3);border-radius:12px;padding:2px 8px;font-size:12px} .ch-chip a{cursor:pointer;margin-left:4px}
+.ch-ctxbar{font-size:12px;color:var(--text2);margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .ch-ctxbar a{cursor:pointer;margin-left:6px;color:var(--accent)}
+.ch-res-h{padding:8px 10px;font-size:12px;color:var(--text2);border-bottom:1px solid var(--border)} .ch-res-h a{cursor:pointer;color:var(--accent);float:right}
+.ch-res{padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;font-size:13px} .ch-res:hover{background:var(--bg3)}
+.ch-res-s{font-size:12px;color:var(--text2);margin-top:2px} .ch-res mark{background:var(--amber);color:#000;border-radius:2px}
+.ch-person{display:flex;gap:10px;align-items:center;padding:6px 4px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px} .ch-person:hover{background:var(--bg3)}
+@media (max-width:760px){
+  .ch-wrap{height:calc(100vh - 100px)}
+  .ch-side{width:100%;min-width:0;border-right:0}
+  .ch-main{display:none}
+  .ch-wrap.ch-open .ch-side{display:none} .ch-wrap.ch-open .ch-main{display:flex}
+  .ch-back{display:inline-block}
+}
+</style>
+
+<script>
+// ══════════════════════════════════════════════════════════════════════════
+// ЧАТ СОТРУДНИКОВ: «Общий чат», личные переписки и группы, файлы и фото, поиск
+// Таблицы: chat_rooms, chat_members, chat_messages; файлы — закрытая папка
+// chat-files в хранилище Supabase. Кто что видит, проверяет сама база по ключу
+// сеанса. Новые сообщения подтягиваются каждые 3 секунды, пока открыт чат,
+// и раз в 15 секунд в остальное время (для счётчика непрочитанных).
+// ══════════════════════════════════════════════════════════════════════════
+const CH_BUCKET='chat-files', CH_MAX_FILES=10, CH_MAX_MB=25;
+const CH={ok:null, err:'', rooms:[], cur:null, msgs:{}, more:{}, maxRev:0, revReady:false,
+  timer:null, busy:false, active:false, q:'', results:null, reply:null, edit:null, files:[], blobs:{},
+  jump:null, sending:false, notified:0, lastPollErr:0};
+
+function chE(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function chMe(){ return String(window._currentUser||'').toLowerCase(); }
+function chRoleOf(l){ try{ return (typeof _USERS!=='undefined' && _USERS[l]) || null; }catch(e){ return null; } }
+function chName(l){ const u=chRoleOf(l); return (u&&u.name)||l||'—'; }
+function chIsDealer(l, u){ u=u||chRoleOf(l)||{}; return String(l||'').indexOf('dealer_')===0 || String(u.channel||'').indexOf('dealer_')===0; }
+// Чат виден всем вошедшим сотрудникам, кроме дилеров (дилеру — если директор откроет раздел «Чат»)
+function chAllowed(){
+  const me=chMe(); if(!me || me==='__pin__') return false;
+  let r=null; try{ r=getCurrentRole(); }catch(e){}
+  if(!r) return false;
+  if((r.pages||[]).indexOf('chat')>=0) return true;
+  return !chIsDealer(me, r);
+}
+function chToast(msg, isErr){ if(typeof prjToast==='function') return prjToast(msg,isErr); alert(msg); }
+function chFmtSize(n){ n=+n||0; return n>=1048576?(n/1048576).toFixed(1)+' МБ':n>=1024?Math.round(n/1024)+' КБ':n+' Б'; }
+function chDay(iso){ const d=new Date(iso); if(isNaN(d)) return '';
+  const t=new Date(), y=new Date(); y.setDate(t.getDate()-1);
+  const same=(a,b)=>a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();
+  if(same(d,t)) return 'Сегодня'; if(same(d,y)) return 'Вчера';
+  return d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'}); }
+function chTime(iso){ const d=new Date(iso); return isNaN(d)?'':d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}); }
+function chWhen(iso){ const d=new Date(iso); if(isNaN(d)) return '';
+  const day=chDay(iso); return day==='Сегодня'?chTime(iso):day==='Вчера'?'вчера':d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit'}); }
+
+// ── Запросы к базе ─────────────────────────────────────────────────────────
+async function chReq(path, method, body, prefer){
+  const res=await fetch(SUPABASE_URL+'/rest/v1/'+path,{method:method||'GET',
+    headers:Object.assign({},sbHeaders,{'Prefer':prefer||'return=representation'}), body:body!==undefined?JSON.stringify(body):undefined});
+  if(!res.ok){
+    let t=''; try{ t=await res.text(); }catch(e){}
+    let m=t; try{ const j=JSON.parse(t); m=j.message||t; if(j.code==='PGRST205'||j.code==='42P01'||j.code==='PGRST202'||j.code==='42883') m='__notable__'; }catch(e){}
+    if(res.status===404 && /chat_/.test(path)) m='__notable__';
+    const er=new Error(m||('Ошибка '+res.status)); er.status=res.status; throw er;
+  }
+  if(res.status===204) return null;
+  const tx=await res.text(); return tx?JSON.parse(tx):null;
+}
+const chRpc=(fn,args)=>chReq('rpc/'+fn,'POST',args||{});
+function chStoreHeaders(extra){ const h={apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY};
+  if(window._erpToken) h['x-erp-session']=window._erpToken; return Object.assign(h,extra||{}); }
+function chPathUrl(path){ return String(path).split('/').map(encodeURIComponent).join('/'); }
+async function chUpload(roomId, f){
+  if(typeof prjCompressImage==='function'){ try{ f=await prjCompressImage(f); }catch(e){} }
+  if(f.size>CH_MAX_MB*1048576) throw new Error('«'+f.name+'» больше '+CH_MAX_MB+' МБ');
+  const safe=(f.name||'file').replace(/[^A-Za-z0-9._-]+/g,'_').slice(-70)||'file';
+  const path=roomId+'/'+Date.now()+'_'+Math.random().toString(36).slice(2,8)+'_'+safe;
+  const r=await fetch(SUPABASE_URL+'/storage/v1/object/'+CH_BUCKET+'/'+chPathUrl(path),{method:'POST',
+    headers:chStoreHeaders({'Content-Type':f.type||'application/octet-stream','x-upsert':'false','cache-control':'31536000'}),body:f});
+  if(!r.ok){ const t=await r.text().catch(()=>''); throw new Error('Файл «'+f.name+'» не загрузился: '+r.status+' '+t.slice(0,140)); }
+  return {path, name:f.name||safe, size:f.size, type:f.type||''};
+}
+async function chBlobUrl(path){
+  if(CH.blobs[path]) return CH.blobs[path];
+  const p=fetch(SUPABASE_URL+'/storage/v1/object/authenticated/'+CH_BUCKET+'/'+chPathUrl(path),{headers:chStoreHeaders()})
+    .then(r=>{ if(!r.ok) throw new Error('Файл недоступен ('+r.status+')'); return r.blob(); })
+    .then(b=>URL.createObjectURL(b));
+  CH.blobs[path]=p; p.catch(()=>{ delete CH.blobs[path]; });
+  return p;
+}
+
+// ── Загрузка ────────────────────────────────────────────────────────────────
+async function chLoadRooms(){
+  try{
+    const r=await chRpc('chat_list');
+    CH.rooms=Array.isArray(r)?r:[]; CH.ok=true; CH.err='';
+  }catch(e){
+    if(e.message==='__notable__'){ CH.ok=false; CH.err=''; } else { CH.err=e.message; if(CH.ok===null) CH.ok=null; }
+  }
+  chBadge();
+}
+const CH_COLS='id,room_id,author,author_name,body,files,reply_to,created_at,edited_at,deleted,rev';
+async function chLoadMsgs(roomId, beforeId){
+  const rows=await chReq('chat_messages?select='+CH_COLS+'&room_id=eq.'+roomId+(beforeId?'&id=lt.'+beforeId:'')+'&order=id.desc&limit=60')||[];
+  rows.reverse(); chMerge(roomId, rows); CH.more[roomId]=rows.length>=60;
+}
+async function chLoadAround(roomId, msgId){
+  const a=await chReq('chat_messages?select='+CH_COLS+'&room_id=eq.'+roomId+'&id=lte.'+msgId+'&order=id.desc&limit=40')||[];
+  const b=await chReq('chat_messages?select='+CH_COLS+'&room_id=eq.'+roomId+'&id=gt.'+msgId+'&order=id.asc&limit=40')||[];
+  CH.msgs[roomId]=[]; chMerge(roomId, a.reverse().concat(b)); CH.more[roomId]=a.length>=40;
+}
+function chMerge(roomId, rows){
+  const arr=CH.msgs[roomId]||(CH.msgs[roomId]=[]);
+  rows.forEach(m=>{ const i=arr.findIndex(x=>x.id===m.id); if(i>=0) arr[i]=m; else arr.push(m);
+    if(m.rev>CH.maxRev && CH.revReady) CH.maxRev=m.rev; });
+  arr.sort((a,b)=>a.id-b.id);
+}
+async function chInitRev(){
+  if(CH.revReady) return;
+  const r=await chReq('chat_messages?select=rev&order=rev.desc&limit=1')||[];
+  CH.maxRev=r.length?r[0].rev:0; CH.revReady=true;
+}
+
+// ── Опрос новых сообщений ───────────────────────────────────────────────────
+async function chPoll(){
+  if(CH.busy || CH.ok===false || !chAllowed() || !window._erpToken) return;
+  CH.busy=true;
+  try{
+    if(CH.ok===null || !CH.revReady){ await chLoadRooms(); if(CH.ok) await chInitRev(); return; }
+    const rows=await chReq('chat_messages?select='+CH_COLS+'&rev=gt.'+CH.maxRev+'&order=rev.asc&limit=300')||[];
+    if(!rows.length) return;
+    rows.forEach(m=>{ if(m.rev>CH.maxRev) CH.maxRev=m.rev; });
+    const fresh=rows.filter(m=>!m.edited_at && !m.deleted && m.author!==chMe());
+    const byRoom={}; rows.forEach(m=>{ (byRoom[m.room_id]=byRoom[m.room_id]||[]).push(m); });
+    Object.keys(byRoom).forEach(rid=>{ if(CH.msgs[rid]) chMerge(+rid, byRoom[rid]); });
+    const known=new Set(CH.rooms.map(r=>r.id));
+    await chLoadRooms();
+    if(CH.active){
+      if(CH.cur && byRoom[CH.cur]) chRenderMsgs(true);
+      chRenderRooms();
+      if(CH.cur && byRoom[CH.cur]) chMarkRead();
+    }
+    const notify=fresh.filter(m=>!(CH.active && m.room_id===CH.cur && document.visibilityState==='visible'));
+    if(notify.length) chNotify(notify, known);
+  }catch(e){
+    if(e.status===401 || e.status===403) CH.lastPollErr=Date.now();
+  }finally{ CH.busy=false; }
+}
+function chSchedule(){
+  clearTimeout(CH.timer);
+  if(!chAllowed() || CH.ok===false) return;
+  const fast=CH.active && document.visibilityState==='visible';
+  CH.timer=setTimeout(async()=>{ await chPoll(); chSchedule(); }, fast?3000:15000);
+}
+function chNotify(list, known){
+  const m=list[list.length-1];
+  const room=CH.rooms.find(r=>r.id===m.room_id);
+  const where=room?chRoomTitle(room):'';
+  const txt=(m.author_name||chName(m.author))+(where && room.kind!=='direct'?' · '+where:'')+': '+(m.body?m.body.slice(0,80):'📎 файл');
+  chToast('💬 '+txt);
+  try{ if(window.Notification && Notification.permission==='granted' && document.visibilityState!=='visible'){
+    const n=new Notification('ERP · новое сообщение',{body:txt, tag:'erp-chat'}); n.onclick=()=>{ window.focus(); showPage('chat'); chOpenRoom(m.room_id); n.close(); }; } }catch(e){}
+}
+function chUnreadTotal(){ return CH.rooms.reduce((s,r)=>s+(+r.unread||0),0); }
+function chBadge(){
+  const n=chUnreadTotal(), t=n>99?'99+':String(n);
+  ['ch-nav-badge','ch-top-badge'].forEach(id=>{ const b=document.getElementById(id); if(b){ b.textContent=t; b.style.display=n?'':'none'; } });
+  const tb=document.getElementById('ch-top-btn'); if(tb) tb.style.display=chAllowed()?'':'none';
+  try{ const base=document.title.replace(/^\(\d+\+?\)\s*/,''); document.title=(n?'('+t+') ':'')+base; }catch(e){}
+}
+
+// ── Вход / выход / переход по разделам ──────────────────────────────────────
+function chAfterLogin(){
+  if(CH.user===chMe() && CH.user){ chBadge(); if(!CH.timer && chAllowed()) chSchedule(); return; }
+  CH.user=chMe(); clearTimeout(CH.timer); CH.timer=null;
+  CH.ok=null; CH.rooms=[]; CH.msgs={}; CH.more={}; CH.cur=null; CH.revReady=false; CH.maxRev=0; CH.results=null;
+  chBadge();
+  if(!chAllowed()) return;
+  setTimeout(async()=>{ await chPoll(); chSchedule(); }, 2500);
+}
+function chStop(){ CH.user=''; clearTimeout(CH.timer); CH.timer=null; CH.ok=null; CH.rooms=[]; CH.msgs={}; CH.cur=null; CH.revReady=false;
+  Object.values(CH.blobs).forEach(p=>Promise.resolve(p).then(u=>{ try{URL.revokeObjectURL(u);}catch(e){} }).catch(()=>{})); CH.blobs={};
+  chBadge(); const tb=document.getElementById('ch-top-btn'); if(tb) tb.style.display='none'; }
+function chOnPage(id){ const was=CH.active; CH.active=(id==='chat'); if(was!==CH.active) chSchedule(); }
+async function chOnShow(){
+  CH.active=true;
+  const box=document.getElementById('ch-rooms');
+  if(!chAllowed()){ document.getElementById('ch-main').innerHTML='<div class="ch-empty">Чат вам не открыт. Его может открыть директор в списке ваших разделов.</div>'; return; }
+  if(box && !CH.rooms.length) box.innerHTML='<div class="ch-empty">Загрузка…</div>';
+  await chLoadRooms();
+  if(CH.ok){ try{ await chInitRev(); }catch(e){} }
+  chRenderRooms();
+  if(CH.ok===false){
+    document.getElementById('ch-main').innerHTML='<div class="ch-empty"><b>Чат ещё не включён в базе.</b><br>Нужно выполнить скрипт включения (папка chat). Остальная программа работает как раньше.</div>';
+    return;
+  }
+  if(CH.err){ document.getElementById('ch-main').innerHTML='<div class="ch-empty" style="color:var(--red)">'+chE(CH.err)+'</div>'; return; }
+  if(!CH.cur){ const g=CH.rooms.find(r=>r.kind==='general')||CH.rooms[0]; if(g && window.innerWidth>760) await chOpenRoom(g.id); else chRenderMain(); }
+  else { chRenderMain(); chMarkRead(); }
+  chSchedule();
+  chAskNotify();
+}
+document.addEventListener('visibilitychange',()=>{ if(CH.active && document.visibilityState==='visible'){ chMarkRead(); chSchedule(); } });
+
+// ── Список переписок ────────────────────────────────────────────────────────
+function chOther(room){ const me=chMe(); const m=(room.members||[]).find(x=>x.login!==me); return m?m.login:''; }
+function chRoomTitle(room){
+  if(room.kind==='general') return room.title||'Общий чат';
+  if(room.kind==='direct'){ const o=chOther(room); return o?chName(o):'Личная переписка'; }
+  return room.title||'Группа';
+}
+function chAvatar(room){
+  if(room.kind==='general') return '<div class="ch-av" style="background:var(--accent)">👥</div>';
+  if(room.kind==='group') return '<div class="ch-av" style="background:var(--purple)">#</div>';
+  const o=chOther(room), u=chRoleOf(o)||{};
+  return '<div class="ch-av" style="background:'+chE(u.color||'#4f8ef7')+'">'+chE(u.initials||String(chName(o)).slice(0,2).toUpperCase())+'</div>';
+}
+function chRenderRooms(){
+  const box=document.getElementById('ch-rooms'); if(!box) return;
+  if(CH.results){ chRenderResults(); return; }
+  if(CH.ok===false){ box.innerHTML='<div class="ch-empty">Чат ещё не включён в базе.</div>'; return; }
+  if(!CH.rooms.length){ box.innerHTML='<div class="ch-empty">'+(CH.err?chE(CH.err):'Переписок пока нет.')+'</div>'; return; }
+  box.innerHTML=CH.rooms.map(r=>{
+    const l=r.last, me=chMe();
+    let prev=''; if(l){ prev=l.deleted?'<i>сообщение удалено</i>':chE((l.author===me?'Вы: ':(r.kind!=='direct'?(l.author_name||chName(l.author)).split(' ')[0]+': ':''))+(l.body||'')+(l.files?(l.body?' ':'')+'📎'+(l.files>1?l.files:''):'')); }
+    return '<div class="ch-room'+(r.id===CH.cur?' active':'')+'" onclick="chOpenRoom('+r.id+')">'+chAvatar(r)+
+      '<div class="ch-room-b"><div class="ch-room-t"><span class="ch-room-n">'+chE(chRoomTitle(r))+'</span><span class="ch-room-w">'+(l?chWhen(l.created_at):'')+'</span></div>'+
+      '<div class="ch-room-t"><span class="ch-room-p">'+(prev||'<i>нет сообщений</i>')+'</span>'+(r.unread?'<span class="ch-unread">'+r.unread+'</span>':'')+'</div></div></div>';
+  }).join('');
+}
+
+// ── Поиск по всем доступным перепискам ─────────────────────────────────────
+let chSearchTm=null;
+function chSearchInput(v){
+  CH.q=v; clearTimeout(chSearchTm);
+  if(String(v).trim().length<2){ CH.results=null; chRenderRooms(); return; }
+  chSearchTm=setTimeout(chSearch, 400);
+}
+async function chSearch(){
+  const q=String(CH.q||'').trim().toLowerCase(); if(q.length<2) return;
+  const box=document.getElementById('ch-rooms'); if(box) box.innerHTML='<div class="ch-empty">Ищу…</div>';
+  try{
+    const pat='*'+q.replace(/[*%]/g,' ')+'*';
+    const rows=await chReq('chat_messages?select='+CH_COLS+'&deleted=eq.false&search_text=ilike.'+encodeURIComponent(pat)+'&order=id.desc&limit=100')||[];
+    if(String(CH.q||'').trim().toLowerCase()!==q) return;
+    CH.results={q, rows};
+  }catch(e){ CH.results={q, rows:[], err:e.message==='__notable__'?'Чат ещё не включён в базе.':e.message}; }
+  chRenderResults();
+}
+function chHl(text, q){
+  const s=String(text||''); const i=s.toLowerCase().indexOf(q);
+  if(i<0) return chE(s.length>160?s.slice(0,160)+'…':s);
+  const a=Math.max(0,i-60), b=Math.min(s.length,i+q.length+90);
+  return (a?'…':'')+chE(s.slice(a,i))+'<mark>'+chE(s.slice(i,i+q.length))+'</mark>'+chE(s.slice(i+q.length,b))+(b<s.length?'…':'');
+}
+function chRenderResults(){
+  const box=document.getElementById('ch-rooms'); if(!box||!CH.results) return;
+  const {q, rows, err}=CH.results;
+  if(err){ box.innerHTML='<div class="ch-empty" style="color:var(--red)">'+chE(err)+'</div>'; return; }
+  box.innerHTML='<div class="ch-res-h">Найдено: '+rows.length+(rows.length>=100?' (последние 100)':'')+' <a onclick="chClearSearch()">✕ очистить</a></div>'+
+    (rows.length?rows.map(m=>{
+      const room=CH.rooms.find(r=>r.id===m.room_id);
+      const inBody=String(m.body||'').toLowerCase().indexOf(q)>=0;
+      const fileHit=(m.files||[]).find(f=>String(f.name||'').toLowerCase().indexOf(q)>=0);
+      const snip=inBody?chHl(m.body,q):fileHit?'📎 '+chHl(fileHit.name,q):chE(String(m.body||'').slice(0,160))+(String(m.author_name||'').toLowerCase().indexOf(q)<0?' <span class="ch-dim">(совпадение в заказе из сообщения)</span>':'');
+      return '<div class="ch-res" onclick="chOpenRoom('+m.room_id+','+m.id+')">'+
+        '<div class="ch-room-t"><b>'+chHl(m.author_name||chName(m.author),q)+'</b><span class="ch-room-w">'+chDay(m.created_at)+' '+chTime(m.created_at)+'</span></div>'+
+        '<div class="ch-dim" style="font-size:11px">'+chE(room?chRoomTitle(room):'Переписка')+'</div>'+
+        '<div class="ch-res-s">'+snip+'</div></div>';
+    }).join(''):'<div class="ch-empty">Ничего не найдено.</div>');
+}
+function chClearSearch(){ CH.q=''; CH.results=null; const i=document.getElementById('ch-q'); if(i) i.value=''; chRenderRooms(); }
+
+// ── Открытая переписка ─────────────────────────────────────────────────────
+async function chOpenRoom(id, msgId){
+  CH.cur=id; CH.reply=null; CH.edit=null; CH.jump=msgId||null;
+  const wrap=document.getElementById('ch-wrap'); if(wrap) wrap.classList.add('ch-open');
+  chRenderRooms(); chRenderMain();
+  try{
+    if(msgId) await chLoadAround(id, msgId);
+    else if(!CH.msgs[id]) await chLoadMsgs(id);
+  }catch(e){ const b=document.getElementById('ch-msgs'); if(b) b.innerHTML='<div class="ch-empty" style="color:var(--red)">'+chE(e.message)+'</div>'; return; }
+  if(CH.cur!==id) return;
+  chRenderMsgs(false);
+  chMarkRead();
+}
+function chBack(){ const wrap=document.getElementById('ch-wrap'); if(wrap) wrap.classList.remove('ch-open'); }
+async function chMarkRead(){
+  const room=CH.rooms.find(r=>r.id===CH.cur); const arr=CH.msgs[CH.cur]||[];
+  if(!room || !arr.length || document.visibilityState!=='visible' || !CH.active) return;
+  const last=arr[arr.length-1].id;
+  if(last<=(+room.my_read||0) && !room.unread) return;
+  room.my_read=last; room.unread=0; chBadge(); chRenderRooms();
+  try{ await chRpc('chat_mark_read',{p_room:CH.cur, p_msg:last}); }catch(e){}
+}
+function chRenderMain(){
+  const main=document.getElementById('ch-main'); if(!main) return;
+  const room=CH.rooms.find(r=>r.id===CH.cur);
+  if(!room){ main.innerHTML='<div class="ch-empty">Выберите переписку слева или начните новую.</div>'; return; }
+  let sub='';
+  if(room.kind==='general') sub='Все сотрудники';
+  else if(room.kind==='direct'){ const u=chRoleOf(chOther(room)); sub=(u&&u.label)||'Личная переписка'; }
+  else sub=(room.members||[]).map(m=>chName(m.login).split(' ').slice(0,2).join(' ')).join(', ');
+  const grp=room.kind==='group';
+  main.innerHTML='<div class="ch-head"><button class="btn btn-ghost btn-sm ch-back" onclick="chBack()">←</button>'+chAvatar(room)+
+    '<div style="flex:1;min-width:0"><div class="ch-head-t">'+chE(chRoomTitle(room))+'</div><div class="ch-head-s" title="'+chE(sub)+'">'+chE(sub)+'</div></div>'+
+    (grp?'<button class="btn btn-ghost btn-sm" onclick="chGroupAddDlg()" title="Добавить участников">＋ Участники</button><button class="btn btn-ghost btn-sm" onclick="chGroupRename()" title="Переименовать группу">✎</button><button class="btn btn-ghost btn-sm" onclick="chGroupLeave()" title="Выйти из группы">Выйти</button>':'')+
+    '</div>'+
+    '<div class="ch-msgs" id="ch-msgs"><div class="ch-empty">Загрузка…</div></div>'+
+    '<div class="ch-compose" id="ch-compose">'+
+      '<div id="ch-ctx"></div><div id="ch-pend" class="ch-pend"></div>'+
+      '<div class="ch-inrow"><button class="btn btn-ghost btn-sm" title="Прикрепить файл или фото" onclick="document.getElementById(\'ch-file\').click()">📎</button>'+
+      '<input type="file" id="ch-file" multiple style="display:none" onchange="chAddFiles(this.files);this.value=\'\'">'+
+      '<textarea id="ch-input" rows="1" placeholder="Сообщение… (Enter — отправить, Shift+Enter — новая строка)" onkeydown="chKey(event)" oninput="chGrow(this)" onpaste="chPaste(event)"></textarea>'+
+      '<button class="btn btn-primary btn-sm" id="ch-send" onclick="chSend()">➤</button></div></div>';
+  const mz=document.getElementById('ch-main');
+  mz.ondragover=e=>{ e.preventDefault(); mz.classList.add('ch-drop'); };
+  mz.ondragleave=()=>mz.classList.remove('ch-drop');
+  mz.ondrop=e=>{ e.preventDefault(); mz.classList.remove('ch-drop'); if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length) chAddFiles(e.dataTransfer.files); };
+  chRenderCtx(); chRenderPend();
+  if(CH.msgs[CH.cur]) chRenderMsgs(false);
+}
+// Текст сообщения: ссылки и номера заказов становятся нажимаемыми
+function chOrderExists(num){ try{ return (typeof ordersData!=='undefined') && ordersData.some(o=>String(o.num).toUpperCase()===String(num).toUpperCase()); }catch(e){ return false; } }
+function chOrderNum(num){ try{ const o=ordersData.find(o=>String(o.num).toUpperCase()===String(num).toUpperCase()); return o?o.num:num; }catch(e){ return num; } }
+function chRich(text){
+  const s=String(text||''); const re=/(https?:\/\/[^\s<]+)|([A-Za-zА-Яа-яЁё]{1,6}-\d{2,7})|(№\s?(\d{2,7}))/g;
+  let out='', last=0, m;
+  while((m=re.exec(s))){
+    out+=chE(s.slice(last,m.index)); last=re.lastIndex;
+    if(m[1]){ const u=m[1].replace(/[).,;:!?]+$/,''); const tail=m[1].slice(u.length);
+      out+='<a href="'+chE(u)+'" target="_blank" rel="noopener noreferrer">'+chE(u)+'</a>'+chE(tail); }
+    else { const num=m[2]||m[4]; const full=m[0];
+      out+= chOrderExists(num) ? '<a class="ch-ord" title="Открыть заказ" onclick="chOpenOrder(\''+chE(chOrderNum(num)).replace(/'/g,'')+'\')">'+chE(full)+'</a>' : chE(full); }
+  }
+  out+=chE(s.slice(last));
+  return out.replace(/\n/g,'<br>');
+}
+function chOpenOrder(num){
+  if(!chOrderExists(num)){ chToast('Заказ '+num+' не найден среди загруженных. Нажмите 🔄 и попробуйте снова.',1); return; }
+  try{ openEditOrderModal(chOrderNum(num)); }catch(e){ chToast('Не удалось открыть заказ: '+e.message,1); }
+}
+function chReadMark(room, m){
+  if(m.author!==chMe() || room.kind==='general') return '';
+  const others=(room.members||[]).filter(x=>x.login!==chMe());
+  if(!others.length) return '';
+  const all=others.every(x=>(+x.read||0)>=m.id), any=others.some(x=>(+x.read||0)>=m.id);
+  return ' <span class="ch-tick'+(all?' ch-tick-r':'')+'" title="'+(all?'Прочитано':any?'Прочитали не все':'Доставлено')+'">'+(any?'✓✓':'✓')+'</span>';
+}
+function chFilesHtml(m){
+  return (m.files||[]).map((f,i)=>{
+    const img=/^image\//.test(f.type||'') || /\.(jpe?g|png|gif|webp|bmp)$/i.test(f.name||'');
+    const key=m.id+'_'+i;
+    if(img) return '<div class="ch-img" data-path="'+chE(f.path)+'" data-key="'+key+'" onclick="chOpenFile('+m.id+','+i+')" title="'+chE(f.name)+'"><span class="ch-dim">🖼 '+chE(f.name)+'</span></div>';
+    return '<div class="ch-file" onclick="chOpenFile('+m.id+','+i+')" title="Открыть / скачать">📄 <span>'+chE(f.name)+'</span> <span class="ch-dim">'+chFmtSize(f.size)+'</span></div>';
+  }).join('');
+}
+function chMsgHtml(room, m, prev){
+  const me=chMe(), mine=m.author===me;
+  const head=!prev || prev.author!==m.author || (new Date(m.created_at)-new Date(prev.created_at))>5*60000 || chDay(prev.created_at)!==chDay(m.created_at);
+  let reply='';
+  if(m.reply_to){ const r=(CH.msgs[m.room_id]||[]).find(x=>x.id===m.reply_to);
+    reply='<div class="ch-quote" onclick="chJump('+m.reply_to+')">'+(r?'<b>'+chE(r.author_name||chName(r.author))+'</b> '+(r.deleted?'<i>удалено</i>':chE(String(r.body||'').slice(0,120)||'📎 файл')):'↩ ответ на сообщение')+'</div>'; }
+  const u=chRoleOf(m.author)||{};
+  const body=m.deleted?'<i class="ch-dim">Сообщение удалено</i>':(reply+(m.body?'<div class="ch-text">'+chRich(m.body)+'</div>':'')+chFilesHtml(m));
+  const acts=m.deleted?'':'<div class="ch-acts">'+
+    '<a title="Ответить" onclick="chReply('+m.id+')">↩</a>'+
+    (m.body?'<a title="Копировать текст" onclick="chCopy('+m.id+')">⧉</a>':'')+
+    (mine?'<a title="Исправить" onclick="chEdit('+m.id+')">✎</a>':'')+
+    ((mine||me==='director')?'<a title="Удалить" onclick="chDelete('+m.id+')">🗑</a>':'')+'</div>';
+  return '<div class="ch-msg'+(mine?' mine':'')+(head?' head':'')+(CH.jump===m.id?' ch-hit':'')+'" id="ch-m-'+m.id+'">'+
+    '<div class="ch-bub">'+(head&&!mine&&room.kind!=='direct'?'<div class="ch-auth" style="color:'+chE(u.color||'var(--accent)')+'">'+chE(m.author_name||chName(m.author))+'</div>':'')+
+    body+'<div class="ch-meta">'+(m.edited_at&&!m.deleted?'изм. ':'')+chTime(m.created_at)+chReadMark(room,m)+'</div>'+acts+'</div></div>';
+}
+function chRenderMsgs(keepScroll){
+  const box=document.getElementById('ch-msgs'); if(!box) return;
+  const room=CH.rooms.find(r=>r.id===CH.cur); const arr=CH.msgs[CH.cur]||[];
+  if(!room){ return; }
+  const atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+  let html=CH.more[CH.cur]?'<div style="text-align:center;margin:6px"><button class="btn btn-ghost btn-sm" onclick="chMore()">Показать ранние сообщения</button></div>':'';
+  if(!arr.length) html+='<div class="ch-empty">Сообщений пока нет. Напишите первым.</div>';
+  let prev=null, day='';
+  arr.forEach(m=>{ const d=chDay(m.created_at); if(d!==day){ html+='<div class="ch-day"><span>'+d+'</span></div>'; day=d; prev=null; }
+    html+=chMsgHtml(room, m, prev); prev=m; });
+  const oldH=box.scrollHeight, oldT=box.scrollTop;
+  box.innerHTML=html;
+  chLoadImages(box);
+  if(CH.jump){ const el=document.getElementById('ch-m-'+CH.jump); if(el){ el.scrollIntoView({block:'center'}); CH.jump=null; return; } }
+  if(keepScroll==='top') box.scrollTop=box.scrollHeight-oldH+oldT;
+  else if(!keepScroll || atBottom) box.scrollTop=box.scrollHeight;
+  else box.scrollTop=oldT;
+}
+function chLoadImages(box){
+  box.querySelectorAll('.ch-img[data-path]').forEach(el=>{
+    const path=el.getAttribute('data-path'); el.removeAttribute('data-path');
+    chBlobUrl(path).then(u=>{ el.innerHTML='<img src="'+u+'" alt="">'; }).catch(e=>{ el.innerHTML='<span class="ch-dim">🖼 '+chE(e.message)+'</span>'; });
+  });
+}
+async function chOpenFile(mid, i){
+  const m=(CH.msgs[CH.cur]||[]).find(x=>x.id===mid); const f=m&&(m.files||[])[i]; if(!f) return;
+  try{
+    const u=await chBlobUrl(f.path);
+    const img=/^image\//.test(f.type||'')||/\.(jpe?g|png|gif|webp|bmp)$/i.test(f.name||'');
+    if(img || /pdf/.test(f.type||'')){ const w=window.open(u,'_blank'); if(w) return; }
+    const a=document.createElement('a'); a.href=u; a.download=f.name||'file'; document.body.appendChild(a); a.click(); a.remove();
+  }catch(e){ chToast(e.message,1); }
+}
+async function chMore(){
+  const arr=CH.msgs[CH.cur]||[]; if(!arr.length) return;
+  try{ await chLoadMsgs(CH.cur, arr[0].id); chRenderMsgs('top'); }catch(e){ chToast(e.message,1); }
+}
+async function chJump(id){
+  if(document.getElementById('ch-m-'+id)){ CH.jump=id; chRenderMsgs(true); return; }
+  try{ await chLoadAround(CH.cur, id); CH.jump=id; chRenderMsgs(false); }catch(e){ chToast(e.message,1); }
+}
+
+// ── Написать ───────────────────────────────────────────────────────────────
+function chGrow(t){ t.style.height='auto'; t.style.height=Math.min(160,t.scrollHeight)+'px'; }
+function chKey(e){ if(e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); chSend(); }
+  if(e.key==='Escape'){ CH.reply=null; if(CH.edit){ CH.edit=null; const i=document.getElementById('ch-input'); if(i) i.value=''; } chRenderCtx(); } }
+function chPaste(e){ const fl=e.clipboardData&&e.clipboardData.files; if(fl&&fl.length){ e.preventDefault(); chAddFiles(fl); } }
+function chAddFiles(list){
+  if(CH.edit){ chToast('При исправлении сообщения файлы не добавляются',1); return; }
+  for(const f of Array.from(list||[])){
+    if(CH.files.length>=CH_MAX_FILES){ chToast('Не больше '+CH_MAX_FILES+' файлов в одном сообщении',1); break; }
+    if(f.size>CH_MAX_MB*1048576 && !/^image\//.test(f.type||'')){ chToast('«'+f.name+'» больше '+CH_MAX_MB+' МБ — не добавлен',1); continue; }
+    CH.files.push(f);
+  }
+  chRenderPend();
+}
+function chRenderPend(){
+  const b=document.getElementById('ch-pend'); if(!b) return;
+  b.innerHTML=CH.files.map((f,i)=>'<span class="ch-chip">'+(/^image\//.test(f.type)?'🖼':'📄')+' '+chE(f.name)+' <span class="ch-dim">'+chFmtSize(f.size)+'</span> <a onclick="CH.files.splice('+i+',1);chRenderPend()">✕</a></span>').join('');
+}
+function chRenderCtx(){
+  const b=document.getElementById('ch-ctx'); if(!b) return;
+  const arr=CH.msgs[CH.cur]||[];
+  if(CH.edit){ b.innerHTML='<div class="ch-ctxbar">✎ Исправление сообщения <a onclick="chCancelCtx()">✕ отмена</a></div>'; return; }
+  if(CH.reply){ const r=arr.find(x=>x.id===CH.reply);
+    b.innerHTML='<div class="ch-ctxbar">↩ Ответ: <b>'+chE(r?(r.author_name||chName(r.author)):'')+'</b> '+chE(r?String(r.body||'📎 файл').slice(0,80):'')+' <a onclick="chCancelCtx()">✕</a></div>'; return; }
+  b.innerHTML='';
+}
+function chCancelCtx(){ const wasEdit=!!CH.edit; CH.reply=null; CH.edit=null; if(wasEdit){ const i=document.getElementById('ch-input'); if(i){ i.value=''; chGrow(i); } } chRenderCtx(); }
+function chReply(id){ CH.edit=null; CH.reply=id; chRenderCtx(); const i=document.getElementById('ch-input'); if(i) i.focus(); }
+function chEdit(id){
+  const m=(CH.msgs[CH.cur]||[]).find(x=>x.id===id); if(!m) return;
+  CH.reply=null; CH.edit=id; CH.files=[]; chRenderPend(); chRenderCtx();
+  const i=document.getElementById('ch-input'); if(i){ i.value=m.body||''; chGrow(i); i.focus(); }
+}
+function chCopy(id){
+  const m=(CH.msgs[CH.cur]||[]).find(x=>x.id===id); if(!m) return;
+  try{ navigator.clipboard.writeText(m.body||''); chToast('Текст скопирован'); }catch(e){}
+}
+async function chDelete(id){
+  const m=(CH.msgs[CH.cur]||[]).find(x=>x.id===id); if(!m) return;
+  if(!confirm(m.author===chMe()?'Удалить это сообщение для всех?':'Удалить сообщение сотрудника «'+(m.author_name||chName(m.author))+'» для всех?')) return;
+  try{ const r=await chReq('chat_messages?id=eq.'+id,'PATCH',{deleted:true});
+    if(r&&r[0]) chMerge(CH.cur,[r[0]]); else chToast('Не удалось удалить сообщение',1);
+    chRenderMsgs(true);
+  }catch(e){ chToast(e.message,1); }
+}
+async function chSend(){
+  if(CH.sending) return;
+  const inp=document.getElementById('ch-input'); if(!inp||!CH.cur) return;
+  const text=inp.value.replace(/\s+$/,'');
+  const roomId=CH.cur;
+  if(CH.edit){
+    if(!text.trim()){ chToast('Текст пустой. Чтобы убрать сообщение, нажмите 🗑',1); return; }
+    CH.sending=true;
+    try{ const r=await chReq('chat_messages?id=eq.'+CH.edit,'PATCH',{body:text});
+      if(r&&r[0]) chMerge(roomId,[r[0]]); CH.edit=null; inp.value=''; chGrow(inp); chRenderCtx(); chRenderMsgs(true);
+    }catch(e){ chToast(e.message,1); } finally{ CH.sending=false; }
+    return;
+  }
+  if(!text.trim() && !CH.files.length) return;
+  CH.sending=true; const btn=document.getElementById('ch-send'); if(btn){ btn.disabled=true; btn.textContent='…'; }
+  try{
+    const files=[];
+    for(const f of CH.files){ if(CH.files.length>1||f.size>1048576) chToast('Загружаю «'+f.name+'»…'); files.push(await chUpload(roomId, f)); }
+    const me=chMe();
+    const row={room_id:roomId, body:text, files, reply_to:CH.reply||null, author:me, author_name:chName(me)};
+    const r=await chReq('chat_messages','POST',row);
+    if(r&&r[0]){ chMerge(roomId,[r[0]]); const room=CH.rooms.find(x=>x.id===roomId);
+      if(room){ room.last={id:r[0].id,author:me,author_name:r[0].author_name,body:String(text).slice(0,200),files:files.length,deleted:false,created_at:r[0].created_at}; room.my_read=r[0].id;
+        CH.rooms.sort((a,b)=>new Date((b.last&&b.last.created_at)||0)-new Date((a.last&&a.last.created_at)||0)); } }
+    inp.value=''; chGrow(inp); CH.files=[]; CH.reply=null; chRenderPend(); chRenderCtx();
+    if(CH.cur===roomId) chRenderMsgs(false); chRenderRooms();
+  }catch(e){ chToast(e.message,1); }
+  finally{ CH.sending=false; if(btn){ btn.disabled=false; btn.textContent='➤'; } }
+}
+
+// ── Новая переписка, группы ────────────────────────────────────────────────
+function chPeople(){
+  const me=chMe(), out=[];
+  try{ Object.keys(_USERS).forEach(l=>{ const u=_USERS[l]; if(!u || u.disabled || l===me) return;
+    if(chIsDealer(l,u) && (u.pages||[]).indexOf('chat')<0) return;
+    out.push({login:l, name:u.name||l, label:u.label||'', color:u.color||'#4f8ef7', initials:u.initials||''}); }); }catch(e){}
+  return out.sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+}
+function chDlg(html){
+  let m=document.getElementById('chModal');
+  if(!m){ m=document.createElement('div'); m.className='modal-overlay'; m.id='chModal'; document.body.appendChild(m); }
+  m.innerHTML='<div class="modal" style="max-width:460px;width:94vw;max-height:86vh">'+html+'</div>'; m.classList.add('open');
+  return m;
+}
+function chPeopleList(sel, exclude, multi){
+  const ex=new Set(exclude||[]);
+  return '<input id="ch-pf" placeholder="Найти сотрудника" style="width:100%;margin-bottom:8px;font-size:13px" oninput="chPeopleFilter(this.value)">'+
+    '<div id="ch-pl" style="max-height:50vh;overflow:auto">'+chPeople().filter(p=>!ex.has(p.login)).map(p=>
+      '<label class="ch-person" data-s="'+chE((p.name+' '+p.label+' '+p.login).toLowerCase())+'"'+(multi?'':' onclick="chStartDirect(\''+chE(p.login)+'\')"')+'>'+
+      (multi?'<input type="checkbox" value="'+chE(p.login)+'">':'')+
+      '<div class="ch-av" style="background:'+chE(p.color)+'">'+chE(p.initials||p.name.slice(0,2))+'</div><div><div>'+chE(p.name)+'</div><div class="ch-dim" style="font-size:11px">'+chE(p.label)+'</div></div></label>').join('')+'</div>';
+}
+function chPeopleFilter(v){ v=String(v||'').toLowerCase(); document.querySelectorAll('#ch-pl .ch-person').forEach(el=>{ el.style.display=el.getAttribute('data-s').indexOf(v)>=0?'':'none'; }); }
+function chNewDirect(){
+  chDlg('<div class="modal-header"><div class="modal-title">Личная переписка</div><button class="modal-close" onclick="chCloseDlg()">✕</button></div>'+
+    '<div class="ch-dim" style="font-size:12px;margin-bottom:8px">Переписку видите только вы и выбранный сотрудник.</div>'+chPeopleList(null,[],false));
+}
+async function chStartDirect(login){
+  try{ const id=await chRpc('chat_direct',{p_login:login}); chCloseDlg(); await chLoadRooms(); chClearSearch(); await chOpenRoom(+id); }
+  catch(e){ chToast(e.message==='__notable__'?'Чат ещё не включён в базе':e.message,1); }
+}
+function chNewGroup(){
+  chDlg('<div class="modal-header"><div class="modal-title">Новая группа</div><button class="modal-close" onclick="chCloseDlg()">✕</button></div>'+
+    '<input id="ch-gt" placeholder="Название группы, например «Цех» или «Заказ НФНФ-000736»" style="width:100%;margin-bottom:8px;font-size:13px">'+
+    '<div class="ch-dim" style="font-size:12px;margin-bottom:6px">Отметьте участников. Переписку видят только участники группы.</div>'+chPeopleList(null,[],true)+
+    '<div style="text-align:right;margin-top:10px"><button class="btn btn-primary btn-sm" onclick="chCreateGroup()">Создать</button></div>');
+}
+function chCloseDlg(){ const m=document.getElementById('chModal'); if(m) m.classList.remove('open'); }
+function chPicked(){ return Array.from(document.querySelectorAll('#ch-pl input[type=checkbox]:checked')).map(x=>x.value); }
+async function chCreateGroup(){
+  const t=(document.getElementById('ch-gt')||{}).value||''; const ls=chPicked();
+  if(!t.trim()){ chToast('Укажите название группы',1); return; }
+  if(!ls.length){ chToast('Отметьте хотя бы одного участника',1); return; }
+  try{ const id=await chRpc('chat_group_create',{p_title:t.trim(), p_logins:ls}); chCloseDlg(); await chLoadRooms(); chClearSearch(); await chOpenRoom(+id); }
+  catch(e){ chToast(e.message,1); }
+}
+function chGroupAddDlg(){
+  const room=CH.rooms.find(r=>r.id===CH.cur); if(!room) return;
+  chDlg('<div class="modal-header"><div class="modal-title">Добавить в «'+chE(chRoomTitle(room))+'»</div><button class="modal-close" onclick="chCloseDlg()">✕</button></div>'+
+    chPeopleList(null,(room.members||[]).map(m=>m.login),true)+
+    '<div style="text-align:right;margin-top:10px"><button class="btn btn-primary btn-sm" onclick="chGroupAdd()">Добавить</button></div>');
+}
+async function chGroupAdd(){
+  const ls=chPicked(); if(!ls.length){ chCloseDlg(); return; }
+  try{ await chRpc('chat_group_add',{p_room:CH.cur, p_logins:ls}); chCloseDlg(); await chLoadRooms(); chRenderRooms(); chRenderMain(); }
+  catch(e){ chToast(e.message,1); }
+}
+async function chGroupRename(){
+  const room=CH.rooms.find(r=>r.id===CH.cur); if(!room) return;
+  const t=prompt('Новое название группы', room.title||''); if(t===null || !t.trim()) return;
+  try{ await chRpc('chat_group_rename',{p_room:CH.cur, p_title:t.trim()}); await chLoadRooms(); chRenderRooms(); chRenderMain(); }
+  catch(e){ chToast(e.message,1); }
+}
+async function chGroupLeave(){
+  const room=CH.rooms.find(r=>r.id===CH.cur); if(!room) return;
+  if(!confirm('Выйти из группы «'+chRoomTitle(room)+'»? Её сообщения перестанут быть вам видны, пока вас не добавят снова.')) return;
+  try{ await chRpc('chat_group_leave',{p_room:CH.cur}); delete CH.msgs[CH.cur]; CH.cur=null; await chLoadRooms(); chRenderRooms(); chRenderMain(); chBack(); }
+  catch(e){ chToast(e.message,1); }
+}
+function chAskNotify(){
+  try{ const b=document.getElementById('ch-notif-btn');
+    if(!window.Notification || Notification.permission!=='default'){ if(b) b.style.display='none'; return; }
+    if(b) b.style.display=''; }catch(e){}
+}
+function chEnableNotify(){ try{ Notification.requestPermission().then(()=>chAskNotify()); }catch(e){} }
+</script>
+
 </body>
 </html>
