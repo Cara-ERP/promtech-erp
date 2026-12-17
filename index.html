@@ -635,7 +635,14 @@ const SUPABASE_URL = 'https://awktiqyzriwrgpyrczmc.supabase.co';
 (function(){ const _of=window.fetch.bind(window);
   window.fetch=function(u,o){ try{ const m=String((o&&o.method)||(u&&u.method)||'GET').toUpperCase();
     if(window._currentUser==='__pin__' && m!=='GET' && m!=='HEAD' && String((u&&u.url)||u).indexOf(SUPABASE_URL)===0)
-      return Promise.reject(new Error('Режим «только просмотр»: изменения запрещены')); }catch(e){}
+      return Promise.reject(new Error('Режим «только просмотр»: изменения запрещены'));
+    // Ключ сеанса после входа: по нему база понимает, кто пишет и читает (защита таблиц)
+    if(window._erpToken && typeof u==='string' && u.indexOf(SUPABASE_URL+'/rest/v1/')===0){
+      o=Object.assign({},o||{});
+      if(typeof Headers!=='undefined' && o.headers instanceof Headers){ const h=new Headers(o.headers); h.set('x-erp-session',window._erpToken); o.headers=h; }
+      else o.headers=Object.assign({},o.headers||{},{'x-erp-session':window._erpToken});
+    }
+  }catch(e){}
     return _of(u,o); }; })();
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF3a3RpcXl6cml3cmdweXJjem1jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM5MzEyOTgsImV4cCI6MjA5OTUwNzI5OH0.lwvlnRsdeTTzf0zEZdAlv2l-azX8UOpg16oPqo7j49k';
 
@@ -2139,9 +2146,46 @@ function erpGenPassword(len){
 }
 function dbUsersRefresh(){
   if(typeof sbFetch!=='function') return Promise.resolve();
-  return sbFetch('app_users','select=*&order=created_at').then(function(rows){ dbUsersApply(rows||[]); }).catch(function(e){ console.warn('app_users:',e.message); }).then(function(){ window._dbUsersFresh=true; });
+  return sbFetch('app_users','select=*&order=created_at').then(function(rows){ window._dbUsersRows=rows||[]; dbUsersApply(rows||[]); }).catch(function(e){ console.warn('app_users:',e.message); }).then(function(){ window._dbUsersFresh=true; });
 }
-setTimeout(function(){ dbUsersRefresh(); },300);
+// Список пользователей читается только после входа (с ключом сеанса)
+
+// Загрузки справочников, которые раньше шли до входа, теперь ждут входа
+function erpAfterLogin(fn){
+  if(window._erpToken){ try{ fn(); }catch(e){} return; }
+  (window._erpAfterLoginQ=window._erpAfterLoginQ||[]).push(fn);
+}
+function erpAfterLoginRun(){
+  var q=window._erpAfterLoginQ||[]; window._erpAfterLoginQ=[];
+  q.forEach(function(fn){ try{ fn(); }catch(e){} });
+}
+
+// ── Сеанс: продление, пока человек работает, и понятный выход, когда он истёк ──
+window._erpLastAct=Date.now(); window._erpLastTouch=0;
+function erpSessionExpired(){
+  if(!window._erpToken) return;
+  window._erpToken=null;
+  try{ doLogout(); }catch(e){}
+  var err=document.getElementById('login-error');
+  if(err) err.textContent='Сеанс работы истёк — войдите снова.';
+}
+function erpSessionTouch(){
+  if(!window._erpToken || window._erpTouchBusy) return;
+  window._erpTouchBusy=true; window._erpLastTouch=Date.now();
+  var tok=window._erpToken;
+  erpRpc('erp_session_touch',{p_token:tok}).then(function(j){
+    if(j && j.ok===false && window._erpToken===tok) erpSessionExpired();
+  }).catch(function(){ /* нет связи или функция ещё не установлена — ничего не делаем */ })
+  .then(function(){ window._erpTouchBusy=false; });
+}
+(function(){
+  function act(){ window._erpLastAct=Date.now();
+    if(window._erpToken && Date.now()-window._erpLastTouch>10*60*1000) erpSessionTouch(); }
+  ['mousedown','keydown','touchstart','wheel'].forEach(function(ev){ document.addEventListener(ev,act,{passive:true,capture:true}); });
+  setInterval(function(){
+    if(window._erpToken && Date.now()-window._erpLastAct<15*60*1000 && Date.now()-window._erpLastTouch>10*60*1000) erpSessionTouch();
+  },60*1000);
+})();
 
 function doLogin(){
   diagLog('doLogin() вызвана');
@@ -2150,11 +2194,6 @@ function doLogin(){
   var p=document.getElementById('login-password').value||'';
   var err=document.getElementById('login-error');
   if(!u||!p){if(err)err.textContent='Введите логин и пароль';diagLog('Пустой логин/пароль',true);return;}
-  if(!window._dbUsersFresh && typeof dbUsersRefresh==='function'){
-    if(err) err.textContent='Проверяю…';
-    dbUsersRefresh().then(function(){ window._dbUsersFresh=true; doLogin(); });
-    return;
-  }
   // Короткий вход владельца «e» теперь настраивается в базе (псевдоним учётной записи director)
   // Короткие логины-псевдонимы: вход идёт в ту же учётную запись, пароль прежний
   var _LOGIN_ALIAS={sam:'salon_armada_mgr','salon-mgr':'salon_armada_mgr'};
@@ -2165,12 +2204,27 @@ function doLogin(){
   erpRpc('erp_login',{p_login:u,p_password:p}).then(function(j){
     window._loginBusy=false;
     if(j && j.ok){
-      var real=String(j.login||u).toLowerCase(), role=_USERS[real];
-      if(!role){ if(err) err.textContent='Для этого логина не настроены разделы. Обратитесь к директору.'; return; }
-      if(role.disabled && real!=='director'){ if(err) err.textContent='Пользователь заблокирован'; return; }
+      var real=String(j.login||u).toLowerCase();
       window._erpToken=j.token||null;
+      window._erpLastTouch=Date.now();
       document.getElementById('login-password').value='';
-      doLoginOk(real, role, _typedLogin);
+      window._loginBusy=true;
+      // пользователи из базы — уже с ключом сеанса; если список не прочитался, берём профиль из ответа входа
+      dbUsersRefresh().then(function(){
+        window._loginBusy=false;
+        if(j.user && !(window._dbUsersRows||[]).some(function(d){ return String(d.login||'').toLowerCase()===real; }))
+          dbUsersApply((window._dbUsersRows||[]).concat([j.user]));
+        var role=_USERS[real];
+        var deny=!role ? 'Для этого логина не настроены разделы. Обратитесь к директору.'
+                : (role.disabled && real!=='director') ? 'Пользователь заблокирован' : '';
+        if(deny){
+          if(err) err.textContent=deny;
+          if(window._erpToken){ erpRpc('erp_logout',{p_token:window._erpToken}).catch(function(){}); window._erpToken=null; }
+          return;
+        }
+        erpAfterLoginRun();
+        doLoginOk(real, role, _typedLogin);
+      });
       return;
     }
     var msg='Неверный логин или пароль';
@@ -19826,7 +19880,7 @@ function brgJobItem(i,v){ const j=_brg.month.jobs[i]; if(v==='') { j.item=''; de
 // Особенности бригады (какие колонки показывать) — хранятся в app_settings, запасной вариант — localStorage
 window._brgFl=(function(){ try{ return JSON.parse(localStorage.getItem('brigade_flags')||'{}'); }catch(e){ return {}; } })();
 async function brgFlLoad(){ try{ const r=await sbFetch('app_settings','select=value&key=eq.brigade_flags'); if(r&&r[0]&&r[0].value&&r[0].value.flags){ window._brgFl=r[0].value.flags; try{ localStorage.setItem('brigade_flags',JSON.stringify(window._brgFl)); }catch(e){} if(typeof _brg!=='undefined' && _brg && _brg.month) renderBrigades(); } }catch(e){} }
-setTimeout(()=>{ try{ brgFlLoad(); }catch(e){} },4500);
+setTimeout(()=>{ erpAfterLogin(function(){ try{ brgFlLoad(); }catch(e){} }); },4500);
 function brgFlags(m){
   const f=(window._brgFl||{})[m&&m.brigade_id]||{}; const jobs=(m&&m.jobs)||[];
   return { ops: !!f.ops || jobs.some(j=>j.op), pct: !!f.pct || jobs.some(j=>j.pct!=null&&j.pct!=='') };
@@ -21580,7 +21634,7 @@ async function wsLoadWorkshops(){
     ['wl-workshop'].forEach(i=>{ const e=document.getElementById(i); if(e) e.innerHTML='<option value="">Все цеха</option>'; });
   }catch(e){ console.warn('Цеха: используется встроенный список', e.message); }
 }
-setTimeout(wsLoadWorkshops, 1500);
+setTimeout(function(){ erpAfterLogin(wsLoadWorkshops); }, 1500);   // справочник цехов читается после входа
 // Названия этапов из техкарт и рабочего листа, которых нет ни в одном цехе (только просмотр)
 function wsUnknownStageNames(){
   const known=new Set((typeof wsAllOpNames==='function'?wsAllOpNames():[]).map(n=>String(n).trim().toLowerCase()));
@@ -41859,7 +41913,7 @@ function attrCatalogSave(){
     catch(e){ console.warn('Справочник характеристик не сохранён (выполните app_settings.sql):',e.message); }
   },600);
 }
-setTimeout(()=>{ try{ attrCatalogLoad(); }catch(e){} },1500);
+setTimeout(()=>{ erpAfterLogin(function(){ try{ attrCatalogLoad(); }catch(e){} }); },1500);   // после входа: иначе пустой ответ затёр бы справочник при сохранении
 
 // Tabs shown in the catalog modal: "Категория" first, then each attribute
 const CATALOG_TABS=['Категория', ...ATTR_KEYS];
@@ -48049,7 +48103,7 @@ window._numCfg=(function(){ try{ return JSON.parse(localStorage.getItem('order_n
 async function numLoad(){
   try{ const r=await sbFetch('app_settings','select=value&key=eq.order_numbering'); if(r&&r[0]&&r[0].value&&r[0].value.cfg){ window._numCfg=r[0].value.cfg; try{ localStorage.setItem('order_numbering',JSON.stringify(window._numCfg)); }catch(e){} } }catch(e){}
 }
-setTimeout(()=>{ try{ numLoad(); }catch(e){} },4000);
+setTimeout(()=>{ erpAfterLogin(function(){ try{ numLoad(); }catch(e){} }); },4000);
 // Подтягиваем из базы все заказы с буквами каналов: сквозной номер должен учитывать заказы всех каналов, даже если у дилера они не загружены
 async function numRefreshTaken(){
   const cfg=window._numCfg||{}; if(!cfg.on) return;
