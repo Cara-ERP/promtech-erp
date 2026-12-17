@@ -51585,7 +51585,10 @@ function waSend(){
   if((_wa.tpl==='measure'||_wa.tpl==='install') && /__/.test(text)){ prjToast('Укажите дату и время',1); return; }
   if(text.length>4000){ prjToast('Текст длиннее 4000 знаков, сократите его',1); return; }
   // Окно открываем сразу по нажатию (иначе браузер заблокирует), запись в журнал — следом
-  window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(text),'_blank');
+  // Телефон: приложение WhatsApp (wa.me). Компьютер: одна и та же вкладка WhatsApp Web, без дублей.
+  var _waMob=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||'');
+  if(_waMob) window.open('https://wa.me/'+phone+'?text='+encodeURIComponent(text),'_blank');
+  else { var _waW=window.open('https://web.whatsapp.com/send?phone='+phone+'&text='+encodeURIComponent(text),'erp_whatsapp_web'); try{ if(_waW) _waW.focus(); }catch(e){} }
   var r=getCurrentRole()||{};
   var o=c.order;
   var rec={user_login:window._currentUser||'', user_name:r.name||window._currentUser||'',
