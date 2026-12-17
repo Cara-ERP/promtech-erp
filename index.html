@@ -3508,6 +3508,7 @@ window.onerror = function(msg, src, line, col){
         <div style="display:flex;gap:6px;align-items:center">
           <button class="btn btn-ghost btn-sm" id="tp-v-board" onclick="TP.view='board';tpRender()">Доска</button>
           <button class="btn btn-ghost btn-sm" id="tp-v-table" onclick="TP.view='table';tpRender()">Таблица</button>
+          <button class="btn btn-ghost btn-sm" onclick="tplOpenEditor()" title="Шаблоны изделий: комод, шкаф, кровать, стол и др. Формулы деталей и фурнитура">📐 Шаблоны изделий</button>
           <button class="btn btn-primary btn-sm" onclick="tpNew()">+ Новая карта</button>
         </div>
       </div>
@@ -51891,7 +51892,7 @@ function tpEdRender(){
   const inp=(tbl,row,f,v,w,type,extra)=>'<input'+(type?' type="'+type+'"':'')+' value="'+tpE(v==null?'':v)+'" style="width:'+w+';font-size:12px;padding:3px 5px" onchange="tpSet(\''+tbl+'\','+row+',\''+f+'\',this.value)"'+(extra||'')+dis+'>';
   // Детали
   h+='<div class="card" style="padding:10px 12px;margin-bottom:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:13px">Детали</b><span style="font-size:12px;color:var(--text3)">на 1 изделие, размеры в мм; кромка: сколько сторон по длине и по ширине (0, 1 или 2)</span><span style="flex:1"></span>'+
-    (ro?'':'<button class="btn btn-ghost btn-sm" onclick="tpAddPart(\'part\')">+ Деталь</button><label class="btn btn-ghost btn-sm" style="cursor:pointer" title="CSV из Базис-Мебельщик, PRO100 или Excel: наименование; материал; длина; ширина; толщина; кол-во; кромка">⤓ Импорт CSV<input type="file" accept=".csv,.txt" style="display:none" onchange="tpImportCsv(this)"></label>')+'</div>'+
+    (it.tpl&&it.tpl.name?'<span style="font-size:12px;color:var(--text3)" title="Шаблон, по которому заполнено изделие">📐 '+tpE(it.tpl.name)+'</span>':'')+(ro?'':'<button class="btn btn-ghost btn-sm" onclick="tplOpenApply()" title="Заполнить детали и фурнитуру по шаблону изделия (комод, шкаф и др.)">📐 Из шаблона</button><button class="btn btn-ghost btn-sm" onclick="tpAddPart(\'part\')">+ Деталь</button><label class="btn btn-ghost btn-sm" style="cursor:pointer" title="CSV из Базис-Мебельщик, PRO100 или Excel: наименование; материал; длина; ширина; толщина; кол-во; кромка">⤓ Импорт CSV<input type="file" accept=".csv,.txt" style="display:none" onchange="tpImportCsv(this)"></label>')+'</div>'+
     '<div style="overflow:auto"><table class="data-table" style="font-size:12px"><thead><tr><th>#</th><th>Деталь</th><th>Материал</th><th>Длина</th><th>Ширина</th><th>Толщ.</th><th>Кол-во</th><th>Кромка Д</th><th>Кромка Ш</th><th>Материал кромки</th><th>Текстура</th><th>Примечание</th><th></th></tr></thead><tbody>'+
     (parts.length?parts.map((p,i)=>{ const r=TP.parts.indexOf(p);
       return '<tr><td>'+(i+1)+'</td><td>'+inp('parts',r,'name',p.name,'140px')+'</td><td>'+inp('parts',r,'material',p.material,'130px','',' list="tp-mats"')+'</td><td>'+inp('parts',r,'len',p.len,'64px','number')+'</td><td>'+inp('parts',r,'wid',p.wid,'64px','number')+'</td><td>'+inp('parts',r,'thk',p.thk,'48px','number')+'</td><td>'+inp('parts',r,'qty',p.qty,'50px','number')+'</td>'+
@@ -52190,6 +52191,339 @@ try{
   openEditOrderModal=function(){ const r=_oeo.apply(this,arguments); try{ tpUpdateOrderBtn(); }catch(e){} return r; };
 }catch(e){}
 erpAfterLogin(function(){ if(tpIsClient()) return; tpLoad().then(()=>{ tpRefreshOrders(); }).catch(()=>{}); });
+
+</script>
+<script>
+// ═══════════════════════════════════════════════════════════════════════════
+// ШАБЛОНЫ ИЗДЕЛИЙ для карты разработки (одна форма — разные шаблоны)
+// Шаблон: параметры (габариты, число ящиков/дверей/полок, материалы) → типовые детали
+// с размерами по формулам, фурнитура и маршрут из тех. карты. Всё после подстановки правится вручную.
+// Формулы ниже — стартовые, их меняют директор и КТО в окне «📐 Шаблоны изделий».
+// Хранятся в app_settings (ключ tp_templates); пока шаблоны не меняли — работают встроенные.
+// ═══════════════════════════════════════════════════════════════════════════
+const TPL_MATS = [
+  {k:'MB', l:'Материал корпуса', v:'ЛДСП 16 мм', t:'text'},
+  {k:'MF', l:'Материал фасадов', v:'МДФ 18 мм', t:'text'},
+  {k:'MZ', l:'Задняя стенка, дно ящиков', v:'ХДФ 3 мм', t:'text'},
+  {k:'ME', l:'Кромка', v:'ПВХ 2 мм', t:'text'}
+];
+function tplP(k,l,v,u){ return {k,l,v,u:u||'мм'}; }
+const TPL_DEFAULTS = [
+  {id:'komod', name:'Комод', match:'комод', params:[tplP('W','Ширина',800),tplP('H','Высота',850),tplP('D','Глубина',450),tplP('N','Ящиков',4,'шт'),tplP('P','Цоколь',80),tplP('T','Толщина корпуса',16)].concat(TPL_MATS),
+   parts:[
+    {name:'Крышка', m:'$MB', len:'W', wid:'D', thk:'T', qty:'1', el:1, ew:2},
+    {name:'Боковина', m:'$MB', len:'H-T', wid:'D', thk:'T', qty:'2', el:1, ew:0},
+    {name:'Дно', m:'$MB', len:'W-2*T', wid:'D', thk:'T', qty:'1', el:1, ew:0},
+    {name:'Цоколь', m:'$MB', len:'W-2*T', wid:'P', thk:'T', qty:'1', el:1, ew:0},
+    {name:'Задняя стенка', m:'$MZ', len:'H-T-4', wid:'W-4', thk:'3', qty:'1', el:0, ew:0},
+    {name:'Фасад ящика', m:'$MF', len:'W-4', wid:'(H-T-P)/N-4', thk:'18', qty:'N', el:2, ew:2},
+    {name:'Бок ящика', m:'$MB', len:'D-50', wid:'(H-T-P)/N-40', thk:'T', qty:'2*N', el:1, ew:0},
+    {name:'Перед/зад ящика', m:'$MB', len:'W-2*T-26-2*T', wid:'(H-T-P)/N-40', thk:'T', qty:'2*N', el:1, ew:0},
+    {name:'Дно ящика', m:'$MZ', len:'D-50', wid:'W-2*T-26', thk:'3', qty:'N', el:0, ew:0}],
+   hw:[{name:'Направляющие шариковые (пара)', qty:'N', unit:'компл'},{name:'Ручка', qty:'N', unit:'шт'},{name:'Опора регулируемая', qty:'4', unit:'шт'},
+       {name:'Конфирмат 7×50', qty:'12+4*N', unit:'шт'},{name:'Шкант 8×30', qty:'8', unit:'шт'}]},
+  {id:'shkaf', name:'Шкаф распашной', match:'шкаф', params:[tplP('W','Ширина',1200),tplP('H','Высота',2200),tplP('D','Глубина',600),tplP('ND','Дверей',2,'шт'),tplP('NS','Полок',3,'шт'),tplP('R','Штанг',1,'шт'),tplP('P','Цоколь',80),tplP('T','Толщина корпуса',16)].concat(TPL_MATS),
+   parts:[
+    {name:'Боковина', m:'$MB', len:'H', wid:'D', thk:'T', qty:'2', el:1, ew:0},
+    {name:'Крышка', m:'$MB', len:'W-2*T', wid:'D', thk:'T', qty:'1', el:1, ew:0},
+    {name:'Дно', m:'$MB', len:'W-2*T', wid:'D', thk:'T', qty:'1', el:1, ew:0},
+    {name:'Цоколь', m:'$MB', len:'W-2*T', wid:'P', thk:'T', qty:'1', el:1, ew:0},
+    {name:'Полка', m:'$MB', len:'W-2*T-2', wid:'D-20', thk:'T', qty:'NS', el:1, ew:0},
+    {name:'Задняя стенка', m:'$MZ', len:'H-4', wid:'W-4', thk:'3', qty:'1', el:0, ew:0},
+    {name:'Дверь', m:'$MF', len:'H-P-4', wid:'W/ND-4', thk:'18', qty:'ND', el:2, ew:2}],
+   hw:[{name:'Петля с доводчиком', qty:'ND*(H>1800?4:3)', unit:'шт'},{name:'Ручка', qty:'ND', unit:'шт'},{name:'Штанга', qty:'R*(W-2*T)/1000', unit:'м'},
+       {name:'Штангодержатель', qty:'2*R', unit:'шт'},{name:'Полкодержатель', qty:'4*NS', unit:'шт'},{name:'Опора регулируемая', qty:'4', unit:'шт'},{name:'Конфирмат 7×50', qty:'16', unit:'шт'}]},
+  {id:'vitrina', name:'Витрина', match:'витрин', params:[tplP('W','Ширина',800),tplP('H','Высота',2000),tplP('D','Глубина',400),tplP('ND','Дверей',2,'шт'),tplP('NS','Полок',4,'шт'),tplP('P','Цоколь',80),tplP('T','Толщина корпуса',16)].concat(TPL_MATS,[{k:'MG', l:'Стекло', v:'Стекло 6 мм', t:'text'}]),
+   parts:[
+    {name:'Боковина', m:'$MB', len:'H', wid:'D', thk:'T', qty:'2', el:1, ew:0},
+    {name:'Крышка', m:'$MB', len:'W-2*T', wid:'D', thk:'T', qty:'1', el:1, ew:0},
+    {name:'Дно', m:'$MB', len:'W-2*T', wid:'D', thk:'T', qty:'1', el:1, ew:0},
+    {name:'Цоколь', m:'$MB', len:'W-2*T', wid:'P', thk:'T', qty:'1', el:1, ew:0},
+    {name:'Полка стеклянная', m:'$MG', len:'W-2*T-4', wid:'D-40', thk:'6', qty:'NS', el:0, ew:0},
+    {name:'Задняя стенка', m:'$MZ', len:'H-4', wid:'W-4', thk:'3', qty:'1', el:0, ew:0},
+    {name:'Рамка двери: стойка', m:'$MF', len:'H-P-4', wid:'60', thk:'18', qty:'2*ND', el:2, ew:2},
+    {name:'Рамка двери: поперечина', m:'$MF', len:'W/ND-4-120', wid:'60', thk:'18', qty:'2*ND', el:2, ew:2},
+    {name:'Стекло двери', m:'$MG', len:'H-P-4-100', wid:'W/ND-4-100', thk:'4', qty:'ND', el:0, ew:0}],
+   hw:[{name:'Петля для рамочного фасада', qty:'ND*(H>1600?3:2)', unit:'шт'},{name:'Ручка', qty:'ND', unit:'шт'},{name:'Полкодержатель для стекла', qty:'4*NS', unit:'шт'},
+       {name:'Подсветка светодиодная', qty:'(W-2*T)/1000', unit:'м'},{name:'Опора регулируемая', qty:'4', unit:'шт'},{name:'Конфирмат 7×50', qty:'16', unit:'шт'}]},
+  {id:'krovat', name:'Кровать', match:'кроват', params:[tplP('SW','Ширина спального места',1600),tplP('SL','Длина спального места',2000),tplP('HC','Высота царги',300),tplP('HH','Высота изголовья',1000),tplP('T','Толщина корпуса',16)].concat(TPL_MATS),
+   parts:[
+    {name:'Изголовье', m:'$MB', len:'SW+2*T', wid:'HH', thk:'T', qty:'1', el:2, ew:2},
+    {name:'Изножье', m:'$MB', len:'SW+2*T', wid:'HC', thk:'T', qty:'1', el:2, ew:2},
+    {name:'Царга боковая', m:'$MB', len:'SL', wid:'HC', thk:'T', qty:'2', el:2, ew:2},
+    {name:'Брус опорный', m:'Брус 40×40', len:'SL', wid:'40', thk:'40', qty:'2', el:0, ew:0}],
+   hw:[{name:'Основание с ламелями', qty:'1', unit:'компл'},{name:'Стяжка кроватная', qty:'4', unit:'шт'},{name:'Уголок крепёжный', qty:'8', unit:'шт'},
+       {name:'Опора центральная', qty:'SW>1200?2:0', unit:'шт'},{name:'Подпятник', qty:'4', unit:'шт'}]},
+  {id:'stol', name:'Стол', match:'стол', params:[tplP('W','Длина',1200),tplP('D','Ширина',700),tplP('H','Высота',750),tplP('TT','Толщина столешницы',26),tplP('C','Высота царги',100),tplP('T','Толщина царги',16)].concat(TPL_MATS),
+   parts:[
+    {name:'Столешница', m:'$MF', len:'W', wid:'D', thk:'TT', qty:'1', el:2, ew:2},
+    {name:'Царга длинная', m:'$MB', len:'W-200', wid:'C', thk:'T', qty:'2', el:1, ew:0},
+    {name:'Царга короткая', m:'$MB', len:'D-200', wid:'C', thk:'T', qty:'2', el:1, ew:0}],
+   hw:[{name:'Ножка (покупная или массив) высотой H-TT', qty:'4', unit:'шт'},{name:'Стяжка царги', qty:'8', unit:'шт'},{name:'Подпятник', qty:'4', unit:'шт'}]},
+  {id:'konsol', name:'Консоль', match:'консол', params:[tplP('W','Ширина',1000),tplP('H','Высота',800),tplP('D','Глубина',350),tplP('T','Толщина корпуса',16)].concat(TPL_MATS),
+   parts:[
+    {name:'Столешница', m:'$MB', len:'W', wid:'D', thk:'T', qty:'1', el:2, ew:2},
+    {name:'Боковина', m:'$MB', len:'H-T', wid:'D', thk:'T', qty:'2', el:1, ew:0},
+    {name:'Полка нижняя', m:'$MB', len:'W-2*T', wid:'D-20', thk:'T', qty:'1', el:1, ew:0},
+    {name:'Царга задняя', m:'$MB', len:'W-2*T', wid:'100', thk:'T', qty:'1', el:1, ew:0}],
+   hw:[{name:'Конфирмат 7×50', qty:'12', unit:'шт'},{name:'Подпятник', qty:'4', unit:'шт'}]},
+  {id:'stul', name:'Стул', match:'стул', params:[tplP('SW','Ширина сиденья',450),tplP('SD','Глубина сиденья',450),tplP('SH','Высота сиденья',460),tplP('BH','Общая высота',900),{k:'MW',l:'Массив',v:'Массив бука',t:'text'},{k:'MS',l:'Основа сиденья',v:'Фанера 15 мм',t:'text'}],
+   parts:[
+    {name:'Ножка задняя', m:'$MW', len:'BH', wid:'40', thk:'40', qty:'2', el:0, ew:0},
+    {name:'Ножка передняя', m:'$MW', len:'SH-20', wid:'40', thk:'40', qty:'2', el:0, ew:0},
+    {name:'Царга передняя/задняя', m:'$MW', len:'SW-80', wid:'70', thk:'20', qty:'2', el:0, ew:0},
+    {name:'Царга боковая', m:'$MW', len:'SD-80', wid:'70', thk:'20', qty:'2', el:0, ew:0},
+    {name:'Перекладина спинки', m:'$MW', len:'SW-80', wid:'80', thk:'20', qty:'2', el:0, ew:0},
+    {name:'Основа сиденья', m:'$MS', len:'SW', wid:'SD', thk:'15', qty:'1', el:0, ew:0}],
+   hw:[{name:'Поролон 40 мм', qty:'SW*SD/1e6*1.2', unit:'м²'},{name:'Ткань обивочная', qty:'0.7', unit:'м'},{name:'Скоба мебельная', qty:'60', unit:'шт'},{name:'Подпятник', qty:'4', unit:'шт'}]},
+  {id:'nestd', name:'Нестандартное изделие', match:'', params:[], parts:[], hw:[]}
+];
+
+const TPL = {list:null, loadedFromDb:false, by:'', at:'', edit:null, cur:0};
+
+async function tplLoad(force){
+  if(TPL.list && !force) return TPL.list;
+  TPL.list=JSON.parse(JSON.stringify(TPL_DEFAULTS)); TPL.loadedFromDb=false; TPL.by=''; TPL.at='';
+  try{
+    const r=await sbFetch('app_settings','select=value,updated_at&key=eq.tp_templates');
+    const v=r&&r[0]&&r[0].value;
+    if(v && Array.isArray(v.list) && v.list.length){ TPL.list=v.list; TPL.loadedFromDb=true; TPL.by=v.by||''; TPL.at=r[0].updated_at||v.at||''; }
+  }catch(e){}
+  return TPL.list;
+}
+
+// ── Формулы: только числа, имена параметров, + - * / % ( ) сравнения, ?: и min/max/ceil/floor/round/abs ──
+const TPL_FN = {min:1,max:1,ceil:1,floor:1,round:1,abs:1};
+function tplCompile(expr, names){
+  const s=String(expr==null?'':expr).trim(); if(!s) return ()=>0;
+  const re=/\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?|[A-Za-z_][A-Za-z_0-9]*|>=|<=|==|!=|&&|\|\||[-+*\/%()?:<>,!])/gy;
+  let out='', m, pos=0;
+  re.lastIndex=0;
+  while(pos<s.length){
+    re.lastIndex=pos; m=re.exec(s);
+    if(!m){ if(/^\s+$/.test(s.slice(pos))) break; throw new Error('непонятный знак «'+s.slice(pos,pos+5)+'»'); }
+    const t=m[1]; pos=re.lastIndex;
+    if(/^[A-Za-z_]/.test(t)){
+      if(Object.prototype.hasOwnProperty.call(TPL_FN,t)) out+='Math.'+t;
+      else if(names.indexOf(t)>=0) out+='p["'+t+'"]';
+      else throw new Error('неизвестное имя «'+t+'»');
+    } else if(t==='=') throw new Error('вместо = пишите ==');
+    else out+=t==='=='?'===':t==='!='?'!==':t;
+  }
+  let f; try{ f=new Function('p','"use strict";return ('+out+');'); }catch(e){ throw new Error('ошибка в записи'); }
+  return p=>{ const v=f(p); return typeof v==='boolean'?(v?1:0):(+v||0); };
+}
+function tplNames(t){ return (t.params||[]).filter(x=>x.t!=='text').map(x=>x.k); }
+function tplVals(t, given){
+  const v={}; (t.params||[]).forEach(x=>{ const g=given&&given[x.k]; v[x.k]= x.t==='text' ? (g!=null&&g!==''?String(g):String(x.v||'')) : (g!=null&&g!==''?tpN(g):tpN(x.v)); }); return v;
+}
+// Проверка всех формул шаблона; возвращает список ошибок
+function tplCheck(t){
+  const errs=[], names=tplNames(t), p=tplVals(t,{});
+  const chk=(where,e)=>{ try{ const f=tplCompile(e,names); const r=f(p); if(!isFinite(r)) errs.push(where+': результат не число'); }catch(x){ errs.push(where+': '+x.message); } };
+  (t.parts||[]).forEach((d,i)=>['len','wid','thk','qty','cond'].forEach(k=>{ if(d[k]!=null && String(d[k]).trim()!=='') chk('Деталь '+(i+1)+' «'+(d.name||'')+'», '+({len:'длина',wid:'ширина',thk:'толщина',qty:'кол-во',cond:'условие'}[k]), d[k]); }));
+  (t.hw||[]).forEach((h,i)=>['qty','cond'].forEach(k=>{ if(h[k]!=null && String(h[k]).trim()!=='') chk('Фурнитура '+(i+1)+' «'+(h.name||'')+'», '+(k==='qty'?'кол-во':'условие'), h[k]); }));
+  return errs;
+}
+// Детали и фурнитура по шаблону для одного изделия
+function tplBuild(t, given){
+  const names=tplNames(t), p=tplVals(t,given);
+  const mat=m=>{ m=String(m||''); return m.charAt(0)==='$' ? (p[m.slice(1)]!=null?String(p[m.slice(1)]):m) : m; };
+  const ev=e=>tplCompile(e,names)(p);
+  const parts=[], hw=[];
+  (t.parts||[]).forEach(d=>{
+    if(d.cond && String(d.cond).trim() && !ev(d.cond)) return;
+    const q=Math.round(ev(d.qty||'1')*100)/100; if(q<=0) return;
+    parts.push({kind:'part', name:d.name||'', material:mat(d.m), len:Math.round(ev(d.len)), wid:Math.round(ev(d.wid)), thk:Math.round(ev(d.thk||'16')*10)/10, qty:q,
+      unit:null, edge_l:Math.max(0,Math.min(2,+d.el||0)), edge_w:Math.max(0,Math.min(2,+d.ew||0)), edge_mat:(+d.el||+d.ew)?mat(d.em||'$ME'):'', grain:!!d.grain, note:''});
+  });
+  (t.hw||[]).forEach(h=>{
+    if(h.cond && String(h.cond).trim() && !ev(h.cond)) return;
+    const q=Math.round(ev(h.qty||'1')*100)/100; if(q<=0) return;
+    hw.push({kind:'hw', name:h.name||'', material:'', len:null, wid:null, thk:null, qty:q, unit:h.unit||'шт', edge_l:0, edge_w:0, edge_mat:'', grain:false, note:''});
+  });
+  return {parts, hw, vals:p};
+}
+function tplGuess(item){
+  const s=((item.category||'')+' '+(item.name||'')).toLowerCase();
+  const list=TPL.list||TPL_DEFAULTS;
+  // самое длинное совпадение: «стол» не должен перебивать «столешницу», «шкаф» — «шкаф-купе» и т.п.
+  let best=null; list.forEach(t=>{ String(t.match||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean).forEach(k=>{ if(s.includes(k) && (!best || k.length>best.k.length)) best={t,k}; }); });
+  return best?best.t:null;
+}
+
+// ── Подстановка шаблона в карту разработки ────────────────────────────────
+function tplEnsureApplyModal(){
+  if(document.getElementById('tplApplyModal')) return;
+  const d=document.createElement('div'); d.className='modal-overlay'; d.id='tplApplyModal'; d.style.zIndex='1200';
+  d.innerHTML='<div class="modal" style="max-width:720px"><div class="modal-header"><div class="modal-title">Заполнить изделие по шаблону</div><button class="modal-close" onclick="closeModal(\'tplApplyModal\')">✕</button></div><div id="tpl-apply-body"></div></div>';
+  document.body.appendChild(d);
+}
+async function tplOpenApply(){
+  if(!TP.cur) return;
+  await tplLoad();
+  tplEnsureApplyModal();
+  const it=tpItemOf(TP.item);
+  const prev=it.tpl||{};
+  let t=(prev.id && TPL.list.find(x=>x.id===prev.id)) || tplGuess(it) || TPL.list.find(x=>x.id==='nestd') || TPL.list[0];
+  TPL.apply={id:t.id, vals:Object.assign({}, prev.id===t.id?prev.vals:{})};
+  tplRenderApply();
+  showModal('tplApplyModal');
+}
+function tplRenderApply(){
+  const it=tpItemOf(TP.item), A=TPL.apply, t=TPL.list.find(x=>x.id===A.id)||TPL.list[0];
+  let res=null, err='';
+  try{ res=tplBuild(t, A.vals); }catch(e){ err=e.message; }
+  const hasParts=TP.parts.some(p=>p.item_idx===TP.item);
+  const hasOps=TP.ops.some(o=>o.item_idx===TP.item);
+  let h='<div style="font-size:13px;margin-bottom:8px">Изделие: <b>'+tpE(it.name||'')+'</b> × '+tpFmt(it.qty,2)+'</div>'+
+    '<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><span class="form-label" style="margin:0">Шаблон</span><select id="tpl-a-sel" onchange="TPL.apply={id:this.value,vals:{}};tplRenderApply()">'+
+    TPL.list.map(x=>'<option value="'+tpE(x.id)+'"'+(x.id===t.id?' selected':'')+'>'+tpE(x.name)+'</option>').join('')+'</select>'+
+    '<a href="javascript:void(0)" style="margin-left:auto;font-size:12px" onclick="closeModal(\'tplApplyModal\');tplOpenEditor(\''+tpE(t.id)+'\')">Изменить шаблоны</a></div>';
+  if((t.params||[]).length){
+    h+='<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px 12px;margin-bottom:10px">'+(t.params||[]).map(x=>{
+      const v=A.vals[x.k]!=null?A.vals[x.k]:x.v;
+      return '<div><div class="form-label">'+tpE(x.l||x.k)+(x.t==='text'?'':' <span style="color:var(--text3)">'+tpE(x.u||'')+'</span>')+'</div><input '+(x.t==='text'?'':'type="number" ')+'value="'+tpE(v)+'" style="width:100%" oninput="TPL.apply.vals[\''+tpE(x.k)+'\']=this.value;tplPreview()"></div>';
+    }).join('')+'</div>';
+  }
+  h+='<div id="tpl-a-prev">'+tplPreviewHtml(res,err,t)+'</div>';
+  h+='<div style="font-size:12px;color:var(--text3);margin:8px 0">Размеры деталей считаются по формулам шаблона. Это стартовые формулы: проверьте их и поправьте в «Изменить шаблоны» под свои нормы. После подстановки любую строку можно изменить вручную.</div>';
+  h+='<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px">'+
+    (hasParts?'<label><input type="radio" name="tpl-mode" value="replace" checked> Заменить детали и фурнитуру изделия</label><label><input type="radio" name="tpl-mode" value="add"> Добавить к имеющимся</label>':'')+
+    '<label><input type="checkbox" id="tpl-a-ops"'+(hasOps?'':' checked')+'> Маршрут из тех. карты'+(hasOps?' (заменит этапы)':'')+'</label>'+
+    '<span style="flex:1"></span><button class="btn btn-ghost" onclick="closeModal(\'tplApplyModal\')">Отмена</button><button class="btn btn-primary" onclick="tplApply()"'+(err?' disabled':'')+'>Подставить</button></div>';
+  document.getElementById('tpl-apply-body').innerHTML=h;
+}
+function tplPreview(){
+  const A=TPL.apply, t=TPL.list.find(x=>x.id===A.id); let res=null, err='';
+  try{ res=tplBuild(t, A.vals); }catch(e){ err=e.message; }
+  const el=document.getElementById('tpl-a-prev'); if(el) el.innerHTML=tplPreviewHtml(res,err,t);
+}
+function tplPreviewHtml(res, err, t){
+  if(err) return '<div style="color:var(--red);font-size:13px">Ошибка в шаблоне: '+tpE(err)+'</div>';
+  if(!res || (!res.parts.length && !res.hw.length)) return '<div style="font-size:13px;color:var(--text3)">'+(t&&t.id==='nestd'?'Пустой шаблон: детали вносятся вручную или загружаются из CSV (Базис, PRO100).':'Шаблон не даёт ни одной строки при этих параметрах.')+'</div>';
+  return '<div style="max-height:260px;overflow:auto"><table class="data-table" style="font-size:12px"><thead><tr><th>Деталь</th><th>Материал</th><th>Д×Ш×Т</th><th>Кол-во</th><th>Кромка</th></tr></thead><tbody>'+
+    res.parts.map(p=>'<tr><td>'+tpE(p.name)+'</td><td>'+tpE(p.material)+'</td><td>'+p.len+'×'+p.wid+'×'+p.thk+'</td><td>'+tpFmt(p.qty,2)+'</td><td>'+p.edge_l+'/'+p.edge_w+(p.edge_mat?' '+tpE(p.edge_mat):'')+'</td></tr>').join('')+
+    res.hw.map(p=>'<tr><td colspan="3">🔩 '+tpE(p.name)+'</td><td>'+tpFmt(p.qty,2)+' '+tpE(p.unit)+'</td><td></td></tr>').join('')+'</tbody></table></div>';
+}
+function tplApply(){
+  const A=TPL.apply, t=TPL.list.find(x=>x.id===A.id); let res;
+  try{ res=tplBuild(t, A.vals); }catch(e){ alert('Ошибка в шаблоне: '+e.message); return; }
+  const mode=(document.querySelector('input[name="tpl-mode"]:checked')||{}).value||'replace';
+  if(mode==='replace') TP.parts=TP.parts.filter(p=>p.item_idx!==TP.item);
+  res.parts.concat(res.hw).forEach(p=>{ p.item_idx=TP.item; TP.parts.push(p); });
+  // запомнить шаблон и параметры в изделии карты
+  const items=tpItems(); const it=items.find(x=>x.idx===TP.item);
+  if(it){ it.tpl={id:t.id, name:t.name, vals:res.vals}; if(!TP.cur.items||!TP.cur.items.length) TP.cur.items=items; }
+  const withOps=(document.getElementById('tpl-a-ops')||{}).checked;
+  TP.dirty=true; closeModal('tplApplyModal');
+  if(withOps){
+    const itm=tpItemOf(TP.item);
+    const tc=(typeof sfResolveTc==='function')?sfResolveTc({name:itm.name, category:itm.category}):null;
+    if(tc){
+      TP.ops=TP.ops.filter(o=>o.item_idx!==TP.item);
+      (tc.stages||[]).forEach((s,i)=>{ const rate=(typeof prRateFor==='function')?prRateFor(s.name,itm.name,itm.category):null;
+        TP.ops.push({item_idx:TP.item, line_no:i+1, operation:s.name||'', workshop:s.workshop||((typeof wsGuessByOp==='function')?wsGuessByOp(s.name)||'':''), worker:s.responsible||'', norm_min:null, rate:rate!=null?rate:(+s.rate||0), note:''}); });
+    } else alert('Детали подставлены. Тех. карта для изделия «'+(itm.name||'')+'» не найдена, маршрут заполните вручную.');
+  }
+  tpEdRender();
+}
+
+// ── Редактор шаблонов (директор, КТО) ─────────────────────────────────────
+function tplEnsureEditor(){
+  if(document.getElementById('tplEditModal')) return;
+  const d=document.createElement('div'); d.className='modal-overlay'; d.id='tplEditModal'; d.style.zIndex='1200';
+  d.innerHTML='<div class="modal" style="max-width:1180px;width:97vw"><div class="modal-header"><div class="modal-title">📐 Шаблоны изделий</div><button class="modal-close" onclick="tplCloseEditor()">✕</button></div><div id="tpl-e-body"></div></div>';
+  document.body.appendChild(d);
+}
+async function tplOpenEditor(id){
+  await tplLoad(true);
+  tplEnsureEditor();
+  TPL.edit=JSON.parse(JSON.stringify(TPL.list)); TPL.dirty=false;
+  TPL.cur=Math.max(0, TPL.edit.findIndex(x=>x.id===id));
+  tplRenderEditor(); showModal('tplEditModal');
+}
+function tplCloseEditor(){ if(TPL.dirty && !confirm('Изменения шаблонов не сохранены. Закрыть?')) return; TPL.dirty=false; closeModal('tplEditModal'); }
+function tplE(path, v){ // path: 'name' | 'match' | 'params.i.k' | 'parts.i.len' | 'hw.i.qty'
+  const t=TPL.edit[TPL.cur]; const a=path.split('.');
+  if(a.length===1) t[a[0]]=v; else { const row=t[a[0]][+a[1]]; if(['el','ew'].includes(a[2])) v=Math.max(0,Math.min(2,Math.round(tpN(v)))); if(a[2]==='grain') v=!!v; row[a[2]]=v; }
+  TPL.dirty=true;
+  if(a[0]==='params' || a[0]==='name') tplRenderEditor(); else tplRenderErrs();
+}
+function tplRow(sect, add){
+  const t=TPL.edit[TPL.cur];
+  if(add){ t[sect]=t[sect]||[]; t[sect].push(sect==='params'?{k:'X'+(t[sect].length+1),l:'Новый параметр',v:0,u:'мм'}:sect==='parts'?{name:'',m:'$MB',len:'',wid:'',thk:'T',qty:'1',el:0,ew:0}:{name:'',qty:'1',unit:'шт'}); }
+  TPL.dirty=true; tplRenderEditor();
+}
+function tplDel(sect,i){ TPL.edit[TPL.cur][sect].splice(i,1); TPL.dirty=true; tplRenderEditor(); }
+function tplNew(copy){
+  const src=copy?JSON.parse(JSON.stringify(TPL.edit[TPL.cur])):{name:'Новый шаблон',match:'',params:[tplP('W','Ширина',800),tplP('H','Высота',800),tplP('D','Глубина',400),tplP('T','Толщина корпуса',16)].concat(JSON.parse(JSON.stringify(TPL_MATS))),parts:[],hw:[]};
+  src.id='t'+Date.now().toString(36); if(copy) src.name+=' (копия)';
+  TPL.edit.push(src); TPL.cur=TPL.edit.length-1; TPL.dirty=true; tplRenderEditor();
+}
+function tplRemove(){
+  const t=TPL.edit[TPL.cur]; if(!confirm('Удалить шаблон «'+t.name+'»? Уже заполненные карты не изменятся.')) return;
+  TPL.edit.splice(TPL.cur,1); if(!TPL.edit.length) TPL.edit=JSON.parse(JSON.stringify(TPL_DEFAULTS)); TPL.cur=0; TPL.dirty=true; tplRenderEditor();
+}
+function tplResetOne(){
+  const t=TPL.edit[TPL.cur], d=TPL_DEFAULTS.find(x=>x.id===t.id);
+  if(!d){ alert('Это свой шаблон, встроенного варианта у него нет.'); return; }
+  if(!confirm('Вернуть шаблон «'+t.name+'» к встроенному варианту?')) return;
+  TPL.edit[TPL.cur]=JSON.parse(JSON.stringify(d)); TPL.dirty=true; tplRenderEditor();
+}
+function tplRenderErrs(){
+  const el=document.getElementById('tpl-e-errs'); if(!el) return;
+  const errs=tplCheck(TPL.edit[TPL.cur]);
+  el.innerHTML=errs.length?'<div style="color:var(--red);font-size:12px">'+errs.map(tpE).join('<br>')+'</div>':'<div style="color:var(--green);font-size:12px">Формулы в порядке.</div>';
+}
+function tplRenderEditor(){
+  const L=TPL.edit, t=L[TPL.cur]; const ro=tpIsClient(); const dis=ro?' disabled':'';
+  const inp=(path,v,w,extra)=>'<input value="'+tpE(v==null?'':v)+'" style="width:'+w+';font-size:12px;padding:3px 5px" onchange="tplE(\''+path+'\',this.value)"'+(extra||'')+dis+'>';
+  const names=(t.params||[]).map(x=>x.k).join(', ');
+  let h='<div style="display:flex;gap:12px">'+
+    '<div style="width:200px;flex-shrink:0">'+L.map((x,i)=>'<div class="nav-item'+(i===TPL.cur?' active':'')+'" style="padding:6px 10px;cursor:pointer" onclick="TPL.cur='+i+';tplRenderEditor()">'+tpE(x.name)+'</div>').join('')+
+      (ro?'':'<div style="display:flex;gap:4px;margin-top:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="tplNew(false)">+ Новый</button><button class="btn btn-ghost btn-sm" onclick="tplNew(true)">⧉ Копия</button></div>')+
+      '<div style="font-size:11px;color:var(--text3);margin-top:10px">'+(TPL.loadedFromDb?'Изменены'+(TPL.by?' — '+tpE(TPL.by):'')+(TPL.at?', '+new Date(TPL.at).toLocaleString('ru-RU'):''):'Встроенные шаблоны (ещё не менялись).')+'</div></div>'+
+    '<div style="flex:1;min-width:0">'+
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px"><div><div class="form-label">Название</div>'+inp('name',t.name,'100%')+'</div>'+
+      '<div><div class="form-label">Подставлять автоматически, если в виде или названии изделия есть слова (через запятую)</div>'+inp('match',t.match,'100%')+'</div></div>'+
+    '<b style="font-size:13px">Параметры</b> <span style="font-size:12px;color:var(--text3)">Имя (латиницей) используется в формулах. Материалы — текстовые параметры, в деталях пишутся как $Имя.</span>'+
+    '<table class="data-table" style="font-size:12px"><thead><tr><th>Имя</th><th>Название</th><th>По умолчанию</th><th>Ед.</th><th>Текст</th><th></th></tr></thead><tbody>'+
+    (t.params||[]).map((x,i)=>'<tr><td>'+inp('params.'+i+'.k',x.k,'60px',' pattern="[A-Za-z_][A-Za-z_0-9]*"')+'</td><td>'+inp('params.'+i+'.l',x.l,'200px')+'</td><td>'+inp('params.'+i+'.v',x.v,'120px')+'</td><td>'+inp('params.'+i+'.u',x.u,'50px')+'</td>'+
+      '<td style="text-align:center"><input type="checkbox"'+(x.t==='text'?' checked':'')+' onchange="tplE(\'params.'+i+'.t\',this.checked?\'text\':\'\')"'+dis+'></td><td>'+(ro?'':'<button class="btn btn-ghost btn-sm" style="padding:0 5px" onclick="tplDel(\'params\','+i+')">✕</button>')+'</td></tr>').join('')+
+    '</tbody></table>'+(ro?'':'<button class="btn btn-ghost btn-sm" onclick="tplRow(\'params\',1)">+ Параметр</button>')+
+    '<div style="margin-top:10px"><b style="font-size:13px">Детали</b> <span style="font-size:12px;color:var(--text3)">Формулы из параметров ('+tpE(names||'—')+'), например W-2*T или (H-T-P)/N-4. Условие: деталь берётся, если оно не равно 0 (например R>0).</span></div>'+
+    '<div style="overflow:auto"><table class="data-table" style="font-size:12px"><thead><tr><th>Деталь</th><th>Материал</th><th>Длина</th><th>Ширина</th><th>Толщ.</th><th>Кол-во</th><th>Кромка Д</th><th>Кромка Ш</th><th>Кромка (мат.)</th><th>Условие</th><th></th></tr></thead><tbody>'+
+    (t.parts||[]).map((d,i)=>'<tr><td>'+inp('parts.'+i+'.name',d.name,'150px')+'</td><td>'+inp('parts.'+i+'.m',d.m,'100px')+'</td><td>'+inp('parts.'+i+'.len',d.len,'110px')+'</td><td>'+inp('parts.'+i+'.wid',d.wid,'110px')+'</td><td>'+inp('parts.'+i+'.thk',d.thk,'50px')+'</td><td>'+inp('parts.'+i+'.qty',d.qty,'60px')+'</td>'+
+      '<td>'+inp('parts.'+i+'.el',d.el,'36px')+'</td><td>'+inp('parts.'+i+'.ew',d.ew,'36px')+'</td><td>'+inp('parts.'+i+'.em',d.em||'','70px',' placeholder="$ME"')+'</td><td>'+inp('parts.'+i+'.cond',d.cond||'','70px')+'</td><td>'+(ro?'':'<button class="btn btn-ghost btn-sm" style="padding:0 5px" onclick="tplDel(\'parts\','+i+')">✕</button>')+'</td></tr>').join('')+
+    '</tbody></table></div>'+(ro?'':'<button class="btn btn-ghost btn-sm" onclick="tplRow(\'parts\',1)">+ Деталь</button>')+
+    '<div style="margin-top:10px"><b style="font-size:13px">Фурнитура</b></div>'+
+    '<table class="data-table" style="font-size:12px"><thead><tr><th>Наименование</th><th>Кол-во (формула)</th><th>Ед.</th><th>Условие</th><th></th></tr></thead><tbody>'+
+    (t.hw||[]).map((x,i)=>'<tr><td>'+inp('hw.'+i+'.name',x.name,'260px')+'</td><td>'+inp('hw.'+i+'.qty',x.qty,'140px')+'</td><td>'+inp('hw.'+i+'.unit',x.unit,'60px')+'</td><td>'+inp('hw.'+i+'.cond',x.cond||'','80px')+'</td><td>'+(ro?'':'<button class="btn btn-ghost btn-sm" style="padding:0 5px" onclick="tplDel(\'hw\','+i+')">✕</button>')+'</td></tr>').join('')+
+    '</tbody></table>'+(ro?'':'<button class="btn btn-ghost btn-sm" onclick="tplRow(\'hw\',1)">+ Позиция</button>')+
+    '<div style="font-size:12px;color:var(--text3);margin-top:8px">Маршрут (этапы, цеха, расценки) шаблон берёт из тех. карты изделия, поэтому здесь его нет.</div>'+
+    '<div id="tpl-e-errs" style="margin-top:8px"></div>'+
+    '</div></div>'+
+    '<div style="display:flex;gap:8px;margin-top:12px;align-items:center">'+(ro?'':'<button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="tplRemove()">Удалить шаблон</button><button class="btn btn-ghost btn-sm" onclick="tplResetOne()">Вернуть встроенный</button>')+
+    '<span style="flex:1"></span><button class="btn btn-ghost" onclick="tplCloseEditor()">Закрыть</button>'+(ro?'':'<button class="btn btn-primary" onclick="tplSave()">💾 Сохранить шаблоны</button>')+'</div>';
+  document.getElementById('tpl-e-body').innerHTML=h;
+  tplRenderErrs();
+}
+async function tplSave(){
+  const bad=[]; TPL.edit.forEach(t=>{
+    const keys=(t.params||[]).map(x=>x.k);
+    keys.forEach(k=>{ if(!/^[A-Za-z_][A-Za-z_0-9]*$/.test(k)) bad.push('«'+t.name+'»: имя параметра «'+k+'» — только латинские буквы, цифры и _'); if(Object.prototype.hasOwnProperty.call(TPL_FN,k)) bad.push('«'+t.name+'»: имя «'+k+'» занято'); });
+    if(new Set(keys).size!==keys.length) bad.push('«'+t.name+'»: имена параметров повторяются');
+    tplCheck(t).forEach(e=>bad.push('«'+t.name+'» — '+e));
+  });
+  if(bad.length){ alert('Шаблоны не сохранены, исправьте:\n\n'+bad.slice(0,12).join('\n')); return; }
+  const by=tpWho();
+  try{
+    await sbUpsert('app_settings',[{key:'tp_templates', value:{list:TPL.edit, by, at:new Date().toISOString()}, updated_at:new Date().toISOString()}],'key');
+    TPL.list=JSON.parse(JSON.stringify(TPL.edit)); TPL.loadedFromDb=true; TPL.by=by; TPL.at=new Date().toISOString(); TPL.dirty=false;
+    tplRenderEditor(); alert('Шаблоны сохранены для всех пользователей.');
+  }catch(e){ alert('Не удалось сохранить шаблоны: '+e.message); }
+}
 
 </script>
 </body>
