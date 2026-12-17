@@ -643,7 +643,15 @@ const SUPABASE_URL = 'https://awktiqyzriwrgpyrczmc.supabase.co';
       else o.headers=Object.assign({},o.headers||{},{'x-erp-session':window._erpToken});
     }
   }catch(e){}
-    return _of(u,o); }; })();
+    const _p=_of(u,o);
+    // Закрытый период: база отказала в изменении — показываем понятное сообщение
+    try{ const m2=String((o&&o.method)||(u&&u.method)||'GET').toUpperCase();
+      if(m2!=='GET' && m2!=='HEAD' && String((u&&u.url)||u).indexOf(SUPABASE_URL+'/rest/v1/')===0)
+        return _p.then(function(res){ try{ if(res && !res.ok && res.status>=400 && res.status<500)
+          res.clone().text().then(function(t){ if(t && t.indexOf('erp_period_lock')>=0 && typeof window.erpPeriodLockAlert==='function') window.erpPeriodLockAlert(t); else if(t && t.indexOf('erp_acc_date')>=0 && typeof window.erpDateAlert==='function') window.erpDateAlert(t); }).catch(function(){});
+        }catch(e){} return res; });
+    }catch(e){}
+    return _p; }; })();
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF3a3RpcXl6cml3cmdweXJjem1jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM5MzEyOTgsImV4cCI6MjA5OTUwNzI5OH0.lwvlnRsdeTTzf0zEZdAlv2l-azX8UOpg16oPqo7j49k';
 
 // Прямые запросы через fetch (без SDK — надёжнее в браузере)
@@ -754,6 +762,312 @@ const _markOk = (table)=>{
 };
 var moneyTxMarked = [];
 function isErpAdmin(){ return window._currentUser==='director'; }
+
+// ══ Закрытый период: строки денег и продаж по дату закрытия база не даёт менять ══
+window._erpLock = null;           // {lock_date, set_by, set_at, can_change} или null (в базе нет закрытия)
+let _erpLockAlertAt = 0;
+function erpPeriodLockAlert(text){
+  const now = Date.now(); if(now - _erpLockAlertAt < 4000) return; _erpLockAlertAt = now;
+  let msg = 'Период закрыт для изменений.', det = '';
+  try{ const j = JSON.parse(text); if(j.message) msg = j.message; if(j.details) det = j.details; }catch(e){}
+  alert('🔒 ' + msg + (det ? '\n\n' + det : '') + '\n\nИзменение не сохранено. Обновите страницу (F5), чтобы увидеть данные из базы.');
+}
+window.erpPeriodLockAlert = erpPeriodLockAlert;
+// ══ Учётная дата: база не принимает дату, которую нельзя прочитать или похожую на опечатку ══
+let _erpDateAlertAt = 0;
+function erpDateAlert(text){
+  const now = Date.now(); if(now - _erpDateAlertAt < 4000) return; _erpDateAlertAt = now;
+  let msg = 'Дата не сохранена: проверьте её.';
+  try{ const j = JSON.parse(text); if(j.message) msg = j.message; }catch(e){}
+  alert('📅 ' + msg + '\n\nИзменение не сохранено. Исправьте дату и сохраните ещё раз.');
+}
+window.erpDateAlert = erpDateAlert;
+// ══ Общие настройки ERP: хранятся в базе (app_settings), меняет только тот, кому разрешено (по умолчанию — директор) ══
+// Налог на прибыль, план месяца, нумерация заказов, способ ОПР, срок оплаты поставщикам, особенности бригад.
+// Если в базе ещё нет функции erp_settings_info (старая база) — страница работает по-старому.
+const ERP_SET_LOCAL = { tax_regime:'erp_tax_regime', month_plan:'erp_month_plan', order_numbering:'order_numbering',
+  cost_opr_mode:'costOprMode', ap_term_days:'erp_ap_term_days', brigade_flags:'brigade_flags' };
+const ERP_SET_TITLES = { tax_regime:'Налог на прибыль (раздел «Прибыль»)', month_plan:'План выручки и прибыли по месяцам',
+  order_numbering:'Нумерация заказов', cost_opr_mode:'Себестоимость: как считать ОПР', ap_term_days:'Срок оплаты поставщикам',
+  brigade_flags:'Особенности бригад (этапы, % по изделиям)' };
+// Снимок значений этого компьютера при первом запуске новой версии: директор сможет перенести их в базу
+(function(){ try{
+  if(localStorage.getItem('erp_set_legacy_v1')) return;
+  const vals={}; Object.keys(ERP_SET_LOCAL).forEach(function(k){ const v=localStorage.getItem(ERP_SET_LOCAL[k]); if(v!==null && v!=='') vals[k]=v; });
+  localStorage.setItem('erp_set_legacy_v1', JSON.stringify({at:new Date().toISOString(), vals:vals}));
+}catch(e){} })();
+window._erpSet = null;          // {key:{title,value,updated_at,updated_by,can_edit,writers}} или null
+let _erpSetP = null, _erpSetTok = null;
+function erpSetReady(){
+  if(!window._erpToken || window._currentUser==='__pin__') return Promise.resolve(!!window._erpSet);
+  if(_erpSetP && _erpSetTok===window._erpToken) return _erpSetP;
+  _erpSetTok = window._erpToken;
+  _erpSetP = erpSetFetch();
+  return _erpSetP;
+}
+async function erpSetFetch(){
+  try{
+    const res = await fetch(SUPABASE_URL+'/rest/v1/rpc/erp_settings_info', {method:'POST', headers:{...sbHeaders}, body:'{}'});
+    if(!res.ok){ window._erpSet = null; if(res.status>=500) _erpSetP = null; return false; }   // 404 — старая база
+    const arr = await res.json(), m = {};
+    (Array.isArray(arr)?arr:[]).forEach(function(r){ if(r && r.key) m[r.key] = r; });
+    window._erpSet = m;
+    Object.keys(ERP_SET_LOCAL).forEach(erpSetCache);
+    erpSetApply();
+    return true;
+  }catch(e){ _erpSetP = null; return !!window._erpSet; }
+}
+function erpSetOn(){ return !!window._erpSet; }
+function erpSetVal(k){ const r = window._erpSet && window._erpSet[k]; return r && r.value!=null ? r.value : null; }
+function erpSetCan(k){ if(!window._erpSet) return true; const r = window._erpSet[k]; return !!(r && r.can_edit); }
+const ERP_SET_WHO = {director:'директор', foreman:'начальник цеха', accountant:'бухгалтер', hr:'кадры', office:'офис'};
+function erpSetWriters(k){
+  const r = window._erpSet && window._erpSet[k]; const w = (r && r.writers) || ['director'];
+  return w.length===1 && w[0]==='director' ? 'только директор' : w.map(function(x){ return ERP_SET_WHO[x]||x; }).join(', ');
+}
+function erpSetDenyText(k){ return 'Настройку «'+(ERP_SET_TITLES[k]||k)+'» меняет '+erpSetWriters(k)+'. Она общая для всех, поэтому у вас она только для просмотра.'; }
+function erpSetNoEditAttr(k){ return erpSetCan(k) ? '' : ' disabled title="Общая настройка: меняет '+erpSetWriters(k)+'"'; }
+// Значение из базы → копия на этом компьютере (на случай, если база временно недоступна)
+const ERP_SET_TO_LOCAL = {
+  tax_regime: function(v){ return JSON.stringify({regime:v.regime||'', rate:(v.rate==null||v.rate==='')?null:+v.rate}); },
+  month_plan: function(v){ return JSON.stringify({months:v.months||{}}); },
+  order_numbering: function(v){ return JSON.stringify(v.cfg||{}); },
+  cost_opr_mode: function(v){ return String(v.mode||'fact'); },
+  ap_term_days: function(v){ return String(+v.days||0); },
+  brigade_flags: function(v){ return JSON.stringify(v.flags||{}); },
+};
+// Значение этого компьютера → значение для базы (null — не удалось прочитать)
+const ERP_SET_FROM_LOCAL = {
+  tax_regime: function(s){ const v=JSON.parse(s); if(!v||typeof v.regime!=='string') return null; return {regime:v.regime, rate:(v.rate==null||v.rate===''||isNaN(+v.rate))?null:+v.rate}; },
+  month_plan: function(s){ const v=JSON.parse(s); return v&&v.months&&typeof v.months==='object'&&Object.keys(v.months).length ? {months:v.months} : null; },
+  order_numbering: function(s){ const v=JSON.parse(s); return v&&typeof v==='object'&&Object.keys(v).length ? {cfg:v} : null; },
+  cost_opr_mode: function(s){ return (s==='fact'||s==='fixed') ? {mode:s} : null; },
+  ap_term_days: function(s){ const n=parseInt(s,10); return (!isNaN(n)&&n>=0&&n<=365) ? {days:n} : null; },
+  brigade_flags: function(s){ const v=JSON.parse(s); return v&&typeof v==='object'&&Object.keys(v).length ? {flags:v} : null; },
+};
+function erpSetCache(k){
+  const lk = ERP_SET_LOCAL[k]; if(!lk || !window._erpSet) return;
+  try{
+    const v = erpSetVal(k);
+    if(v==null) localStorage.removeItem(lk);          // в базе не задано — у всех значение по умолчанию
+    else localStorage.setItem(lk, ERP_SET_TO_LOCAL[k](v));
+  }catch(e){}
+}
+// Общие значения из базы → в переменные страницы (одинаково у всех)
+function erpSetApply(){
+  if(!window._erpSet) return;
+  let v = erpSetVal('tax_regime');
+  window._plTax = (v && typeof v.regime==='string') ? {regime:v.regime, rate:(v.rate==null||v.rate==='')?null:+v.rate} : Object.assign({}, PL_TAX_DEFAULT);
+  v = erpSetVal('month_plan'); window._monthPlan = {months:(v && v.months) || {}};
+  v = erpSetVal('order_numbering'); window._numCfg = (v && v.cfg) || {};
+  v = erpSetVal('brigade_flags'); window._brgFl = (v && v.flags) || {};
+  try{ const sel=document.getElementById('wh-cost-oprmode'); if(sel){ sel.value=erpCostOprMode(); sel.disabled=!erpSetCan('cost_opr_mode'); sel.title=erpSetCan('cost_opr_mode')?'Как считать общепроизводственные расходы (ОПР). Общая настройка для всех.':'Общая настройка: меняет '+erpSetWriters('cost_opr_mode'); } }catch(e){}
+  try{ const sel=document.getElementById('ap-term'); if(sel){ sel.disabled=!erpSetCan('ap_term_days'); } }catch(e){}
+  try{ if(typeof _brg!=='undefined' && _brg && _brg.month && typeof renderBrigades==='function') renderBrigades(); }catch(e){}
+}
+async function erpSetSave(k, value){
+  const res = await fetch(SUPABASE_URL+'/rest/v1/rpc/erp_setting_set', {method:'POST', headers:{...sbHeaders}, body:JSON.stringify({p_key:k, p_value:value})});
+  const t = await res.text();
+  if(!res.ok){ let m = t; try{ m = JSON.parse(t).message || t; }catch(e){} throw new Error(String(m).replace(/^erp_settings:\s*/, '')); }
+  const r = JSON.parse(t);
+  if(window._erpSet){ window._erpSet[k] = Object.assign({}, window._erpSet[k]||{}, r); }
+  erpSetCache(k);
+  return r;
+}
+// Себестоимость: способ ОПР
+function erpCostOprMode(){
+  if(window._erpSet){ const v = erpSetVal('cost_opr_mode'); return (v && v.mode==='fixed') ? 'fixed' : 'fact'; }
+  try{ return localStorage.getItem('costOprMode')||'fact'; }catch(e){ return 'fact'; }
+}
+async function erpCostOprSet(val){
+  const sel = document.getElementById('wh-cost-oprmode');
+  if(!window._erpSet){ try{ localStorage.setItem('costOprMode', val); }catch(e){} try{ renderWhCost(); }catch(e){} return; }
+  if(!erpSetCan('cost_opr_mode')){ alert(erpSetDenyText('cost_opr_mode')); if(sel) sel.value=erpCostOprMode(); return; }
+  if(!confirm('Поменять способ расчёта ОПР для всех пользователей?\n\nСебестоимость заказов пересчитается у всех.')){ if(sel) sel.value=erpCostOprMode(); return; }
+  try{ await erpSetSave('cost_opr_mode', {mode: val==='fixed'?'fixed':'fact'}); }
+  catch(e){ alert('Способ ОПР не сохранён: '+e.message); }
+  if(sel) sel.value = erpCostOprMode();
+  try{ renderWhCost(); }catch(e){}
+}
+// ── Короткое описание значения (для окна «Общие настройки») ──
+function erpSetText(k, v){
+  const fmt = function(n){ return Math.round(+n||0).toLocaleString('ru-RU'); };
+  if(k==='tax_regime'){ v = v || PL_TAX_DEFAULT; const lbl=(typeof PL_TAX_REGIMES!=='undefined' && PL_TAX_REGIMES[v.regime||'']) || (v.regime||'—'); return lbl + (v.rate!=null && v.rate!=='' ? ', ставка '+v.rate+' %' : ''); }
+  if(k==='month_plan'){ const m=(v&&v.months)||{}; const ks=Object.keys(m).sort().reverse(); if(!ks.length) return 'плана нет';
+    return ks.slice(0,3).map(function(ym){ const p=m[ym]||{}; return ym.slice(5)+'.'+ym.slice(0,4)+': выручка '+fmt(p.revenue)+' ₸, прибыль '+fmt(p.profit)+' ₸'; }).join('; ') + (ks.length>3 ? ' и ещё '+(ks.length-3)+' мес.' : ''); }
+  if(k==='order_numbering'){ const c=(v&&v.cfg)||{}; if(!Object.keys(c).length) return 'по умолчанию'; const L=c.letters||{}; return (c.on===false?'выключена':'включена')+(Object.keys(L).length?', буквы '+Object.values(L).join(', '):''); }
+  if(k==='cost_opr_mode'){ return (v&&v.mode==='fixed') ? '15 % от прямых материалов' : 'по факту (расходники месяца ÷ сдельная месяца)'; }
+  if(k==='ap_term_days'){ const d=v&&v.days!=null ? +v.days : 30; return d ? d+' дн.' : 'сразу'; }
+  if(k==='brigade_flags'){ const f=(v&&v.flags)||{}; const n=Object.keys(f).filter(function(b){ return f[b]&&(f[b].ops||f[b].pct); }).length; return n ? 'особенности у '+n+' бригад' : 'без особенностей'; }
+  return JSON.stringify(v);
+}
+function erpSetDefaultNote(k){ return k==='ap_term_days' ? ' (по умолчанию 30 дн.)' : k==='tax_regime' ? ' (по умолчанию — по уплаченному КПН)' : k==='cost_opr_mode' ? ' (по умолчанию — по факту)' : ''; }
+function _erpSetEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function _erpSetFmtAt(at){ try{ const d=new Date(at); return d.toLocaleDateString('ru-RU')+' '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}); }catch(e){ return String(at||''); } }
+function _erpSetStable(v){ if(v===null||typeof v!=='object') return JSON.stringify(v); if(Array.isArray(v)) return '['+v.map(_erpSetStable).join(',')+']'; return '{'+Object.keys(v).sort().map(function(k){ return JSON.stringify(k)+':'+_erpSetStable(v[k]); }).join(',')+'}'; }
+// Значения этого компьютера, которых нет в базе или которые отличаются (только то, что вам можно менять)
+function erpSetLegacyDiff(){
+  if(!window._erpSet) return [];
+  let snap = null; try{ snap = JSON.parse(localStorage.getItem('erp_set_legacy_v1')||'null'); }catch(e){}
+  if(!snap || snap.done || !snap.vals) return [];
+  const out = [];
+  Object.keys(snap.vals).forEach(function(k){
+    if(!ERP_SET_FROM_LOCAL[k] || !erpSetCan(k)) return;
+    let lv = null; try{ lv = ERP_SET_FROM_LOCAL[k](snap.vals[k]); }catch(e){ lv = null; }
+    if(!lv) return;
+    const dv = erpSetVal(k);
+    if(dv && _erpSetStable(dv)===_erpSetStable(lv)) return;
+    out.push({key:k, local:lv, db:dv});
+  });
+  return out;
+}
+function erpSetLegacyDone(){ try{ const s=JSON.parse(localStorage.getItem('erp_set_legacy_v1')||'{}'); s.done=new Date().toISOString(); localStorage.setItem('erp_set_legacy_v1', JSON.stringify(s)); }catch(e){} }
+// ── Окно «Общие настройки ERP» ──
+async function erpSetOpen(){
+  await erpSetReady();
+  let box = document.getElementById('erp-set-modal');
+  if(!box){ box=document.createElement('div'); box.id='erp-set-modal'; document.body.appendChild(box); }
+  box.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10000;display:flex;align-items:center;justify-content:center';
+  box.onclick=function(e){ if(e.target===box) box.style.display='none'; };
+  if(!window._erpSet){
+    box.innerHTML='<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:18px 20px;width:460px;max-width:94vw">'
+      +'<div style="font-weight:700;font-size:15px;margin-bottom:10px">⚙ Общие настройки ERP</div>'
+      +'<div style="font-size:13px;color:var(--text2);line-height:1.5">Общие настройки в базе ещё не включены: администратору нужно выполнить файл <b>nastroyki-v-baze/2_vklyuchit.sql</b> в Supabase. Пока настройки хранятся на каждом компьютере отдельно.</div>'
+      +'<div style="text-align:right;margin-top:14px"><button class="btn btn-ghost btn-sm" onclick="document.getElementById(\'erp-set-modal\').style.display=\'none\'">Закрыть</button></div></div>';
+    return;
+  }
+  const diff = erpSetLegacyDiff();
+  let h = '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:18px 20px;width:680px;max-width:96vw;max-height:90vh;overflow:auto">'
+    + '<div style="font-weight:700;font-size:15px;margin-bottom:4px">⚙ Общие настройки ERP</div>'
+    + '<div style="font-size:12px;color:var(--text3);margin-bottom:12px">Хранятся в базе и одинаковы у всех пользователей. Меняются там же, где и раньше (Прибыль, Сводка, Заказы, Себестоимость, «Мы должны», Бригады).</div>'
+    + '<table class="data-table" style="font-size:12px;width:100%"><thead><tr><th>Настройка</th><th>Сейчас</th><th>Кто менял</th><th>Меняет</th></tr></thead><tbody>';
+  Object.keys(ERP_SET_LOCAL).forEach(function(k){
+    const r = window._erpSet[k] || {};
+    const v = erpSetVal(k);
+    h += '<tr><td>'+_erpSetEsc(r.title||ERP_SET_TITLES[k])+'</td>'
+      + '<td>'+_erpSetEsc(erpSetText(k, v))+(v==null?'<span style="color:var(--text3)">'+_erpSetEsc(erpSetDefaultNote(k))+'</span>':'')+'</td>'
+      + '<td style="white-space:nowrap;color:var(--text3)">'+(r.updated_by?_erpSetEsc(r.updated_by)+'<br>'+_erpSetEsc(_erpSetFmtAt(r.updated_at)):'—')+'</td>'
+      + '<td style="white-space:nowrap">'+_erpSetEsc(erpSetWriters(k))+(r.can_edit?' <span style="color:var(--green)">· вы</span>':'')+'</td></tr>';
+  });
+  h += '</tbody></table>';
+  if(diff.length){
+    h += '<div style="margin-top:16px;padding:12px;border:1px solid var(--amber);border-radius:8px">'
+      + '<div style="font-weight:600;font-size:13px;margin-bottom:6px">На этом компьютере были свои значения</div>'
+      + '<div style="font-size:12px;color:var(--text2);margin-bottom:8px">Раньше эти настройки хранились в браузере. Отметьте те, что нужно записать в базу для всех.</div>';
+    diff.forEach(function(d,i){
+      h += '<label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;margin:6px 0;cursor:pointer"><input type="checkbox" class="erp-set-lg" data-i="'+i+'"'+(d.db==null?' checked':'')+' style="width:auto;margin-top:2px">'
+        + '<span><b>'+_erpSetEsc(ERP_SET_TITLES[d.key])+'</b><br>на этом компьютере: '+_erpSetEsc(erpSetText(d.key, d.local))
+        + '<br><span style="color:var(--text3)">в базе: '+(d.db==null?'не задано'+_erpSetEsc(erpSetDefaultNote(d.key)):_erpSetEsc(erpSetText(d.key, d.db)))+'</span></span></label>';
+    });
+    h += '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><span id="erp-set-lg-msg" style="font-size:12px;color:var(--red);margin-right:auto"></span>'
+      + '<button class="btn btn-ghost btn-sm" onclick="erpSetLegacySkip()">Не нужно</button>'
+      + '<button class="btn btn-primary btn-sm" onclick="erpSetLegacySave()">Записать отмеченные в базу</button></div></div>';
+  }
+  const canHist = window._currentUser==='director' || window._currentUser==='hr';
+  if(canHist) h += '<div style="margin-top:16px"><div style="font-weight:600;font-size:13px;margin-bottom:6px">История изменений</div><div id="erp-set-hist" style="font-size:12px;color:var(--text3)">⏳ Загрузка…</div></div>';
+  h += '<div style="text-align:right;margin-top:14px"><button class="btn btn-ghost btn-sm" onclick="document.getElementById(\'erp-set-modal\').style.display=\'none\'">Закрыть</button></div></div>';
+  box.innerHTML = h;
+  window._erpSetDiff = diff;
+  if(canHist) erpSetHistLoad();
+}
+async function erpSetHistLoad(){
+  const el = document.getElementById('erp-set-hist'); if(!el) return;
+  try{
+    const res = await fetch(SUPABASE_URL+'/rest/v1/rpc/erp_settings_history_list', {method:'POST', headers:{...sbHeaders}, body:JSON.stringify({p_limit:50})});
+    const t = await res.text();
+    if(!res.ok){ let m=t; try{ m=JSON.parse(t).message||t; }catch(e){} el.textContent='Не загрузилось: '+String(m).replace(/^erp_settings:\s*/,''); return; }
+    const rows = JSON.parse(t) || [];
+    if(!rows.length){ el.textContent='Изменений пока не было.'; return; }
+    el.innerHTML = '<table class="data-table" style="font-size:12px;width:100%"><thead><tr><th>Когда</th><th>Кто</th><th>Настройка</th><th>Было</th><th>Стало</th></tr></thead><tbody>'
+      + rows.map(function(r){ return '<tr><td style="white-space:nowrap">'+_erpSetEsc(_erpSetFmtAt(r.at))+'</td><td>'+_erpSetEsc(r.login)+'</td><td>'+_erpSetEsc(ERP_SET_TITLES[r.key]||r.key)+'</td>'
+        + '<td>'+(r.old_value==null?'—':_erpSetEsc(erpSetText(r.key, r.old_value)))+'</td><td>'+(r.op==='DELETE'?'удалено':_erpSetEsc(erpSetText(r.key, r.new_value)))+'</td></tr>'; }).join('')
+      + '</tbody></table>';
+  }catch(e){ el.textContent='Не загрузилось: '+e.message; }
+}
+async function erpSetLegacySave(){
+  const diff = window._erpSetDiff || [], msg = document.getElementById('erp-set-lg-msg');
+  const pick = Array.prototype.slice.call(document.querySelectorAll('.erp-set-lg')).filter(function(x){ return x.checked; }).map(function(x){ return diff[+x.dataset.i]; });
+  if(!pick.length){ erpSetLegacySkip(); return; }
+  if(!confirm('Записать в базу для всех пользователей:\n\n'+pick.map(function(d){ return '• '+ERP_SET_TITLES[d.key]+': '+erpSetText(d.key, d.local); }).join('\n')+'\n\nЗаписать?')) return;
+  const bad = [];
+  for(const d of pick){ try{ await erpSetSave(d.key, d.local); }catch(e){ bad.push(ERP_SET_TITLES[d.key]+': '+e.message); } }
+  if(bad.length){ if(msg) msg.textContent='Не записано: '+bad.join('; '); }
+  else erpSetLegacyDone();
+  erpSetApply();
+  try{ if(typeof renderPL==='function' && document.getElementById('page-finance') && document.getElementById('page-finance').classList.contains('active')) renderPL(); }catch(e){}
+  if(!bad.length) erpSetOpen();
+}
+function erpSetLegacySkip(){
+  if(!confirm('Не переносить значения этого компьютера? В ERP останутся значения из базы.')) return;
+  erpSetLegacyDone(); erpSetOpen();
+}
+// После входа: загрузить общие настройки; директору — предложить перенести значения этого компьютера
+setTimeout(function(){ erpAfterLogin(function(){
+  erpSetReady().then(function(ok){ if(ok && erpSetLegacyDiff().length) setTimeout(erpSetOpen, 2500); });
+}); }, 1200);
+function _erpLockEsc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function _erpLockFmt(d){ if(!d) return ''; const p = String(d).slice(0,10).split('-'); return p.length===3 ? p[2]+'.'+p[1]+'.'+p[0] : String(d); }
+async function erpLockLoad(){
+  if(!window._currentUser || window._currentUser==='__pin__'){ erpLockRender(); return; }
+  try{
+    const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/erp_period_lock_info', {method:'GET', headers:{...sbHeaders}});
+    window._erpLock = res.ok ? await res.json() : null;        // 404 — закрытие в базе ещё не включено
+  }catch(e){ window._erpLock = null; }
+  erpLockRender();
+}
+function erpLockRender(){
+  const L = window._erpLock;
+  ['money','sales'].forEach(function(pid){
+    const el = document.getElementById('erp-lock-bar-' + pid); if(!el) return;
+    if(!L || !L.lock_date){ el.style.display = 'none'; el.innerHTML = ''; return; }
+    const on = L.enabled !== false;
+    const who = L.set_by ? (' · изменил ' + _erpLockEsc(String(L.set_by)) + (L.set_at ? ' ' + _erpLockFmt(L.set_at) : '')) : '';
+    let h = on
+      ? '<span>🔒 Закрытый период: по <b>' + _erpLockFmt(L.lock_date) + '</b> включительно деньги и продажи не меняются'
+      : '<span>🔓 Запрет правки закрытого периода <b>выключен</b> (дата закрытия ' + _erpLockFmt(L.lock_date) + ') — сейчас можно менять любые месяцы';
+    h += '<span style="color:var(--text3)">' + who + '</span></span>';
+    el.style.background = on ? 'var(--bg2)' : 'rgba(230,150,0,0.15)';
+    if(L.can_change){
+      h += '<span style="display:inline-flex;gap:6px;align-items:center;margin-left:auto;flex-wrap:wrap">'
+         + '<label style="display:inline-flex;gap:4px;align-items:center;cursor:pointer"><input type="checkbox" id="erp-lock-on-' + pid + '"' + (on ? ' checked' : '')
+         + ' onchange="erpLockSwitch(\'' + pid + '\',this.checked)"> Запрет включён</label>'
+         + '<input type="date" id="erp-lock-date-' + pid + '" value="' + _erpLockEsc(String(L.lock_date).slice(0,10)) + '" style="padding:4px 6px">'
+         + '<button class="btn btn-ghost btn-sm" onclick="erpLockMove(\'' + pid + '\')">Перенести дату</button></span>';
+    }
+    el.innerHTML = h; el.style.display = 'flex';
+  });
+}
+async function erpLockSwitch(pid, on){
+  const L = window._erpLock || {};
+  if(!confirm(on ? 'Включить запрет? Деньги и продажи по ' + _erpLockFmt(L.lock_date) + ' включительно перестанут меняться.'
+                 : 'Выключить запрет? Пока он выключен, любой сотрудник сможет менять деньги и продажи за любые месяцы. Не забудьте включить его после исправления.')){
+    erpLockRender(); return;
+  }
+  try{
+    const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/erp_period_lock_switch', {method:'POST', headers:{...sbHeaders}, body: JSON.stringify({p_on: !!on})});
+    const t = await res.text();
+    if(!res.ok){ let m = t; try{ m = JSON.parse(t).message || t; }catch(e){} alert('Не получилось: ' + m); erpLockRender(); return; }
+    window._erpLock = JSON.parse(t); erpLockRender();
+  }catch(e){ alert('Не получилось: ' + e.message); erpLockRender(); }
+}
+window.erpLockSwitch = erpLockSwitch;
+async function erpLockMove(pid){
+  const L = window._erpLock || {};
+  const inp = document.getElementById('erp-lock-date-' + pid); const nd = inp ? inp.value : '';
+  if(!nd){ alert('Укажите дату закрытия.'); return; }
+  if(String(L.lock_date||'').slice(0,10) === nd) return;
+  const earlier = String(L.lock_date||'') > nd;
+  if(!confirm('Перенести дату закрытия с ' + _erpLockFmt(L.lock_date) + ' на ' + _erpLockFmt(nd) + '?\n\n'
+      + (earlier ? 'Месяцы после ' + _erpLockFmt(nd) + ' снова можно будет менять.'
+                 : 'Деньги и продажи по ' + _erpLockFmt(nd) + ' включительно перестанут меняться.'))) return;
+  try{
+    const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/erp_period_lock_set', {method:'POST', headers:{...sbHeaders},
+      body: JSON.stringify({p_date: nd, p_note: earlier ? 'перенёс дату назад' : 'перенёс дату вперёд'})});
+    const t = await res.text();
+    if(!res.ok){ let m = t; try{ m = JSON.parse(t).message || t; }catch(e){} alert('Дата не перенесена: ' + m); return; }
+    window._erpLock = JSON.parse(t); erpLockRender();
+  }catch(e){ alert('Дата не перенесена: ' + e.message); }
+}
 function markUserName(){ return (window._currentRole&&window._currentRole.name) || window._currentUsername || window._currentUser || ''; }
 function mkEsc(x){ return String(x==null?'':x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 // 'marked' | null (пометка в базе пока не включена)
@@ -1118,7 +1432,7 @@ async function loadMoneyFromDB(){
       const mk = await _mkP;
       if(mk){
         moneyTxMarked = (mk||[]).map(t=>({
-          id:txSeq++, sbId:t.id, date:t.date||'', accountId:t.account_id||'', flow:t.flow||'income',
+          id:txSeq++, sbId:t.id, date:t.acc_date||t.date||'', accountId:t.account_id||'', flow:t.flow||'income',
           category:t.category||'', subcategory:t.subcategory||'', endClient:t.end_client||'', amount:t.amount||0,
           desc:t.description||'', counterparty:t.counterparty||'', bin:t.bin||'', orderNum:t.order_num||'',
           amountFx:t.amount_fx||null, fxCurrency:t.fx_currency||'', markedBy:t.deletion_by||''
@@ -1134,7 +1448,7 @@ async function loadMoneyFromDB(){
           moneyTx.push({
             id:          txSeq++,
             sbId:        t.id,
-            date:        t.date||'',
+            date:        t.acc_date||t.date||'',   // учётная дата (поле date), если она есть в базе
             accountId:   t.account_id||'6dfefc6b-586c-4bb7-8134-1dd537573d15',
             flow:        t.flow||'income',
             category:    t.category||'other_in',
@@ -1820,7 +2134,8 @@ async function loadOrdersFromDB(){
       seller:         o.seller||'',
       resp:           o.seller||'',
       createdDate:    normDate(o.created_date),
-      date:           normDate(o.date),
+      date:           o.real_date ? normDate(o.real_date) : normDate(o.date),
+      accDate:        o.acc_date || '',   // учётная дата заказа (поле date в базе)
       deliveryDate:   normDate(o.delivery_date),
       payment:        o.payment||0,
       status:         o.status||'queue',
@@ -2857,6 +3172,7 @@ window.onerror = function(msg, src, line, col){
         <button class="btn btn-ghost btn-sm" id="svd-btn-all" onclick="svdSetPeriod('all')">Всё время</button>
         <span id="svd-label" style="font-size:12px;color:var(--accent);font-weight:600"></span>
         <span style="font-size:11px;color:var(--text3);margin-left:auto">Этот период действует и в Финансах, Деньгах и Центрах прибыли</span>
+        <button class="btn btn-ghost btn-sm" onclick="erpSetOpen()" title="Налог, план, нумерация, ОПР, срок оплаты поставщикам, особенности бригад — общие для всех">⚙ Общие настройки</button>
       </div>
       <div id="svd-load" style="display:none;margin-bottom:14px"></div>
       <div id="svd-alerts"></div>
@@ -3504,7 +3820,7 @@ window.onerror = function(msg, src, line, col){
           <select id="wh-cost-order" onchange="renderWhCost()" style="font-size:13px;width:auto">
             <option value="">— выберите заказ —</option>
           </select>
-          <select id="wh-cost-oprmode" onchange="try{localStorage.setItem('costOprMode',this.value)}catch(e){};renderWhCost()" style="font-size:12px;width:auto" title="Как считать общепроизводственные расходы (ОПР)">
+          <select id="wh-cost-oprmode" onchange="erpCostOprSet(this.value)" style="font-size:12px;width:auto" title="Как считать общепроизводственные расходы (ОПР). Общая настройка для всех.">
             <option value="fact">ОПР по факту (расходники месяца ÷ сдельная месяца)</option>
             <option value="fixed">ОПР — 15 % от прямых материалов</option>
           </select>
@@ -4839,6 +5155,7 @@ window.onerror = function(msg, src, line, col){
           <button class="btn btn-primary btn-sm" onclick="openNewCustOrderModal()">+ Новый заказ</button>
         </div>
       </div>
+      <div class="erp-lock-bar" id="erp-lock-bar-sales" style="display:none;margin:-4px 0 12px;padding:8px 12px;border-radius:8px;background:var(--bg2);font-size:13px;align-items:center;gap:10px;flex-wrap:wrap"></div>
       <div class="tabs" id="sales-tabs">
         <div class="tab active" onclick="showSalesTab('all-orders',this)">📋 Все заказы (<span id="s-count-all">0</span>)</div>
         <div class="tab" onclick="showSalesTab('queue',this)">⏳ Очередь (<span id="s-count-queue">0</span>)</div>
@@ -6656,7 +6973,7 @@ window.onerror = function(msg, src, line, col){
             <span class="card-title">Реестр долгов поставщикам</span>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <span style="font-size:12px;color:var(--text3)">Срок оплаты:</span>
-              <select id="ap-term" onchange="apSetTerm(this.value)" style="font-size:13px;width:auto" title="В базе своих сроков оплаты по поставщикам нет, поэтому срок общий для всех">
+              <select id="ap-term" onchange="apSetTerm(this.value)" style="font-size:13px;width:auto" title="Срок общий для всех поставщиков и всех пользователей">
                 <option value="0">сразу</option>
                 <option value="7">7 дней</option>
                 <option value="15">15 дней</option>
@@ -7210,6 +7527,7 @@ window.onerror = function(msg, src, line, col){
           <div class="section-sub">Касса · Расчётные счета · Авансовые отчёты</div></div>
         <button class="btn btn-primary btn-sm" onclick="openMoneyTxModal()">+ Операция</button>
       </div>
+      <div class="erp-lock-bar" id="erp-lock-bar-money" style="display:none;margin:-4px 0 12px;padding:8px 12px;border-radius:8px;background:var(--bg2);font-size:13px;align-items:center;gap:10px;flex-wrap:wrap"></div>
 
       <!-- Фильтр периода — общий для всех вкладок -->
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;
@@ -19879,7 +20197,7 @@ function brgPickOk(){
 function brgJobItem(i,v){ const j=_brg.month.jobs[i]; if(v==='') { j.item=''; delete j.itemIdx; } else brgJobPick(j,+v); brgSyncPool(); brgMarkDirty(); renderBrigades(); }
 // Особенности бригады (какие колонки показывать) — хранятся в app_settings, запасной вариант — localStorage
 window._brgFl=(function(){ try{ return JSON.parse(localStorage.getItem('brigade_flags')||'{}'); }catch(e){ return {}; } })();
-async function brgFlLoad(){ try{ const r=await sbFetch('app_settings','select=value&key=eq.brigade_flags'); if(r&&r[0]&&r[0].value&&r[0].value.flags){ window._brgFl=r[0].value.flags; try{ localStorage.setItem('brigade_flags',JSON.stringify(window._brgFl)); }catch(e){} if(typeof _brg!=='undefined' && _brg && _brg.month) renderBrigades(); } }catch(e){} }
+async function brgFlLoad(){ if(await erpSetReady()){ erpSetApply(); return; } try{ const r=await sbFetch('app_settings','select=value&key=eq.brigade_flags'); if(r&&r[0]&&r[0].value&&r[0].value.flags){ window._brgFl=r[0].value.flags; try{ localStorage.setItem('brigade_flags',JSON.stringify(window._brgFl)); }catch(e){} if(typeof _brg!=='undefined' && _brg && _brg.month) renderBrigades(); } }catch(e){} }
 setTimeout(()=>{ erpAfterLogin(function(){ try{ brgFlLoad(); }catch(e){} }); },4500);
 function brgFlags(m){
   const f=(window._brgFl||{})[m&&m.brigade_id]||{}; const jobs=(m&&m.jobs)||[];
@@ -19887,6 +20205,8 @@ function brgFlags(m){
 }
 async function brgSetFlag(k,on){
   const m=_brg.month; if(!m) return; const jobs=m.jobs||[];
+  const strict=await erpSetReady();
+  if(strict && !erpSetCan('brigade_flags')){ alert(erpSetDenyText('brigade_flags')); renderBrigades(); return; }
   if(!on){
     const has=k==='ops'?jobs.filter(j=>j.op):jobs.filter(j=>j.pct!=null&&j.pct!=='');
     if(has.length){
@@ -19895,6 +20215,11 @@ async function brgSetFlag(k,on){
     }
   }
   const all=window._brgFl=window._brgFl||{}; all[m.brigade_id]=Object.assign({},all[m.brigade_id],{[k]:!!on});
+  if(strict){
+    try{ await erpSetSave('brigade_flags', {flags:all}); }
+    catch(e){ alert('Особенность бригады не сохранена в базе: '+e.message+'\n\nОбновите страницу (F5).'); }
+    renderBrigades(); return;
+  }
   try{ localStorage.setItem('brigade_flags',JSON.stringify(all)); }catch(e){}
   try{ await sbUpsert('app_settings',[{key:'brigade_flags',value:{flags:all},updated_at:new Date().toISOString()}],'key'); }catch(e){}
   renderBrigades();
@@ -20059,8 +20384,8 @@ function brgJobsHtml(){
     '<datalist id="brg-ord-list">'+ords.map(o=>'<option value="'+E(o.num)+'">'+E(o.customer||'')+'</option>').join('')+'</datalist>'+
     '<label style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:8px;padding:6px 10px;border:1px solid var(--border);border-radius:8px" title="При проведении расчёта изделия из журнала будут оприходованы на «Склад полуфабрикатов» и появятся в журнале выпуска. Для работ и этапов снимите галочку в их строке."><input type="checkbox" style="width:auto;margin:0"'+(_brg.stockAll?' checked':'')+dis+' onchange="brgStockAll(this.checked)"> <b>Изделия этого журнала — на Склад полуфабрикатов</b> <span style="color:var(--text3)">(одна галочка на весь журнал; работы и этапы отметьте в строке как «не на склад»)</span></label>'+
     '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px;padding:6px 10px;border:1px dashed var(--border);border-radius:8px"><b>Особенности этой бригады:</b>'+
-      '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Показывает колонку «Этап» и кнопку ⧉ — одно изделие можно вводить несколько раз (спинка, сидушка…). Обычно нужно столярному цеху."><input type="checkbox" style="width:auto;margin:0"'+(fOp?' checked':'')+dis+' onchange="brgSetFlag(\'ops\',this.checked)"> Есть услуги / этапы по изделиям</label>'+
-      '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Показывает колонку «% в пул»: у разных изделий свой процент (например 10% и 13%). Обычно нужно мягкой мебели. Без галочки у всех изделий общий процент."><input type="checkbox" style="width:auto;margin:0"'+(fPct?' checked':'')+dis+' onchange="brgSetFlag(\'pct\',this.checked)"> Разные % по изделиям</label>'+brgWsNote(m)+'</div>'+
+      '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Показывает колонку «Этап» и кнопку ⧉ — одно изделие можно вводить несколько раз (спинка, сидушка…). Обычно нужно столярному цеху."><input type="checkbox" style="width:auto;margin:0"'+(fOp?' checked':'')+(erpSetCan('brigade_flags')?dis:' disabled')+' onchange="brgSetFlag(\'ops\',this.checked)"> Есть услуги / этапы по изделиям</label>'+
+      '<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer" title="Показывает колонку «% в пул»: у разных изделий свой процент (например 10% и 13%). Обычно нужно мягкой мебели. Без галочки у всех изделий общий процент."><input type="checkbox" style="width:auto;margin:0"'+(fPct?' checked':'')+(erpSetCan('brigade_flags')?dis:' disabled')+' onchange="brgSetFlag(\'pct\',this.checked)"> Разные % по изделиям</label>'+brgWsNote(m)+'</div>'+
     '<div style="overflow-x:auto"><table class="data-table" style="min-width:'+(755+(fOp?150:0)+(fPct?100:0))+'px"><thead><tr><th style="min-width:175px">Заказ</th><th style="min-width:260px">Изделие</th>'+(fOp?'<th title="Какой этап делала бригада по этому изделию: спинка, сидушка и т. д. Одно изделие можно вводить несколько раз — кнопка ⧉">Этап</th>':'')+'<th style="text-align:right;width:80px">Кол-во</th><th style="text-align:right;width:120px" title="Цена для расчёта сдельной (не цена продажи)">Цена для ЗП, ₸</th><th style="text-align:right">Сумма, ₸</th>'+(fPct?'<th style="text-align:right;width:90px" title="Какая доля суммы изделия идёт в пул бригады. Пусто — общий процент (100 − «минус, %»). Например 10 или 13.">% в пул</th>':'')+'<th style="text-align:right">В пул, ₸</th><th title="Перенести строку в другой месяц">Месяц</th><th></th></tr></thead><tbody>';
   (m.jobs||[]).forEach((j,i)=>{
     const o=(ordersData||[]).find(x=>x.num===j.order);
@@ -22526,6 +22851,7 @@ function showPage(id, el){
   const titles={svodka:'Сводка директора',ejournal:'Журнал выработки',dashboard:'Дашборд',mrp:'Производство (MRP)',warehouse:'Склад',purchases:'Закупки',suppliers:'Поставщики',catalog:'Каталог продукции',sales:'Продажи',customers:'Покупатели',crm:'CRM',finance:'Финансы — P&L',money:'Деньги',channels:'Центры прибыли',chanbal:'Баланс по каналам',brigades:'Бригады (пул и КТУ)',workshops_admin:'Цеха и участники',money_salon:'Касса салона',reconcile:'Сверка с офисом',hr:'Сотрудники',wages:'Сдельная оплата',techcards:'Тех. карты',mycabinet:'Личный кабинет',ai:'AI Ассистент'};
   document.getElementById('topbar-title').textContent=titles[id]||id;
   if(typeof updateHelpBtn==='function') updateHelpBtn(id);
+  if(id==='money' || id==='sales'){ try{ erpLockLoad(); }catch(e){} }
   if(id==='mrp'){
     // Вкладка "Производственные заказы" открывается первой по умолчанию, но
     // сама не загружает данные (в отличие от "Рабочего листа производства") —
@@ -31932,15 +32258,22 @@ function renderARByCustomer(records){
 // Поставщики и оплаты сопоставляются так же, как в таблице «Долги и авансы поставщикам»
 // на вкладке «Закупки». Отменённые и отозванные ЭСФ в долг не входят.
 // Срок оплаты: в базе своих сроков по поставщикам нет, поэтому берётся один срок для всех —
-// по умолчанию 30 дней с даты ЭСФ (меняется на вкладке, запоминается на этом компьютере).
+// по умолчанию 30 дней с даты ЭСФ (меняется на вкладке, общий для всех — хранится в базе).
 // Оплаты гасят самые старые ЭСФ поставщика первыми (FIFO): что осталось неоплаченным, то и долг.
 const AP_DEFAULT_TERM = 30;
 const AP_SKIP_STATUS = ['CANCELED','CANCELLED','REVOKED'];
 function apTermDays(){
+  if(window._erpSet){ const v=erpSetVal('ap_term_days'); return (v && v.days!=null && +v.days>=0 && +v.days<=365) ? +v.days : AP_DEFAULT_TERM; }
   try{ const v = parseInt(localStorage.getItem('erp_ap_term_days'), 10); if(!isNaN(v) && v>=0 && v<=365) return v; }catch(e){}
   return AP_DEFAULT_TERM;
 }
-function apSetTerm(v){
+async function apSetTerm(v){
+  if(await erpSetReady()){
+    if(!erpSetCan('ap_term_days')){ alert(erpSetDenyText('ap_term_days')); renderAP(); return; }
+    try{ await erpSetSave('ap_term_days', {days: parseInt(v,10)||0}); }
+    catch(e){ alert('Срок оплаты не сохранён: '+e.message); }
+    renderAP(); return;
+  }
   try{ localStorage.setItem('erp_ap_term_days', String(parseInt(v,10)||0)); }catch(e){}
   renderAP();
 }
@@ -32106,7 +32439,10 @@ function renderAP(){
   window._apRows = all;
   const t = apTotals(all);
   const tc = document.getElementById('ap-tab-count'); if(tc) tc.textContent = t.count;
-  const sel = document.getElementById('ap-term'); if(sel) sel.value = String(t.term);
+  const sel = document.getElementById('ap-term');
+  if(sel){ if(![...sel.options].some(o=>o.value===String(t.term))){ const o=document.createElement('option'); o.value=String(t.term); o.textContent=t.term+' дней'; sel.appendChild(o); }
+    sel.value = String(t.term); sel.disabled = !erpSetCan('ap_term_days');
+    sel.title = erpSetCan('ap_term_days') ? 'Срок общий для всех поставщиков и всех пользователей' : 'Общая настройка: меняет '+erpSetWriters('ap_term_days'); }
   const note = document.getElementById('ap-term-note');
   if(note) note.textContent = t.term ? 'Оплатить до = дата ЭСФ + '+t.term+' дн.' : 'Оплатить до = дата ЭСФ (оплата сразу).';
   renderAPKpi(t);
@@ -32498,6 +32834,7 @@ const PL_TAX_REGIMES = {
   fact:    'по уплаченному КПН (статья «КПН»)',
 };
 async function plTaxLoad(){
+  if(await erpSetReady()){ erpSetApply(); return; }   // общие настройки в базе: одинаково у всех
   try{
     const r=await sbFetch('app_settings','select=value&key=eq.tax_regime');
     if(r&&r[0]&&r[0].value&&typeof r[0].value.regime==='string'){
@@ -32508,6 +32845,13 @@ async function plTaxLoad(){
 }
 async function plTaxSave(regime, rate){
   const v={regime:regime||'', rate:(rate===''||rate==null||isNaN(+rate))?null:+rate};
+  if(await erpSetReady()){
+    if(!erpSetCan('tax_regime')){ alert(erpSetDenyText('tax_regime')); try{ renderPL(); }catch(e){} return; }
+    try{ await erpSetSave('tax_regime', v); window._plTax=v; }
+    catch(e){ alert('Режим налога не сохранён: '+e.message); }
+    try{ renderPL(); }catch(e){}
+    return;
+  }
   window._plTax=v;
   try{ localStorage.setItem('erp_tax_regime', JSON.stringify(v)); }catch(e){}
   let msg='';
@@ -32546,8 +32890,8 @@ function plTaxRegimeHtml(pl){
   const rate = t.rate!=null ? t.rate : (t.regime==='oyr' ? 20 : '');
   return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--text2)">
     <span>Налог на прибыль:</span>
-    <select id="pl-tax-regime" style="font-size:12px;padding:3px 6px;width:auto" onchange="plTaxSave(this.value, null)">${opts}</select>
-    ${showRate?`<span>ставка</span><input id="pl-tax-rate" type="number" min="0" max="100" step="0.1" value="${rate}" placeholder="%" style="width:70px;font-size:12px;padding:3px 6px" onchange="plTaxSave(document.getElementById('pl-tax-regime').value, this.value)"><span>%</span>`:''}
+    <select id="pl-tax-regime" style="font-size:12px;padding:3px 6px;width:auto" onchange="plTaxSave(this.value, null)"${erpSetNoEditAttr('tax_regime')}>${opts}</select>
+    ${showRate?`<span>ставка</span><input id="pl-tax-rate" type="number" min="0" max="100" step="0.1" value="${rate}" placeholder="%" style="width:70px;font-size:12px;padding:3px 6px" onchange="plTaxSave(document.getElementById('pl-tax-regime').value, this.value)"${erpSetNoEditAttr('tax_regime')}><span>%</span>`:''}
     ${pl.kpnPaid>0?`<span style="color:var(--text3)">· уплачено КПН за период: ${fmtCurrency(pl.kpnPaid)}</span>`:''}
     <span id="pl-tax-msg" style="color:var(--red)"></span>
   </div>`;
@@ -33429,6 +33773,7 @@ async function mpFetch(){
   return (r&&r[0]&&r[0].value&&r[0].value.months) ? r[0].value.months : null;
 }
 async function mpLoad(){
+  if(await erpSetReady()){ erpSetApply(); return; }   // общие настройки в базе
   try{
     const m=await mpFetch();
     if(m){ window._monthPlan={months:m}; try{ localStorage.setItem('erp_month_plan', JSON.stringify(window._monthPlan)); }catch(e){} }
@@ -33439,6 +33784,14 @@ function mpGet(ym){ const p=((window._monthPlan||{}).months||{})[ym]; return p&&
 async function mpSave(ym, revenue, profit){
   const rec={revenue:+revenue||0, profit:+profit||0, by:(typeof markUserName==='function'?markUserName():''), at:new Date().toISOString()};
   let months=Object.assign({}, (window._monthPlan||{}).months||{});
+  if(await erpSetReady()){
+    if(!erpSetCan('month_plan')) return erpSetDenyText('month_plan');
+    try{ await erpSetFetch(); }catch(e){}                     // свежая копия: не затираем другие месяцы
+    months=Object.assign({}, ((erpSetVal('month_plan')||{}).months)||{});
+    if(rec.revenue>0 || rec.profit) months[ym]=rec; else delete months[ym];
+    try{ await erpSetSave('month_plan', {months}); window._monthPlan={months}; return ''; }
+    catch(e){ return 'План не сохранён: '+e.message; }
+  }
   try{ const m=await mpFetch(); if(m) months=Object.assign({}, m); }catch(e){}
   if(rec.revenue>0 || rec.profit) months[ym]=rec; else delete months[ym];
   window._monthPlan={months};
@@ -33492,6 +33845,7 @@ function svdPlanTile(pf){
 }
 // Окно ввода плана
 function svdPlanEdit(){
+  if(window._erpSet && !erpSetCan('month_plan')){ alert(erpSetDenyText('month_plan')); return; }
   const ym=svdPlanYM(), p=mpGet(ym)||{};
   let box=document.getElementById('svd-plan-modal');
   if(!box){ box=document.createElement('div'); box.id='svd-plan-modal'; document.body.appendChild(box); }
@@ -35253,7 +35607,7 @@ function calcOrderCost(orderNum){
   const wageRows = stageRows.concat(brigRows.map(r=>({amount:r.amount, month:r.period})));
 
   // ОПР
-  let mode='fact'; try{ mode=localStorage.getItem('costOprMode')||'fact'; }catch(e){}
+  let mode=erpCostOprMode();   // общая настройка (база), без неё — этот компьютер
   let opr=0, oprLabel='15 % от материалов', oprDetail='';
   if(mode==='fixed'){ opr = directMaterials*0.15; }
   else {
@@ -35292,7 +35646,7 @@ async function miLoadCostData(){
     catch(e){ _mi.brMonths=[]; _mi.brigades=[]; }
     _mi.missing=false; _mi.loaded=true;
   }catch(e){ _mi.missing=true; }
-  const sel=document.getElementById('wh-cost-oprmode'); if(sel){ try{ sel.value=localStorage.getItem('costOprMode')||'fact'; }catch(e){} }
+  const sel=document.getElementById('wh-cost-oprmode'); if(sel){ sel.value=erpCostOprMode(); sel.disabled=!erpSetCan('cost_opr_mode'); }
 }
 function miFmt(n){ return Math.round(n).toLocaleString('ru-RU'); }
 // Ставка ОПР за месяц: расходники (kind='opr') ÷ сдельная по завершённым этапам месяца
@@ -40432,6 +40786,8 @@ async function loadRealizationsFromDB(){
     // Дедупликация по id
     const seen = new Set();
     realizationsData = all.filter(r=>{ if(seen.has(r.id)) return false; seen.add(r.id); return true; });
+    // Учётная дата (поле date в базе) — главная; без неё остаётся текстовая
+    realizationsData.forEach(r=>{ if(r.acc_date) r.doc_date = r.acc_date; });
     _cacheLoaded_realiz = true;
     console.log('✅ Реализации загружены:', realizationsData.length);
     autoCompleteOrders();
@@ -48101,6 +48457,7 @@ const NUM_DEF_LETTERS={office:'ОФ',salon_armada:'АР',salon_nazarbayeva:'НА
 window._numTaken=new Set();
 window._numCfg=(function(){ try{ return JSON.parse(localStorage.getItem('order_numbering')||'{}'); }catch(e){ return {}; } })();
 async function numLoad(){
+  if(await erpSetReady()){ erpSetApply(); return; }   // общие настройки в базе
   try{ const r=await sbFetch('app_settings','select=value&key=eq.order_numbering'); if(r&&r[0]&&r[0].value&&r[0].value.cfg){ window._numCfg=r[0].value.cfg; try{ localStorage.setItem('order_numbering',JSON.stringify(window._numCfg)); }catch(e){} } }catch(e){}
 }
 setTimeout(()=>{ erpAfterLogin(function(){ try{ numLoad(); }catch(e){} }); },4000);
@@ -48135,6 +48492,7 @@ function numNext(ch, cfg, dateIso){
 }
 function numOpen(){
   if(typeof orderRestricted==='function' && orderRestricted()){ alert('Настройка нумерации доступна только офису и директору.'); return; }
+  if(window._erpSet && !erpSetCan('order_numbering')){ alert(erpSetDenyText('order_numbering')); return; }
   let ov=document.getElementById('num-overlay'); if(ov) ov.remove();
   ov=document.createElement('div'); ov.id='num-overlay'; ov.className='modal-overlay open';
   const cfg=window._numCfg||{};
@@ -48158,6 +48516,11 @@ function numPreview(){ const cfg=numReadCfg(); document.querySelectorAll('#num-o
 async function numSave(){
   const cfg=numReadCfg(), err=document.getElementById('num-err'); err.textContent='';
   const seen={}; for(const [id,l] of Object.entries(cfg.letters)){ if(!l){ err.textContent='Укажите буквы для каждого канала'; return; } if(seen[l]){ err.textContent='Буквы «'+l+'» повторяются у двух каналов'; return; } seen[l]=1; }
+  if(await erpSetReady()){
+    try{ await erpSetSave('order_numbering', {cfg}); window._numCfg=cfg; }
+    catch(e){ err.textContent='Нумерация не сохранена: '+e.message; return; }
+    document.getElementById('num-overlay').remove(); alert('Нумерация сохранена для всех.'); return;
+  }
   window._numCfg=cfg; try{ localStorage.setItem('order_numbering',JSON.stringify(cfg)); }catch(e){}
   try{ await sbUpsert('app_settings',[{key:'order_numbering',value:{cfg},updated_at:new Date().toISOString()}],'key'); }
   catch(e){ err.textContent='Сохранено только на этом компьютере (нет таблицы app_settings): '+e.message; return; }
