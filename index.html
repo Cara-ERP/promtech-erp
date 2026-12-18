@@ -2007,7 +2007,7 @@ function renderCatalog(){
         <button class="btn btn-ghost btn-sm" style="font-size:11px"
           onclick="openProductModal('${p.id}')">✏️</button>
         <button class="btn btn-ghost btn-sm" style="font-size:11px"
-          onclick="addProductToOrder('${p.id}','${p.name.replace(/'/g,"\\'")}',${p.price_retail},${p.price_wholesale})">
+          onclick="addProductToOrder('${jsArgAttr(p.id)}')">
           + В заказ
         </button>
       </td>
@@ -2037,21 +2037,26 @@ async function catToggleVisible(id, cb){
   }catch(e){ cb.checked=!v; alert('Не удалось сохранить: '+(e.message||e)); }
 }
 
+// Безопасный текст для вставки в onclick="f('…')" и в HTML (кавычки, апостроф, обратная черта, перевод строки)
+function jsArgAttr(s){ return String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,' ').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function catEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function selectCatalogItemById(rowId, pid){
+  const p=(catalogData||[]).find(x=>String(x.id)===String(pid)); if(!p) return;
+  if(orderRestricted() && !p.sales_visible){ alert('Этот товар не отмечен для продажи вашему каналу'); return; }
+  selectCatalogItem(rowId, p.name||'', p.category||'', p.price_retail, p.price_wholesale);
+}
 function addProductToOrder(id, name, priceRetail, priceWholesale){
-  // Открываем форму нового заказа с предзаполненным товаром
+  // Открываем форму нового заказа и сразу выбираем этот товар из каталога
+  const p=(catalogData||[]).find(x=>String(x.id)===String(id));
   openNewCustOrderModal();
-  // Небольшая задержка чтобы модалка открылась
   setTimeout(()=>{
-    addOrderItemRow();
-    const rows = document.querySelectorAll('.co-item-row');
-    const lastRow = rows[rows.length-1];
-    if(lastRow){
-      const nameInput = lastRow.querySelector('.co-item-name');
-      const priceInput = lastRow.querySelector('.co-item-price');
-      if(nameInput) nameInput.value = name;
-      if(priceInput) priceInput.value = priceRetail;
-      calcOrderTotal();
-    }
+    // пустую строку «Откуда взять этот товар?» заменяем строкой каталога
+    document.querySelectorAll('#co-items .item-card').forEach(r=>{ if(!r.querySelector('.oi-name')) r.remove(); });
+    addOrderItemRow('catalog');
+    const rows=document.querySelectorAll('#co-items .item-card'); const row=rows[rows.length-1];
+    if(row && p) selectCatalogItemById(row.id, p.id);
+    else if(row && name){ const n=row.querySelector('.oi-name'); if(n) n.value=name; }
+    try{ updateOrderTotal(); }catch(e){}
   }, 300);
 }
 
@@ -2188,13 +2193,11 @@ function onCatalogSearch(input, rowId){
   var isWholesale = coPriceKind()==='wholesale';
   drop.innerHTML = matches.map(function(p){
     var price = isWholesale && p.price_wholesale ? p.price_wholesale : p.price_retail;
-    var nameSafe = p.name.replace(/'/g,"\\'");
-    var catSafe  = p.category.replace(/'/g,"\\'");
-    return '<div onclick="selectCatalogItem(\''+rowId+'\',\''+nameSafe+'\',\''+catSafe+'\','+p.price_retail+','+p.price_wholesale+')"'+
+    return '<div onclick="selectCatalogItemById(\''+rowId+'\',\''+jsArgAttr(p.id)+'\')"'+
       ' style="padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px"'+
       ' onmouseover="this.style.background=\'var(--bg3)\'" onmouseout="this.style.background=\'\'">'+
-      '<div style="font-weight:500">'+p.name+'</div>'+
-      '<div style="font-size:11px;color:var(--text3)">'+p.category+' · ₸'+Math.round(price).toLocaleString('ru-RU')+'</div>'+
+      '<div style="font-weight:500">'+catEsc(p.name)+'</div>'+
+      '<div style="font-size:11px;color:var(--text3)">'+catEsc(p.category||'')+' · ₸'+Math.round(price).toLocaleString('ru-RU')+'</div>'+
       '</div>';
   }).join('');
   drop.style.display='block';
@@ -37668,8 +37671,8 @@ function renderCatalogChips(catId, filterText){
         transition:all .12s;white-space:nowrap"
         onmouseover="this.style.borderColor='var(--accent)';this.style.color='var(--accent)'"
         onmouseout="this.style.borderColor='var(--border)';this.style.color=''"
-        onclick="selectCatalogName('${name.replace(/'/g,"\\'")}')">
-        ${name}
+        onclick="selectCatalogName('${jsArgAttr(name)}')">
+        ${catEsc(name)}
       </span>`).join('');
 }
 
