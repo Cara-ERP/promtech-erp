@@ -6725,11 +6725,11 @@ window.onerror = function(msg, src, line, col){
 
         <div class="form-row cols-2">
           <div>
-            <label class="label">Дата доставки</label>
+            <label class="label">Срок выполнения</label>
             <input id="co-date" type="date">
             <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;cursor:pointer">
               <input type="checkbox" id="co-per-item-date" onchange="togglePerItemDates()">
-              У каждого товара своя дата доставки
+              У каждого товара свой срок
             </label>
           </div>
           <div id="co-resp-row"><label class="label">Менеджер продаж</label><select id="co-resp"></select></div>
@@ -40371,6 +40371,70 @@ async function prjCreate(){
   }catch(e){ btn.disabled=false; btn.textContent='Создать'; prjToast('Ошибка: '+e.message,1); }
 }
 
+// ── Есть ли несохранённые изменения (кнопки «Сохранить» видны только тогда) ──
+function prjCalcNorm(items){
+  return (items||[]).filter(i=>(i.name||'').trim()||(+i.price>0)).map(i=>({name:(i.name||'').trim(),attrs:(i.attrs||'').trim(),qty:+i.qty||0,cost:+i.cost||0,price:+i.price||0,price_w:+i.price_w||0}));
+}
+function prjCalcCur(){
+  const p=prjData.find(x=>x.id===prjCurId); if(!p) return null;
+  return prjCalcs.find(c=>c.project_id===p.id && c.version===prjCurVer)||null;
+}
+function prjCalcDirty(){
+  if(!prjEdit || prjCurId==null) return false;
+  const cur=prjCalcCur(), a=prjCalcNorm(prjEdit);
+  if(!cur) return a.length>0;
+  return JSON.stringify(a)!==JSON.stringify(prjCalcNorm(cur.items));
+}
+function prjSaveAreaHtml(cur){
+  const dirty=prjCalcDirty();
+  if(!dirty){
+    if(!cur) return `<button class="btn btn-ghost btn-sm" disabled style="opacity:.6;cursor:default" title="Добавьте позиции — тогда расчёт можно сохранить">💾 Сохранить расчёт</button>`;
+    return `<span style="font-size:12px;color:var(--green);font-weight:600;padding:0 6px" title="Изменений нет. Кнопка сохранения появится, когда вы что-то измените в позициях или ценах.">✓ Расчёт сохранён (v${cur.version})</span>`;
+  }
+  const p=prjData.find(x=>x.id===prjCurId);
+  const next=(prjCalcs.filter(c=>p&&c.project_id===p.id).reduce((m,c)=>Math.max(m,c.version),0))+1;
+  const mark=`<span style="font-size:12px;color:var(--amber);font-weight:600">● есть несохранённые изменения</span>`;
+  const undo=cur?`<button class="btn btn-ghost btn-sm" onclick="prjCalcUndo()" title="Вернуть позиции и цены как в сохранённой версии v${cur.version}">↺ Отменить изменения</button>`:'';
+  if(!cur) return mark+`<button class="btn btn-primary btn-sm" onclick="prjCalcSave(false)">💾 Сохранить расчёт</button>`;
+  if(cur.price_approved_at||cur.sent_at){
+    const why=cur.price_approved_at?'Цена версии v'+cur.version+' уже установлена, эту версию не меняем: изменения сохранятся новой версией v'+next+', её нужно будет утвердить заново.':'Версия v'+cur.version+' уже отправлена заказчику, её не меняем: изменения сохранятся новой версией v'+next+'.';
+    return mark+`<button class="btn btn-primary btn-sm" onclick="prjCalcSave(true)" title="${prjEsc(why)}">💾 Сохранить как новую версию v${next}</button>`+undo;
+  }
+  return mark+`<button class="btn btn-primary btn-sm" onclick="prjCalcSave(false)" title="Перезаписать версию v${cur.version}">💾 Сохранить расчёт</button>`
+    +`<button class="btn btn-ghost btn-sm" onclick="prjCalcSave(true)" title="Оставить v${cur.version} как есть и сохранить изменения отдельной версией">＋ Сохранить как v${next}</button>`+undo;
+}
+function prjUpdSaveBtn(){ const a=document.getElementById('prj-save-area'); if(a) a.innerHTML=prjSaveAreaHtml(prjCalcCur()); }
+function prjCalcUndo(){
+  if(!confirm('Вернуть позиции и цены как в сохранённой версии? Несохранённые изменения пропадут.')) return;
+  prjEditKey=''; prjRefreshCalc();
+}
+function prjHeadDirty(){
+  const p=prjData.find(x=>x.id===prjCurId); if(!p) return false;
+  const v=id=>{ const e=document.getElementById(id); return e?e.value:null; };
+  const t=v('prjc-title'), d=v('prjc-desc'), due=v('prjc-due'), st=v('prjc-status'), o=v('prjc-order');
+  if(t!=null && (t.trim()||p.title)!==p.title) return true;
+  if(d!=null && d!==(p.description||'')) return true;
+  if(due!=null && due!==(p.due_date||'').slice(0,10)) return true;
+  if(st!=null && st!==p.status) return true;
+  if(o!=null && o.trim()!==(p.order_num||'')) return true;
+  return false;
+}
+function prjUpdHeadBtn(){
+  const b=document.getElementById('prj-head-save'); if(!b) return;
+  if(prjHeadDirty()){ b.disabled=false; b.className='btn btn-primary btn-sm'; b.style.opacity=''; b.style.cursor=''; b.title='Сохранить название, описание, срок и статус'; b.textContent='💾 Сохранить'; }
+  else { b.disabled=true; b.className='btn btn-ghost btn-sm'; b.style.opacity='.7'; b.style.cursor='default'; b.title='Изменений нет'; b.textContent='✓ Сохранено'; }
+}
+function prjSwitchVer(sel){
+  const v=+sel.value;
+  if(prjCalcDirty() && !confirm('В расчёте есть несохранённые изменения. Перейти к версии v'+v+' без сохранения?')){ sel.value=String(prjCurVer); return; }
+  prjCurVer=v; prjRenderCard();
+}
+function prjCloseAsk(){
+  const c=prjCalcDirty(), h=prjHeadDirty();
+  if((c||h) && !confirm('Есть несохранённые изменения'+(c?' в расчёте':'')+(c&&h?' и':'')+(h?' в описании проекта':'')+'. Закрыть без сохранения?')) return;
+  prjClose();
+}
+
 function prjOpen(id){
   prjEnsureModal(); prjCurId=id; prjCurVer=null; prjEditKey='';
   prjRenderCard(); document.getElementById('prjModal').classList.add('open');
@@ -40443,8 +40507,7 @@ function prjCalcHtml(p, cur, client){
       <input id="prj-markup" type="number" value="${prjEsc(cur&&cur.markup_pct!=null?cur.markup_pct:30)}" style="width:70px;font-size:12px;padding:3px 5px">
       <button class="btn btn-ghost btn-sm" onclick="prjApplyMarkup()" title="Розничная цена = себестоимость × (1 + наценка)">Применить к розничной цене</button>
       <span style="flex:1"></span>
-      <button class="btn btn-primary btn-sm" onclick="prjCalcSave(false)">💾 Сохранить расчёт</button>
-      <button class="btn btn-ghost btn-sm" onclick="prjCalcSave(true)" title="Сохранить как новую версию">＋ Новая версия</button>
+      <span id="prj-save-area" style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap">${prjSaveAreaHtml(cur)}</span>
       <button class="btn btn-ghost btn-sm" onclick="prjCalcSend()">📤 Отправить заказчику</button>
       <button class="btn btn-ghost btn-sm" onclick="prjCalcPrint()">🖨 Печать</button>
       ${(typeof tpFromProject==='function' && !prjIsClient())?'<button class="btn btn-ghost btn-sm" onclick="tpFromProject(prjCurId)" title="Карта разработки КТО по проекту">🛠 В КТО</button>':''}</div>`;
@@ -40531,28 +40594,28 @@ function prjRenderCard(){
   const staffOpts=Object.entries(_USERS).filter(([k,v])=>!v.channel && !prjExecLogins(p).includes(k)).map(([k,v])=>`<option value="${k}">${prjEsc(v.name)} — ${prjEsc(v.label)}</option>`).join('');
   const stOpts=Object.entries(PRJ_STATUSES).map(([k,d])=>`<option value="${k}" ${p.status===k?'selected':''}>${prjEsc(d.label)}</option>`).join('');
   const comments=prjComments.filter(c=>c.project_id===p.id && !(client&&c.internal));
-  const verSel = vis.length>1 ? `<select onchange="prjCurVer=+this.value;prjRenderCard()" style="font-size:12px;width:auto">${vis.map(c=>`<option value="${c.version}" ${c.version===prjCurVer?'selected':''}>v${c.version}${(!client&&c.created_by_name)?' — '+prjEsc(c.created_by_name):''}${c.sent_at?' (отправлена)':''}</option>`).join('')}</select>`:'';
+  const verSel = vis.length>1 ? `<select onchange="prjSwitchVer(this)" style="font-size:12px;width:auto">${vis.map(c=>`<option value="${c.version}" ${c.version===prjCurVer?'selected':''}>v${c.version}${(!client&&c.created_by_name)?' — '+prjEsc(c.created_by_name):''}${c.sent_at?' (отправлена)':''}</option>`).join('')}</select>`:'';
   const showCalc = !client || vis.length>0;
   document.getElementById('prjModalBody').innerHTML=`
-    <div class="modal-header"><div class="modal-title"><span style="font-family:monospace;color:var(--text3)">${prjEsc(p.num||'#'+p.id)}</span> ${prjEsc(p.title)} ${prjStatusBadge(p.status)}</div><button class="btn btn-ghost btn-sm" style="margin-left:auto;margin-right:8px" onclick="prjHelpOpen()" title="Подробная инструкция по проектам и расчётам">📖 Инструкция</button><button class="modal-close" onclick="prjClose()">✕</button></div>
+    <div class="modal-header"><div class="modal-title"><span style="font-family:monospace;color:var(--text3)">${prjEsc(p.num||'#'+p.id)}</span> ${prjEsc(p.title)} ${prjStatusBadge(p.status)}</div><button class="btn btn-ghost btn-sm" style="margin-left:auto;margin-right:8px" onclick="prjHelpOpen()" title="Подробная инструкция по проектам и расчётам">📖 Инструкция</button><button class="modal-close" onclick="prjCloseAsk()">✕</button></div>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:10px">
       <div style="grid-column:1/-1"><label style="font-size:12px;color:var(--text3)">Название</label>
-        <input id="prjc-title" type="text" value="${prjEsc(p.title)}" style="width:100%" ${canHead?'':'disabled'}></div>
+        <input id="prjc-title" type="text" value="${prjEsc(p.title)}" style="width:100%" oninput="prjUpdHeadBtn()" ${canHead?'':'disabled'}></div>
       <div><label style="font-size:12px;color:var(--text3)">Заказчик</label><div style="padding:6px 0;font-weight:600">${prjEsc(p.customer_name||prjChName(p.channel))}</div></div>
       <div style="grid-column:1/-1"><label style="font-size:12px;color:var(--text3)">Исполнители проекта (кто делает расчёт)</label>
         <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:4px 0">
           ${prjExecLogins(p).map(l=>`<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:14px;background:var(--bg3);border:1px solid var(--border);font-size:12px">👤 ${prjEsc(prjExecName(l))}${client?'':` <a href="javascript:void(0)" title="Убрать" style="color:var(--red);text-decoration:none" onclick="prjExecRemove('${prjEsc(l)}')">✕</a>`}</span>`).join('') || (prjExecNames(p).length?prjExecNames(p).map(n=>`<span style="padding:3px 10px;border-radius:14px;background:var(--bg3);font-size:12px">👤 ${prjEsc(n)}</span>`).join(''):'<span style="font-size:12px;color:var(--text3)">пока не назначены</span>')}
           ${client?'':`<select onchange="prjExecAdd(this.value);this.value=''" style="font-size:12px;width:auto"><option value="">＋ Добавить исполнителя…</option>${staffOpts}</select>`}</div></div>
       ${client?'':`
-      <div><label style="font-size:12px;color:var(--text3)">Статус</label><select id="prjc-status" style="width:100%">${stOpts}</select></div>
-      <div><label style="font-size:12px;color:var(--text3)">№ заказа (когда станет заказом)</label><input id="prjc-order" type="text" value="${prjEsc(p.order_num||'')}" style="width:100%"></div>`}
-      <div><label style="font-size:12px;color:var(--text3)">Срок</label><input id="prjc-due" type="date" value="${prjEsc((p.due_date||'').slice(0,10))}" ${canHead||!client?'':'disabled'}></div>
+      <div><label style="font-size:12px;color:var(--text3)">Статус</label><select id="prjc-status" style="width:100%" onchange="prjUpdHeadBtn()">${stOpts}</select></div>
+      <div><label style="font-size:12px;color:var(--text3)">№ заказа (когда станет заказом)</label><input id="prjc-order" type="text" value="${prjEsc(p.order_num||'')}" style="width:100%" oninput="prjUpdHeadBtn()"></div>`}
+      <div><label style="font-size:12px;color:var(--text3)">Срок</label><input id="prjc-due" type="date" value="${prjEsc((p.due_date||'').slice(0,10))}" onchange="prjUpdHeadBtn()" oninput="prjUpdHeadBtn()" ${canHead||!client?'':'disabled'}></div>
     </div>
     <div style="margin-bottom:10px"><label style="font-size:12px;color:var(--text3)">Описание / задание</label>
-      <textarea id="prjc-desc" rows="4" style="width:100%" ${canHead?'':'disabled'}>${prjEsc(p.description||'')}</textarea></div>
+      <textarea id="prjc-desc" rows="4" style="width:100%" oninput="prjUpdHeadBtn()" ${canHead?'':'disabled'}>${prjEsc(p.description||'')}</textarea></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-      ${(canHead||!client)?`<button class="btn btn-primary btn-sm" onclick="prjSaveHead()">💾 Сохранить</button>`:''}
+      ${(canHead||!client)?`<button class="btn btn-ghost btn-sm" id="prj-head-save" onclick="prjSaveHead()" disabled style="opacity:.7;cursor:default" title="Изменений нет">✓ Сохранено</button>`:''}
       ${client&&p.status==='sent'?`<button class="btn btn-primary btn-sm" onclick="prjClientDecide(true)">✅ Принять расчёт</button><button class="btn btn-ghost btn-sm" onclick="prjClientDecide(false)">✖ Отказаться</button>`:''}
       ${!client&&(p.status==='approved'||p.status==='sent'||p.status==='calc')?`<button class="btn btn-ghost btn-sm" onclick="prjToOrder()">➡ Создать заказ из расчёта</button>`:''}
       ${!client&&prjIsAdmin()?`<button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="prjDeleteProject()">🗑 Удалить проект</button>`:''}</div>
@@ -40715,6 +40778,7 @@ function prjCalcEdit(i,k,v){
   const t=prjTotal(prjEdit), c=prjCostTotal(prjEdit);
   const te=document.getElementById('prj-total'); if(te) te.textContent=prjFmt(t);
   const me=document.getElementById('prj-margin'); if(me) me.textContent=prjFmt(c)+' / '+(t>0?Math.round((t-c)/t*100):0)+'%';
+  prjUpdSaveBtn();
 }
 function prjCalcAdd(){ prjEdit.push({name:'',attrs:'',qty:1,cost:'',price:'',price_w:''}); prjRefreshCalc(); }
 function prjCalcDel(i){ prjEdit.splice(i,1); prjRefreshCalc(); }
@@ -40728,6 +40792,7 @@ function prjRefreshCalc(){
   prjRenderCard();
   const set=(id,v)=>{ const e=document.getElementById(id); if(e&&v!=null) e.value=v; };
   set('prjc-title',keep.t); set('prjc-desc',keep.d); set('prjc-due',keep.due); set('prjc-resp',keep.r); set('prjc-status',keep.s); set('prjc-order',keep.o); set('prj-markup',keep.mk);
+  prjUpdHeadBtn();
 }
 function prjApplyMarkup(){
   const m=parseFloat(document.getElementById('prj-markup').value);
@@ -40743,6 +40808,10 @@ async function prjCalcSave(asNew, silent){
   const me=prjMe(), total=prjTotal(items);
   const markup=parseFloat(document.getElementById('prj-markup')?.value); 
   const cur=prjCalcs.find(c=>c.project_id===p.id && c.version===prjCurVer)||null;
+  if(cur && JSON.stringify(items)===JSON.stringify(prjCalcNorm(cur.items))){   // изменений нет — ничего не пишем и не плодим копии версий
+    if(!silent){ prjToast('Изменений нет — расчёт v'+cur.version+' уже сохранён'); prjUpdSaveBtn(); }
+    return cur.version;
+  }
   if(cur && cur.price_approved_at) asNew=true;   // утверждённую версию не меняем — правка создаёт новую, её нужно утвердить заново
   try{
     let ver;
@@ -40808,7 +40877,7 @@ async function prjCalcSend(){
   const p=prjData.find(x=>x.id===prjCurId); if(!p) return;
   const ver=await prjCalcSave(false,true); if(ver==null) return;
   const cur=prjCalcs.find(c=>c.project_id===p.id && c.version===ver);
-  if(!confirm(`Отправить заказчику расчёт v${ver} на сумму ${prjFmt(cur.total)}? Заказчик увидит только цены (без себестоимости).`)) return;
+  if(!confirm(`Отправить заказчику расчёт v${ver} на сумму ${prjFmt(cur.total)}? Заказчик увидит только цены (без себестоимости).`+(cur.price_approved_at?'':`\n\nВнимание: цена в версии v${ver} ещё не утверждена.`))) return;
   try{
     const now=new Date().toISOString();
     await sbPatch('project_calcs',`id=eq.${cur.id}`,{sent_at:now}); cur.sent_at=now;
@@ -48425,7 +48494,7 @@ function buildItemRow(id, mode){
       '<div id="formula-'+id+'" style="display:none;font-size:11px;color:var(--text3);margin-top:4px;padding:4px 8px;background:var(--bg2);border-radius:5px"></div>'+
     '</div>'+
     '<div class="oi-date-wrap" style="display:none;margin-bottom:8px">'+
-      '<label class="label">📅 Дата доставки этой позиции</label>'+
+      '<label class="label">📅 Срок этой позиции</label>'+
       '<input type="date" class="oi-date">'+
     '</div>'+
     '<div style="text-align:right;margin-bottom:8px">'+
@@ -48446,78 +48515,101 @@ function addSurchargeRow(itemId, type2, pct, isDiscount, fixedAmt){
   var sid='sc-'+Date.now();
   var row=document.createElement('div');
   row.id=sid;
-  row.style.cssText='display:grid;grid-template-columns:auto auto 1fr auto 70px auto 80px auto auto;gap:5px;align-items:center;margin-bottom:5px';
+  row.className='sc-row';
+  row.style.cssText='display:flex;flex-wrap:wrap;gap:4px 8px;align-items:flex-end;margin-bottom:6px;padding-bottom:6px;border-bottom:1px dashed var(--border)';
 
-  // Радиокнопки Наценка / Скидка
+  // Ячейка с короткой подписью сверху (подписи и подсказки — только для понятности, на расчёт не влияют)
+  function scCell(caption, hint){
+    var c=document.createElement('div'); c.style.cssText='display:flex;flex-direction:column;gap:2px;min-width:0';
+    var cap=document.createElement('span'); cap.className='sc-cap';
+    cap.style.cssText='font-size:10px;line-height:1.15;color:var(--text3);white-space:nowrap;cursor:help';
+    cap.textContent=caption; if(hint) cap.title=hint;
+    c.appendChild(cap); return c;
+  }
+
+  // 1. Что делаем: Наценка / Скидка
   var radioName='sc-type-'+sid;
+  var cKind=scCell('Что делаем','Наценка увеличивает цену, скидка уменьшает.');
+  var kindBox=document.createElement('div'); kindBox.style.cssText='display:flex;flex-direction:column;gap:3px;align-items:flex-start';
   var lbl=document.createElement('label');
-  lbl.style.cssText='display:flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;white-space:nowrap';
+  lbl.style.cssText='display:flex;align-items:center;gap:3px;font-size:11px;cursor:pointer;white-space:nowrap';
+  lbl.title='Цена станет больше';
   var radioMarkup=document.createElement('input'); radioMarkup.type='radio'; radioMarkup.name=radioName;
   radioMarkup.value='markup'; radioMarkup.checked=!isDiscount;
   radioMarkup.onchange=function(){calcItemPrice(itemId);};
-  lbl.appendChild(radioMarkup); lbl.appendChild(document.createTextNode(' Наценка'));
-  row.appendChild(lbl);
+  lbl.appendChild(radioMarkup); lbl.appendChild(document.createTextNode('Наценка'));
+  kindBox.appendChild(lbl);
 
   var lbl2=document.createElement('label');
-  lbl2.style.cssText='display:flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;white-space:nowrap';
+  lbl2.style.cssText='display:flex;align-items:center;gap:3px;font-size:11px;cursor:pointer;white-space:nowrap';
+  lbl2.title='Цена станет меньше';
   var radioDiscount=document.createElement('input'); radioDiscount.type='radio'; radioDiscount.name=radioName;
   radioDiscount.value='discount'; radioDiscount.checked=isDiscount;
   radioDiscount.onchange=function(){calcItemPrice(itemId);};
-  lbl2.appendChild(radioDiscount); lbl2.appendChild(document.createTextNode(' Скидка'));
-  row.appendChild(lbl2);
+  lbl2.appendChild(radioDiscount); lbl2.appendChild(document.createTextNode('Скидка'));
+  kindBox.appendChild(lbl2);
+  cKind.appendChild(kindBox);
+  row.appendChild(cKind);
 
-  // Type select
-  var sel=document.createElement('select'); sel.style.cssText='font-size:12px;width:auto;max-width:230px;justify-self:start';
+  // 2. Название из справочника + «за что»
+  var cName=scCell('Название и причина','Название — из справочника «Скидки, наценки, акции» (Каталог). При выборе подставляется его процент. «Другое» — свой вариант. Строка ниже — причина своими словами, по желанию.');
+  var sel=document.createElement('select'); sel.style.cssText='font-size:12px;width:160px';
+  sel.title='Название из справочника. При выборе подставляется его процент и вид (скидка или наценка).';
   sel.onchange=function(){onSurchargeTypeChange(sel,sid,itemId);};
   SURCHARGE_TYPES.forEach(function(s){
     var o=document.createElement('option'); o.value=s.id; o.dataset.pct=s.pct; o.dataset.kind=s.kind||'markup'; if(s.promoId) o.dataset.promo=s.promoId;
     o.textContent=s.label; if(s.id===type2) o.selected=true;
     sel.appendChild(o);
   });
-  var selWrap=document.createElement('div'); selWrap.style.cssText='display:flex;flex-direction:column;gap:2px;justify-self:start;min-width:0';
   var scNote=document.createElement('input'); scNote.type='text'; scNote.className='sc-note'; scNote.placeholder='за что (необязательно)';
   scNote.title='Короткая причина скидки или наценки. Попадёт в заказ и будет видна в «Подробнее».';
-  scNote.style.cssText='font-size:11px;padding:2px 5px;max-width:230px'; scNote.oninput=function(){calcItemPrice(itemId);};
-  selWrap.appendChild(sel); selWrap.appendChild(scNote);
-  row.appendChild(selWrap);
+  scNote.style.cssText='font-size:11px;padding:2px 5px;width:160px'; scNote.oninput=function(){calcItemPrice(itemId);};
+  cName.appendChild(sel); cName.appendChild(scNote);
+  row.appendChild(cName);
 
-  // % label + input
-  var sp1=document.createElement('span'); sp1.style.cssText='font-size:11px;color:var(--text3)'; sp1.textContent='%:';
-  row.appendChild(sp1);
+  // 3. Процент
+  var cPct=scCell('Процент, %','Скидка или наценка в процентах. Учитывается, только если «Сумма, ₸» пустая или 0.');
+  cPct.className='sc-pct-cell';
   var pctInp=document.createElement('input'); pctInp.type='number'; pctInp.className='sc-pct';
   pctInp.value=pct; pctInp.min=0; pctInp.max=100; pctInp.step=0.5;
-  pctInp.style.cssText='font-size:12px;text-align:right';
+  pctInp.placeholder='0';
+  pctInp.title='Процент скидки или наценки. Не учитывается, если заполнена «Сумма, ₸».';
+  pctInp.style.cssText='font-size:12px;text-align:right;width:60px;padding:6px';
   pctInp.oninput=function(){calcItemPrice(itemId);};
-  row.appendChild(pctInp);
+  cPct.appendChild(pctInp);
+  row.appendChild(cPct);
 
-  // ₸ label + input
-  var sp2=document.createElement('span'); sp2.style.cssText='font-size:11px;color:var(--text3)'; sp2.textContent='₸:';
-  row.appendChild(sp2);
+  // 4. Или сумма в тенге
+  var cFix=scCell('или Сумма, ₸','Скидка или наценка суммой в тенге. Если сумма больше 0, процент не учитывается.');
   var fixInp=document.createElement('input'); fixInp.type='number'; fixInp.className='sc-fixed';
   fixInp.value=fixedAmt; fixInp.min=0;
-  fixInp.style.cssText='font-size:12px;text-align:right';
+  fixInp.placeholder='0';
+  fixInp.title='Сумма скидки или наценки в тенге. Если больше 0 — процент слева не учитывается.';
+  fixInp.style.cssText='font-size:12px;text-align:right;width:96px;padding:6px';
   fixInp.oninput=function(){calcItemPrice(itemId);};
-  var fixWrap=document.createElement('div'); fixWrap.style.cssText='display:flex;flex-direction:column;gap:2px';
-  var fmode=document.createElement('select'); fmode.className='sc-fmode'; fmode.style.cssText='font-size:10px;width:auto;padding:1px';
-  fmode.title='Сумма в ₸: на всю позицию (все штуки вместе) или на каждую единицу';
+  var fmode=document.createElement('select'); fmode.className='sc-fmode'; fmode.style.cssText='font-size:10px;width:96px;padding:1px';
+  fmode.title='Для суммы в ₸, когда в позиции больше 1 шт: «на всю позицию» — сумма одна на все штуки (делится между ними), «на 1 шт» — сумма с каждой штуки. При 1 шт разницы нет.';
   fmode.innerHTML='<option value="total">на всю позицию</option><option value="unit">на 1 шт</option>';
   fmode.onchange=function(){calcItemPrice(itemId);};
-  fixWrap.appendChild(fixInp); fixWrap.appendChild(fmode);
-  row.appendChild(fixWrap);
+  cFix.appendChild(fixInp); cFix.appendChild(fmode);
+  row.appendChild(cFix);
 
-  // Режим расчёта %: от исходной цены (галочка) или последовательно — от текущей
+  // 5. Режим расчёта %: от исходной цены (галочка) или последовательно — от текущей
+  var cOrig=scCell('% считать','Галочка: процент считается от базовой цены позиции (в формуле ниже — «база»). Без галочки: от цены после строк выше (по очереди). Важно, только если строк несколько.');
+  cOrig.className='sc-orig-cell';
   var lblO=document.createElement('label');
-  lblO.style.cssText='display:flex;align-items:center;gap:3px;font-size:10.5px;cursor:pointer;white-space:nowrap;color:var(--text3)';
-  lblO.title='Галочка: % считается от исходной цены. Без галочки: от цены с учётом предыдущих скидок/наценок (последовательно).';
+  lblO.style.cssText='display:flex;align-items:center;gap:3px;font-size:11px;cursor:pointer;white-space:nowrap;min-height:26px';
+  lblO.title='Галочка: % считается от базовой цены позиции. Без галочки: от цены с учётом строк выше (последовательно). Для суммы в ₸ не важно.';
   var chkO=document.createElement('input'); chkO.type='checkbox'; chkO.className='sc-orig'; chkO.checked=true;
   chkO.onchange=function(){calcItemPrice(itemId);};
-  lblO.appendChild(chkO); lblO.appendChild(document.createTextNode('от исх.'));
-  row.appendChild(lblO);
+  lblO.appendChild(chkO); lblO.appendChild(document.createTextNode('от базы'));
+  cOrig.appendChild(lblO);
+  row.appendChild(cOrig);
 
   // Delete button
   var del=document.createElement('button');
-  del.style.cssText='background:none;border:none;cursor:pointer;color:var(--text3);font-size:14px';
-  del.textContent='✕';
+  del.style.cssText='background:none;border:none;cursor:pointer;color:var(--text3);font-size:14px;margin-left:auto;align-self:center';
+  del.textContent='✕'; del.title='Удалить эту строку';
   del.onclick=function(){row.remove();calcItemPrice(itemId);};
   row.appendChild(del);
 
@@ -48558,6 +48650,14 @@ function calcItemPrice(itemId){
     const fTotal = (sc.querySelector('.sc-fmode')||{}).value!=='unit' && qty>1;
     const delta = fixed>0 ? (fTotal?fixed/qty:fixed) : (fromOrig?basePrice:finalPrice)*pct/100;
     const fNote = qty>1 ? (fTotal?' на всю позицию':' на 1 шт') : '';
+    // Подсветка: какое поле сейчас работает (только вид, расчёт не меняется)
+    (function(){
+      const pc=sc.querySelector('.sc-pct-cell'), oc=sc.querySelector('.sc-orig-cell'), fm=sc.querySelector('.sc-fmode');
+      const off=fixed>0;
+      if(pc){ pc.style.opacity=off?'0.45':''; pc.title=off?'Не учитывается: заполнена «Сумма, ₸». Чтобы считать по %, очистите сумму.':''; }
+      if(oc){ oc.style.opacity=off?'0.45':''; }
+      if(fm){ fm.style.opacity=(fixed>0&&qty>1)?'':'0.45'; }
+    })();
     if(isDiscount){
       finalPrice -= delta;
       const desc = fixed>0 ? `−₸${Math.round(fixed).toLocaleString('ru-RU')}${fNote}` : `−${pct}%${fromOrig?'':' посл.'}`;
@@ -53972,5 +54072,210 @@ function zdGoto(id){ const t=ZD.tasks[id]; if(!t) return; ZD.view=null; chOpenRo
 })();
 
 </script>
+<script>
+// ── Подсказки в карточке заказа ──
+// На компьютере — при наведении мыши (title). На телефоне и планшете наведения нет:
+// у важных полей маленький «?», по нажатию показывает ту же подсказку.
+// Только подписи и подсказки: данные, расчёты и база не меняются.
+(function(){
+  const SCOPES=['#newCustOrderModal','#editOrderModal'];
+  // [текст подписи (начало, без эмодзи), подсказка, нужен ли «?» на телефоне]
+  const LABELS=[
+    [/^Покупатель и канал/,'Кто покупатель. У дилера и салона покупатель — сам дилер/салон (по каналу). После смены канала проверьте цены: у дилеров оптовые.',1],
+    [/^Покупатель/,'Кто покупает. «Из покупателей» — справочник «Покупатели», «Из лидов» — клиент из CRM, «Вручную» — просто имя, «Салон/Дилер» — заказ от салона или дилера (у дилера цены оптовые).',1],
+    [/^Общее описание заказа/,'Пожелания и условия для всего заказа: доставка, упаковка, договорённости. Для одного товара пишите в его поле «Прочее».',0],
+    [/^Номер заказа/,'Пусто — номер присвоится сам по нумерации канала. Если ввести вручную, такого номера не должно быть в базе.',1],
+    [/^Дата заказа/,'Когда клиент сделал заказ. По умолчанию сегодня.',0],
+    [/^(Дата доставки|Срок) этой позиции/,'Срок только для этой позиции. Если пусто, берётся «Срок выполнения» заказа.',0],
+    [/^Дата доставки/,null,1],   // текст зависит от окна, см. ниже
+    [/^Срок выполнения/,'Когда заказ должен быть готов. Обязательное поле. На карточке заказа показан как «Дата реализации». Дату доставки клиенту указывают отдельно, в «✏️ Редактировать».',1],
+    [/^Срок$/,'Срок этой позиции. Если пусто, берётся «Срок выполнения» заказа.',0],
+    [/^У каждого товара сво(я дата|й срок)/,'Галочка: у каждой позиции появится свой срок, общий «Срок выполнения» станет неактивным.',1],
+    [/^Менеджер продаж|^Ответственный/,'Кто ведёт заказ. В салоне по нему считается комиссия продавца (процент в скобках).',0],
+    [/^Продавец/,'Кто продал. В салоне по нему считается комиссия продавца.',0],
+    [/^Дизайнер/,'Дизайнер, который привёл клиента. Ему считается комиссия от суммы заказа.',0],
+    [/^% дизайнера/,'Комиссия приходящего дизайнера, % от суммы заказа.',0],
+    [/^Имя приходящего дизайнера/,'Дизайнер, которого нет в списке салона.',0],
+    [/^Конечный клиент/,'Клиент салона или дилера — для внутреннего учёта. Покупатель в заказе всё равно салон или дилер.',0],
+    [/^Телефон клиента/,'Телефон клиента салона, для связи. Необязательно.',0],
+    [/^% оплаты заказа/,'Сколько процентов заказа уже оплачено. Когда приход по этому заказу вносят в «Деньги», процент пересчитывается сам. От него зависит долг клиента в отчётах.',1],
+    [/^Прайс/,'Какие цены брать из каталога и проектов: розничные или оптовые (дилерские). «Автоматически»: дилер — опт, остальные — розница. При смене цены этих позиций пересчитываются.',1],
+    [/^Статус заказа/,'Статус всего заказа. При смене такой же статус ставится всем позициям ниже, а «Готово» ставит им прогресс 100%.',1],
+    [/^Из проекта/,'Название и цена из утверждённого расчёта проекта. Менять их нельзя, цену можно поправить скидкой или наценкой ниже.',0],
+    [/^Товар из каталога/,'Начните вводить название и выберите товар из списка: цена подставится из прайса.',0],
+    [/^Произвольный товар/,'Товар не из каталога: название и цену вводят вручную.',0],
+    [/^Товар$/,'Название позиции. Начните вводить — предложит товары из каталога.',0],
+    [/^Категория/,'Вид изделия. Для «Стол» и «Корпусная мебель» поле «Ткань» скрывается.',0],
+    [/^Кол-во/,'Сколько штук.',0],
+    [/^Базовая цена/,'Цена за 1 шт до скидок и наценок: из проекта или каталога по выбранному прайсу. Итог за 1 шт со скидками — ниже, в «Итог/ед».',1],
+    [/^Цена\/ед/,'Цена за 1 шт в заказе, уже со скидками и наценками. Скидку удобнее ставить кнопкой «± Скидка / наценка»: тогда видно, откуда цена.',1],
+    [/^Прогресс/,'Насколько позиция готова в производстве, от 0 до 100%.',0],
+    [/^Статус$/,'Статус этой позиции в производстве: в очереди, в работе или готово.',0],
+    [/^Основа$|^Цвет$|^Патина$|^Блеск$/,'Выберите из списка или «✏️ Ввести вручную…». Кнопка «+» добавляет новое значение в справочник.',0],
+    [/^Ткань$/,'Начните вводить — найдёт ткань в каталоге тканей. Можно вписать вручную.',0],
+    [/^Прочее$/,'Особые пожелания к этой позиции своими словами. Сохраняется в характеристиках позиции.',0],
+  ];
+  const DELIV_NEW='Записывается как срок выполнения заказа (обязательно). Отдельную дату доставки можно указать потом в «✏️ Редактировать».';
+  const DELIV_EDIT='Когда отдать клиенту. Если дата прошла, а заказ не готов, он попадает в предупреждения на Сводке.';
+  // Кнопки по началу текста (только если у кнопки ещё нет подсказки)
+  const BUTTONS=[
+    [/^👥 Из покупателей/,'Выбрать покупателя из справочника «Покупатели»'],
+    [/^🎯 Из лидов/,'Взять клиента из лидов CRM'],
+    [/^✏️ Вручную/,'Просто вписать имя клиента'],
+    [/^🏬 Салон\/Дилер/,'Заказ от салона или дилера: покупатель — сам салон/дилер, у дилера оптовые цены'],
+    [/^\+ Товар$/,'Добавить ещё одно изделие: потом выберите, из проекта или из каталога'],
+    [/^\+ Добавить товар$/,'Добавить ещё одну позицию в заказ'],
+    [/^📐 Из проекта$/,'Добавить позиции из проекта с утверждённой ценой'],
+    [/^✏️ Произвольный товар/,'Товар не из каталога: название и цену вводят вручную'],
+    [/^📦 Из каталога/,'Стандартный товар из каталога по цене прайса'],
+    [/^± Скидка \/ наценка/,'Поставить скидку или наценку на эту позицию. Цена пересчитается после «Применить»'],
+    [/^📋 Техкарта/,'Этапы изготовления этой позиции. Сохраняется вместе с заказом'],
+    [/^\+ Добавить скидку \/ наценку/,'Добавить строку скидки или наценки к этому товару'],
+    [/^Создать заказ$/,'Сохранить новый заказ. Если чего-то не хватает, ошибка появится над кнопкой'],
+    [/^Сохранить изменения$/,'Сохранить всё, что изменено во вкладке «Редактировать»'],
+    [/^Пометить на удаление$/,'Заказ исчезнет из списков и расчётов. Снять пометку можно в «🗑 Помеченные на удаление»'],
+    [/^\+ Добавить платёж$/,'Внести приход денег по этому заказу (откроется окно с номером заказа)'],
+    [/^▸ Подробнее по всем/,'Раскрыть по каждому товару: цену по прайсу, скидки, наценки и характеристики'],
+    [/^▸ Подробнее$/,'Раскрыть: цена по прайсу, скидки, наценки и характеристики этой позиции'],
+    [/^Отмена$/,'Закрыть без сохранения'],
+    [/^✕$/,'Закрыть окно'],
+  ];
+  const TABS=[
+    [/Состав/,'Что в заказе, сумма, оплата и статус'],
+    [/Платежи/,'Платежи по заказу из «Деньги» и остаток к оплате'],
+    [/WhatsApp/,'Сообщения клиенту по этому заказу'],
+    [/Производство/,'Как идёт изготовление позиций'],
+    [/Документы/,'Накладная, счёт на оплату, договор и акт для печати'],
+    [/Редактировать/,'Изменить данные и позиции заказа'],
+  ];
+  // Плитки и заголовки таблиц на вкладках «Состав» и «Платежи»
+  const TILES={
+    'Сумма заказа':'Сумма всех позиций: кол-во × цена за 1 шт со скидками',
+    'К оплате':'Сумма всех позиций заказа',
+    'Дата заказа':'Когда клиент сделал заказ',
+    'Дата реализации':'Срок выполнения заказа (поле «Срок выполнения» во вкладке «Редактировать»)',
+    'Оплачено':'Платежи по заказу, внесённые в «Деньги». Если платежей нет, считается по «% оплаты заказа»',
+    'Остаток':'Сколько ещё должен клиент: сумма заказа минус оплачено',
+    'Статус':'Статус всего заказа',
+  };
+  const TH={
+    'Цена':'Цена за 1 шт в заказе, уже со скидками и наценками',
+    'Сумма':'Кол-во × цена',
+    'Статус':'Статус позиции в производстве',
+    'Прогресс':'Насколько позиция готова',
+    'Вид оплаты':'Аванс, окончательный расчёт или оплата заказа — как записано в «Деньги»',
+    'Счёт':'Касса или банковский счёт, куда пришли деньги',
+  };
+
+  const clean=s=>String(s||'').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu,'').replace(/\s+/g,' ').trim();
+  const ownText=el=>{ let t=''; el.childNodes.forEach(n=>{ if(n.nodeType===3) t+=n.nodeValue; }); return clean(t); };
+  const setTitle=(el,t)=>{ if(el && t && !el.getAttribute('title')) el.setAttribute('title',t); };
+
+  function addQ(label,text){
+    if(!label || label.querySelector('.ohq')) return;
+    const b=document.createElement('button'); b.type='button'; b.className='ohq'; b.textContent='?';
+    b.setAttribute('aria-label','Подсказка'); b.dataset.tip=text;
+    label.appendChild(b);
+  }
+  function hintFor(label, scope){
+    const own=clean(ownText(label))||clean(label.textContent.replace(/\?$/,''));
+    for(const [re,txt,q] of LABELS){
+      if(!re.test(own)) continue;
+      let t=txt;
+      if(t===null) t = scope.id==='newCustOrderModal' ? DELIV_NEW : DELIV_EDIT;
+      return [t,q];
+    }
+    return null;
+  }
+  function control(label){
+    const inside=label.querySelector('input,select,textarea'); if(inside) return inside;
+    const p=label.parentElement; if(!p) return null;
+    return p.querySelector('input:not([type=hidden]),select,textarea');
+  }
+  function apply(scope){
+    // Подписи полей
+    scope.querySelectorAll('label.label, .attr-field > label, label').forEach(l=>{
+      if(l.closest('.sc-row')) return;            // строка скидки уже подписана
+      const h=hintFor(l,scope); if(!h) return;
+      setTitle(l,h[0]);
+      const c=control(l); if(c && c.type!=='radio') setTitle(c,h[0]);
+      if(h[1]) addQ(l,h[0]);
+    });
+    // «Наценки / Скидки» — сводка для телефона
+    scope.querySelectorAll('[id^="surcharges-"]').forEach(box=>{
+      const head=box.previousElementSibling && box.previousElementSibling.querySelector('span');
+      if(head && /Наценки \/ Скидки/.test(head.textContent)){
+        const t='Процент или сумма в ₸: если сумма больше 0, процент не учитывается. «на всю позицию» — одна сумма на все штуки, «на 1 шт» — с каждой. «% считать от базы»: галочка — от базовой цены, без неё — от цены после строк выше.';
+        setTitle(head,t); addQ(head,t);
+      }
+    });
+    // Итог за единицу и итог заказа
+    scope.querySelectorAll('[id^="final-price-"]').forEach(e=>setTitle(e,'Цена за 1 шт после всех скидок и наценок'));
+    ['co-total','eo-total'].forEach(id=>{ const e=scope.querySelector('#'+id); if(e) setTitle(e.parentElement,'Сумма всех позиций: кол-во × цена за 1 шт со скидками'); });
+    // Кнопки
+    scope.querySelectorAll('button').forEach(b=>{
+      if(b.classList.contains('ohq')) return;
+      const t=b.textContent.replace(/\s+/g,' ').trim();
+      for(const [re,txt] of BUTTONS){ if(re.test(t)){ setTitle(b,txt); break; } }
+    });
+    // Вкладки
+    scope.querySelectorAll('#order-modal-tabs .tab').forEach(tb=>{
+      for(const [re,txt] of TABS){ if(re.test(tb.textContent)){ setTitle(tb,txt); break; } }
+    });
+    // Плитки
+    scope.querySelectorAll('#eo-info-summary .card, #eo-payments-summary .card').forEach(card=>{
+      const lab=card.firstElementChild; const k=lab&&lab.textContent.trim();
+      if(k==='Оплачено' && card.closest('#eo-payments-summary')) setTitle(card,'Платежи по заказу, внесённые в «Деньги»');
+      else if(k && TILES[k]) setTitle(card,TILES[k]);
+    });
+    // Заголовки таблиц
+    scope.querySelectorAll('th').forEach(th=>{ const k=th.textContent.trim(); if(TH[k]) setTitle(th,TH[k]); });
+    // Прогресс позиции в таблице
+    scope.querySelectorAll('#eo-items-tbody .progress').forEach(p=>setTitle(p.parentElement,'Насколько позиция готова в производстве'));
+  }
+
+  // Всплывающая подсказка по нажатию «?»
+  let pop=null;
+  function hide(){ if(pop){ pop.remove(); pop=null; } }
+  function show(btn){
+    hide();
+    pop=document.createElement('div'); pop.id='ohq-pop'; pop.textContent=btn.dataset.tip||'';
+    document.body.appendChild(pop);
+    const r=btn.getBoundingClientRect(), w=Math.min(280, window.innerWidth-16);
+    pop.style.width=w+'px';
+    let left=Math.max(8, Math.min(r.left+r.width/2-w/2, window.innerWidth-w-8));
+    let top=r.bottom+6; const ph=pop.offsetHeight||60;
+    if(top+ph>window.innerHeight-8) top=Math.max(8, r.top-ph-6);
+    pop.style.left=left+'px'; pop.style.top=top+'px';
+  }
+  document.addEventListener('click',function(e){
+    const q=e.target && e.target.closest && e.target.closest('.ohq');
+    if(q){ e.preventDefault(); e.stopPropagation(); if(pop && pop._src===q){ hide(); return; } show(q); pop._src=q; return; }
+    if(pop && !(e.target.closest && e.target.closest('#ohq-pop'))) hide();
+  },true);
+  window.addEventListener('scroll',hide,true);
+  window.addEventListener('resize',hide);
+
+  const css=document.createElement('style');
+  css.textContent='.ohq{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;min-width:16px;margin-left:5px;padding:0;border-radius:50%;border:1px solid var(--border2,var(--border));background:var(--bg2);color:var(--text3);font-size:10px;font-weight:700;line-height:1;cursor:pointer;vertical-align:middle;flex:0 0 auto}'+
+    '.ohq:active{background:var(--accent);color:#fff}'+
+    '@media (hover:hover) and (pointer:fine){.ohq{display:none}}'+
+    '#ohq-pop{position:fixed;z-index:100000;padding:8px 10px;border-radius:8px;background:var(--bg2);color:var(--text);border:1px solid var(--border2,var(--border));box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:12px;line-height:1.4;text-align:left}';
+  document.head.appendChild(css);
+
+  function start(){
+    SCOPES.forEach(sel=>{
+      const scope=document.querySelector(sel); if(!scope) return;
+      let t=null;
+      const run=()=>{ t=null; try{ apply(scope); }catch(e){ console.warn('Подсказки заказа:',e); } };
+      run();
+      new MutationObserver(()=>{ if(!t) t=setTimeout(run,60); }).observe(scope,{childList:true,subtree:true});
+    });
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start); else start();
+  window._orderHintsApply=function(){ SCOPES.forEach(sel=>{ const s=document.querySelector(sel); if(s) apply(s); }); };
+})();
+</script>
+
 </body>
 </html>
