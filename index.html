@@ -3521,6 +3521,7 @@ window.onerror = function(msg, src, line, col){
             <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
               <button class="btn btn-ghost btn-sm" onclick="chNewDirect()">＋ Личный</button>
               <button class="btn btn-ghost btn-sm" onclick="chNewGroup()">＋ Группа</button>
+              <button class="btn btn-ghost btn-sm zd-sidebtn" onclick="zdShowList()" title="Мои задания и выданные задания">📋 Задания<span class="ch-unread" id="zd-side-badge" style="display:none"></span></button>
               <button class="btn btn-ghost btn-sm" id="ch-notif-btn" style="display:none" onclick="chEnableNotify()" title="Показывать уведомления о новых сообщениях, когда окно свёрнуто">🔔</button>
             </div>
           </div>
@@ -6914,6 +6915,7 @@ window.onerror = function(msg, src, line, col){
         <div class="modal-header">
           <div class="modal-title">Заказ <span id="eo-num-label" style="color:var(--accent);font-family:'IBM Plex Mono',monospace"></span></div>
           <button class="btn btn-ghost btn-sm erp-hist-btn" style="margin-left:auto;margin-right:8px" onclick="erpHistOrder()" title="Кто, когда и что менял в заказе">🕘 История</button>
+          <button class="btn btn-ghost btn-sm zd-only" style="margin-right:8px" onclick="zdFromOrder()" title="Выдать задание работнику по этому заказу (придёт в чат)">📋 Задание</button>
           <button class="btn btn-ghost btn-sm" id="eo-tp-btn" style="margin-right:8px;display:none" onclick="tpFromOrderModal()">🛠 Передать в КТО</button>
           <button class="modal-close" onclick="closeModal('editOrderModal')">✕</button>
         </div>
@@ -6933,6 +6935,7 @@ window.onerror = function(msg, src, line, col){
         <div id="omt-info" class="omt-tab">
           <div id="eo-info-customer" style="font-size:13px;color:var(--text2);margin-bottom:12px"></div>
           <div id="eo-info-summary" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px"></div>
+          <div id="eo-items-adjsum"></div>
           <table class="data-table" id="eo-items-table">
             <thead><tr>
               <th>Товар / позиция</th>
@@ -44731,7 +44734,8 @@ function renderPwbStagesList(){
           ? `<span style="color:var(--green);font-size:12px">✅ ${(s.postedDate||'').split('-').reverse().join('.')}</span> <button class="btn btn-ghost btn-sm" style="font-size:11px" title="Изменить дату выполнения (вместе с начислениями)" onclick="pwbChangePostedDate(${idx})">📅 Дата</button><button class="btn btn-ghost btn-sm" style="font-size:11px;color:var(--amber)" onclick="unpostPwbStage(${idx})">↩ Снять с завершения</button>`
           : `${!s.started?`<button class="btn btn-ghost btn-sm" style="font-size:11px;color:var(--accent)" onclick="startPwbStage(${idx})">▶️ Начать работу</button>`:`<span class="badge badge-amber" style="font-size:10px">В работе с ${s.startedDate?s.startedDate.split('-').reverse().join('.'):''}</span>`}
              <button class="btn btn-primary btn-sm" style="font-size:11px" onclick="postPwbStage(${idx})">✅ Завершить работу</button>
-             <button class="btn btn-ghost btn-sm" style="font-size:11px;color:var(--red)" onclick="removePwbStage(${idx})">🗑 Удалить этап</button>`}
+             <button class="btn btn-ghost btn-sm" style="font-size:11px;color:var(--red)" onclick="removePwbStage(${idx})">🗑 Удалить этап</button>
+             <button class="btn btn-ghost btn-sm zd-only" style="font-size:11px" title="Выдать работнику задание по этому этапу (придёт в чат)" onclick="zdFromStage(${idx})">📋 Задание</button>`}
       </div>
     </div>`;
   }).join('') + `<datalist id="pwb-stage-names">${PROD_STAGE_NAMES().map(s=>`<option value="${s}">`).join('')}</datalist>`;
@@ -48467,7 +48471,12 @@ function addSurchargeRow(itemId, type2, pct, isDiscount, fixedAmt){
     o.textContent=s.label; if(s.id===type2) o.selected=true;
     sel.appendChild(o);
   });
-  row.appendChild(sel);
+  var selWrap=document.createElement('div'); selWrap.style.cssText='display:flex;flex-direction:column;gap:2px;justify-self:start;min-width:0';
+  var scNote=document.createElement('input'); scNote.type='text'; scNote.className='sc-note'; scNote.placeholder='за что (необязательно)';
+  scNote.title='Короткая причина скидки или наценки. Попадёт в заказ и будет видна в «Подробнее».';
+  scNote.style.cssText='font-size:11px;padding:2px 5px;max-width:230px'; scNote.oninput=function(){calcItemPrice(itemId);};
+  selWrap.appendChild(sel); selWrap.appendChild(scNote);
+  row.appendChild(selWrap);
 
   // % label + input
   var sp1=document.createElement('span'); sp1.style.cssText='font-size:11px;color:var(--text3)'; sp1.textContent='%:';
@@ -48540,7 +48549,8 @@ function calcItemPrice(itemId){
     const isDiscount = radioDiscount ? radioDiscount.checked : false;
     const pct   = parseFloat(sc.querySelector('.sc-pct')?.value)||0;
     const fixed = parseFloat(sc.querySelector('.sc-fixed')?.value)||0;
-    const typeLabel = sc.querySelector('select')?.options[sc.querySelector('select')?.selectedIndex]?.text||'';
+    const _scN = (sc.querySelector('.sc-note')?.value||'').replace(/[()→=]/g,' ').replace(/\s+/g,' ').trim();
+    const typeLabel = (sc.querySelector('select')?.options[sc.querySelector('select')?.selectedIndex]?.text||'') + (_scN?': '+_scN:'');
     const fromOrig = sc.querySelector('.sc-orig') ? sc.querySelector('.sc-orig').checked : true;
     const fTotal = (sc.querySelector('.sc-fmode')||{}).value!=='unit' && qty>1;
     const delta = fixed>0 ? (fTotal?fixed/qty:fixed) : (fromOrig?basePrice:finalPrice)*pct/100;
@@ -49225,7 +49235,7 @@ async function _saveCustOrderInner(){
       : new Date(date).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'});
     const attributes=readRowAttributes(row);
     if(row.dataset.project) attributes['Проект']=row.dataset.project;
-    if(Math.round(price)!==Math.round(basePrice)){ const fm=row.querySelector('[id^="formula-"]'); attributes['Цена по прайсу']=Math.round(basePrice).toLocaleString('ru-RU')+' ₸'+(fm&&fm.style.display!=='none'?' → '+fm.textContent.replace(/\s+/g,' ').trim():''); }
+    if(Math.round(price)!==Math.round(basePrice)){ const fm=row.querySelector('[id^="formula-"]'); attributes['Цена по прайсу']=Math.round(basePrice).toLocaleString('ru-RU')+' ₸'+(fm&&fm.style.display!=='none'?' → '+fm.textContent.replace(/Итого по заказу[\s\S]*$/,'').replace(/\s+/g,' ').trim():''); }
     const techCard = tcStore.has(row.id) ? JSON.parse(JSON.stringify(tcStore.get(row.id))) : null;
     if(row.dataset.svc){ attributes['Услуга']='да'; }
     if(row.dataset.rsRow){
@@ -49368,6 +49378,160 @@ function showOrderModalTab(tab, el){
   if(tab==='wa')         waOrderTab();
 }
 
+// ── «Подробнее» по товару в карточке заказа (вкладка «Состав») ──
+// Скидки/наценки берутся из записи «Цена по прайсу» (её пишет форма заказа при
+// скидке или наценке), характеристики — из атрибутов позиции. База не меняется.
+const OIX_HIDE_KEYS=['Цена по прайсу'];
+window._oixOpen=window._oixOpen||{};
+function oixEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function oixNum(s){ const v=parseFloat(String(s==null?'':s).replace(/[\s\u00a0]/g,'').replace(',','.')); return isNaN(v)?0:v; }
+function oixMoney(n){ const r=Math.round(Math.abs(n)); return '₸'+r.toLocaleString('ru-RU'); }
+function oixPct(n){ return (Math.round(n*100)/100).toLocaleString('ru-RU'); }
+
+// Разбор записи «Цена по прайсу»:
+//  «121 000 ₸ → ₸121 000 (база) → −10% скидка (Акция) = ₸108 900 × 10 шт = …»  (форма нового заказа)
+//  «₸1 057 500 → +17% наценка (Шпон бука) → −₸80 скидка (Другое)»               (правка заказа)
+function oixParseAdj(note, qty, finalPrice){
+  let s=String(note||'').replace(/Итого по заказу[\s\S]*$/,'').replace(/[\s\u00a0]+/g,' ').trim();
+  if(!s) return null;
+  const parts=s.split(' → ').map(x=>x.trim()).filter(Boolean);
+  const numIn=t=>{ const m=String(t||'').match(/\d[\d\s.,]*/); return m?oixNum(m[0]):0; };
+  let base=numIn(parts[0]), i=1, mode='edit';
+  if(parts[1] && /\(база\)/.test(parts[1])){ mode='new'; const b2=numIn(parts[1]); if(b2>0) base=b2; if(/ = /.test(parts[1])) mode='edit'; i=2; }
+  if(!(base>0) && parts.length<2) return null;
+  qty=Math.max(1,+qty||1);
+  let cur=base; const steps=[];
+  for(; i<parts.length; i++){
+    let t=parts[i]; let ends=false;
+    const eq=t.indexOf(' = '); if(eq>=0){ t=t.slice(0,eq).trim(); ends=true; }
+    const m=t.match(/^([+\-−])\s*(?:₸\s*(\d[\d\s.,]*\d|\d)|([\d.,]+)\s*%)\s*(.*?)\s*(скидка|наценка)\s*(?:\((.*)\))?\s*$/);
+    if(!m){ if(t) steps.push({raw:t}); if(ends) mode='edit'; continue; }
+    const disc=m[5]==='скидка'||m[1]!=='+';
+    const mods=m[4]||'', label=(m[6]||'').trim();
+    let delta=0, size='', note='';
+    if(m[2]!=null){
+      const fx=oixNum(m[2]); const whole=/на всю позицию/.test(mods);
+      delta=whole?fx/qty:fx;
+      size=(disc?'−':'+')+oixMoney(fx); note=whole?'на всю позицию ('+qty+' шт)':(/на 1 шт/.test(mods)?'на 1 шт':'');
+    } else {
+      const p=oixNum(m[3]);
+      const seq = mode==='new' ? /посл/.test(mods) : !/от исходн/.test(mods);
+      delta=(seq?cur:base)*p/100;
+      size=(disc?'−':'+')+oixPct(p)+'%'; note=(seq&&steps.some(x=>!x.raw))?'от цены после предыдущих':((!seq&&steps.some(x=>!x.raw))?'от цены по прайсу':'');
+    }
+    const signed=disc?-delta:delta;
+    cur=Math.max(0,cur+signed);
+    steps.push({disc, label, size, note, perUnit:signed, after:cur});
+    if(ends) mode='edit';
+  }
+  const fin=(finalPrice!=null && !isNaN(+finalPrice)) ? +finalPrice : cur;
+  return {base, steps, computed:cur, final:fin, diff:fin-cur, qty};
+}
+
+function oixReason(label){
+  const l=String(label||'').trim();
+  if(!l) return 'причина не указана';
+  if(/^Другое$/i.test(l)) return 'Другое (причина не указана)';
+  return l;
+}
+
+function oixAttrs(it){
+  const a=(it&&it.attributes&&typeof it.attributes==='object')?it.attributes:{};
+  return Object.keys(a).filter(k=>!OIX_HIDE_KEYS.includes(k) && !/^_/.test(k) && a[k]!=null && String(typeof a[k]==='object'?JSON.stringify(a[k]):a[k]).trim()!=='')
+    .map(k=>[k, typeof a[k]==='object'?JSON.stringify(a[k]):String(a[k])]);
+}
+
+function oixAdjOf(it){
+  const a=(it&&it.attributes)||{};
+  return a['Цена по прайсу'] ? oixParseAdj(a['Цена по прайсу'], it.qty, it.price) : null;
+}
+
+// Короткая строка под названием товара: значки скидок/наценок, начало характеристик и кнопка
+function oixInline(it, ix, onum){
+  const adj=oixAdjOf(it); const at=oixAttrs(it);
+  const chips=(adj?adj.steps.filter(s=>!s.raw):[]).map(s=>`<span style="display:inline-block;font-size:10.5px;font-weight:600;padding:1px 6px;margin:2px 4px 0 0;border-radius:10px;background:${s.disc?'rgba(220,53,69,.12)':'rgba(40,167,69,.13)'};color:${s.disc?'var(--red)':'var(--green)'}" title="${s.disc?'Скидка':'Наценка'}: ${oixEsc(oixReason(s.label))}">${oixEsc(s.size)} ${oixEsc(s.label||'')}</span>`).join('');
+  const prev=at.map(([k,v])=>v).join(', ');
+  const open=!!window._oixOpen[onum+'#'+ix];
+  return `<div style="font-weight:400;margin-top:3px">${chips}`+
+    (prev?`<div style="font-size:11px;color:var(--text3);margin-top:2px;max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${oixEsc(prev)}">${oixEsc(prev)}</div>`:'')+
+    `<button type="button" class="btn btn-ghost btn-sm oix-btn" id="oix-btn-${ix}" style="font-size:11px;padding:2px 8px;margin-top:3px" onclick="oixToggle(${ix})" title="Скидки, наценки и характеристики этого товара">${open?'▾ Скрыть':'▸ Подробнее'}</button></div>`;
+}
+
+function oixDetailHtml(it){
+  const at=oixAttrs(it); const adj=oixAdjOf(it);
+  const qty=Math.max(1,+it.qty||1); const unit=it.unit||'шт';
+  const td='padding:3px 8px;border-bottom:1px solid var(--border);vertical-align:top';
+  // Характеристики
+  const info=[];
+  if(it.category) info.push(['Категория', it.category]);
+  if(it.itemType) info.push(['Тип позиции', it.itemType]);
+  if(it.date) info.push(['Срок', it.date]);
+  if(it.resp) info.push(['Ответственный', it.resp]);
+  let h1='<div style="font-weight:700;margin-bottom:6px">📐 Характеристики</div>';
+  h1+= at.length ? '<table style="width:100%;border-collapse:collapse;font-size:12px">'+at.map(([k,v])=>`<tr><td style="${td};color:var(--text3);white-space:nowrap;width:1%">${oixEsc(k)}</td><td style="${td};white-space:pre-wrap">${oixEsc(v)}</td></tr>`).join('')+'</table>'
+    : '<div style="font-size:12px;color:var(--text3)">Характеристики у этого товара не заполнены.</div>';
+  if(info.length) h1+='<div style="font-size:11.5px;color:var(--text3);margin-top:6px">'+info.map(([k,v])=>oixEsc(k)+': <span style="color:var(--text2)">'+oixEsc(v)+'</span>').join(' · ')+'</div>';
+  // Цена
+  let h2='<div style="font-weight:700;margin-bottom:6px">💲 Цена: скидки и наценки</div>';
+  if(!adj || !adj.steps.length){
+    h2+=`<div style="font-size:12px;color:var(--text3)">Скидок и наценок в заказе не записано. Цена за 1 ${oixEsc(unit)}: <b style="color:var(--text)">${oixMoney(+it.price||0)}</b>${qty>1?' × '+qty+' = <b style="color:var(--text)">'+oixMoney((+it.price||0)*qty)+'</b>':''}.</div>`;
+  } else {
+    let rows=`<tr><td style="${td}" colspan="2">Цена по прайсу (база)</td><td style="${td};text-align:right;font-family:monospace"></td><td style="${td};text-align:right;font-family:monospace;font-weight:600">${oixMoney(adj.base)}</td></tr>`;
+    adj.steps.forEach(s=>{
+      if(s.raw){ rows+=`<tr><td style="${td};color:var(--text3)" colspan="4">${oixEsc(s.raw)}</td></tr>`; return; }
+      const col=s.disc?'var(--red)':'var(--green)';
+      rows+=`<tr><td style="${td};color:${col};font-weight:600;white-space:nowrap">${s.disc?'Скидка':'Наценка'} ${oixEsc(s.size)}</td>`+
+        `<td style="${td}">за что: <b>${oixEsc(oixReason(s.label))}</b>${s.note?'<div style="font-size:11px;color:var(--text3)">'+oixEsc(s.note)+'</div>':''}</td>`+
+        `<td style="${td};text-align:right;font-family:monospace;color:${col};white-space:nowrap">${s.perUnit<0?'−':'+'}${oixMoney(s.perUnit)}</td>`+
+        `<td style="${td};text-align:right;font-family:monospace;white-space:nowrap">${oixMoney(s.after)}</td></tr>`;
+    });
+    if(Math.abs(adj.diff)>=1) rows+=`<tr><td style="${td};color:var(--text3)" colspan="2">Округление или ручная правка цены</td><td style="${td};text-align:right;font-family:monospace;color:var(--text3)">${adj.diff<0?'−':'+'}${oixMoney(adj.diff)}</td><td style="${td}"></td></tr>`;
+    rows+=`<tr style="font-weight:700"><td style="${td}" colspan="2">Цена за 1 ${oixEsc(unit)} в заказе</td><td style="${td}"></td><td style="${td};text-align:right;font-family:monospace">${oixMoney(adj.final)}</td></tr>`;
+    h2+=`<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="color:var(--text3);font-size:11px"><td style="${td}" colspan="2"></td><td style="${td};text-align:right">на 1 ${oixEsc(unit)}</td><td style="${td};text-align:right">цена после</td></tr></thead><tbody>${rows}</tbody></table>`;
+    const dSum=adj.steps.filter(s=>!s.raw&&s.perUnit<0).reduce((a,s)=>a+s.perUnit,0), mSum=adj.steps.filter(s=>!s.raw&&s.perUnit>0).reduce((a,s)=>a+s.perUnit,0);
+    const tot=adj.final-adj.base;
+    h2+='<div style="font-size:12px;margin-top:6px;color:var(--text2)">'+
+      (mSum?'Наценки: <b style="color:var(--green)">+'+oixMoney(mSum*qty)+'</b>'+(qty>1?' на '+qty+' '+oixEsc(unit):'')+' · ':'')+
+      (dSum?'Скидки: <b style="color:var(--red)">−'+oixMoney(dSum*qty)+'</b>'+(qty>1?' на '+qty+' '+oixEsc(unit):'')+' · ':'')+
+      'Итог к прайсу: <b style="color:'+(tot<0?'var(--red)':(tot>0?'var(--green)':'var(--text2)'))+'">'+(tot<0?'−':(tot>0?'+':''))+oixMoney(tot*qty)+(adj.base>0?' ('+(tot<0?'−':(tot>0?'+':''))+oixPct(Math.abs(tot)/adj.base*100)+'%)':'')+'</b></div>';
+  }
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;padding:10px 12px;background:var(--bg3);border-radius:8px;border:1px solid var(--border)"><div>${h1}</div><div>${h2}</div></div>`;
+}
+
+function oixDetailRow(it, ix, onum){
+  const open=!!window._oixOpen[onum+'#'+ix];
+  return `<tr id="oix-row-${ix}" class="oix-row" style="${open?'':'display:none'}"><td colspan="6" style="padding:4px 6px 10px">${open?oixDetailHtml(it):''}</td></tr>`;
+}
+
+function oixToggle(ix, force){
+  const onum=window._editingOrderNum; const order=(ordersData||[]).find(o=>o.num===onum); if(!order) return;
+  const it=(order.items||[])[ix]; const tr=document.getElementById('oix-row-'+ix); const b=document.getElementById('oix-btn-'+ix); if(!it||!tr) return;
+  const key=onum+'#'+ix; const open=force!=null?!!force:!window._oixOpen[key];
+  if(open){ window._oixOpen[key]=1; tr.cells[0].innerHTML=oixDetailHtml(it); tr.style.display=''; }
+  else { delete window._oixOpen[key]; tr.style.display='none'; }
+  if(b) b.textContent=open?'▾ Скрыть':'▸ Подробнее';
+  oixAllBtn();
+}
+function oixToggleAll(){
+  const onum=window._editingOrderNum; const order=(ordersData||[]).find(o=>o.num===onum); if(!order) return;
+  const n=(order.items||[]).length; const anyClosed=[...Array(n).keys()].some(i=>!window._oixOpen[onum+'#'+i]);
+  for(let i=0;i<n;i++) oixToggle(i, anyClosed);
+}
+function oixAllBtn(){
+  const b=document.getElementById('oix-all-btn'); const onum=window._editingOrderNum; const order=(ordersData||[]).find(o=>o.num===onum); if(!b||!order) return;
+  const n=(order.items||[]).length; b.textContent=(n && [...Array(n).keys()].every(i=>window._oixOpen[onum+'#'+i]))?'▾ Свернуть все':'▸ Подробнее по всем товарам';
+}
+// Строка над таблицей: сколько скидок/наценок в заказе + «Подробнее по всем»
+function oixSummary(order){
+  const box=document.getElementById('eo-items-adjsum'); if(!box) return;
+  let d=0, m=0, nd=0, nm=0;
+  (order.items||[]).forEach(it=>{ const a=oixAdjOf(it); if(!a) return; const q=Math.max(1,+it.qty||1); a.steps.forEach(s=>{ if(s.raw) return; if(s.perUnit<0){ d+=s.perUnit*q; nd++; } else { m+=s.perUnit*q; nm++; } }); });
+  box.innerHTML=`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;color:var(--text2)">`+
+    ((nd||nm)?`<span>В заказе ${nd?'скидок: <b style="color:var(--red)">'+nd+'</b> на −'+oixMoney(d):''}${nd&&nm?' · ':''}${nm?'наценок: <b style="color:var(--green)">'+nm+'</b> на +'+oixMoney(m):''}</span>`:'<span style="color:var(--text3)">Скидок и наценок в заказе не записано</span>')+
+    ((order.items||[]).length?`<button type="button" class="btn btn-ghost btn-sm" id="oix-all-btn" style="font-size:11px;padding:3px 9px;margin-left:auto" onclick="oixToggleAll()">▸ Подробнее по всем товарам</button>`:'')+`</div>`;
+  oixAllBtn();
+}
+
 function renderOrderModalInfo(){
   const order = ordersData.find(o=>o.num===_editingOrderNum);
   if(!order) return;
@@ -49411,7 +49575,7 @@ function renderOrderModalInfo(){
     const label = STATUS_LABELS[it.status]||it.status||'—';
     const prog  = it.progress||0;
     return `<tr>
-      <td style="font-weight:500">${posBadge(_ix+1)}${it.name||'—'}${(it.attributes&&it.attributes['Реставрация'])?`<div style="font-size:11px;font-weight:400;color:var(--amber,#f5a623);margin-top:2px">🔧 Реставрация${String(it.attributes['Реставрация']).replace(/^да\s*/i,'')?' '+String(it.attributes['Реставрация']).replace(/^да\s*/i,'').replace(/</g,'&lt;'):''}${it.attributes['Дефект / работы']?' · '+String(it.attributes['Дефект / работы']).replace(/</g,'&lt;'):''}</div>`:((it.attributes&&it.attributes['Услуга'])?'<div style="font-size:11px;font-weight:400;color:var(--accent);margin-top:2px">➕ Доп. услуга</div>':'')}</td>
+      <td style="font-weight:500">${posBadge(_ix+1)}${it.name||'—'}${(it.attributes&&it.attributes['Реставрация'])?`<div style="font-size:11px;font-weight:400;color:var(--amber,#f5a623);margin-top:2px">🔧 Реставрация${String(it.attributes['Реставрация']).replace(/^да\s*/i,'')?' '+String(it.attributes['Реставрация']).replace(/^да\s*/i,'').replace(/</g,'&lt;'):''}${it.attributes['Дефект / работы']?' · '+String(it.attributes['Дефект / работы']).replace(/</g,'&lt;'):''}</div>`:((it.attributes&&it.attributes['Услуга'])?'<div style="font-size:11px;font-weight:400;color:var(--accent);margin-top:2px">➕ Доп. услуга</div>':'')}${oixInline(it,_ix,order.num)}</td>
       <td style="text-align:right;font-family:monospace">${it.qty||1} ${it.unit||'шт'}</td>
       <td style="text-align:right;font-family:monospace">${fmt(it.price||0)}</td>
       <td style="text-align:right;font-family:monospace;font-weight:600">${fmt(itTotal)}</td>
@@ -49424,8 +49588,9 @@ function renderOrderModalInfo(){
           <span style="font-size:11px;color:var(--text3)">${prog}%</span>
         </div>
       </td>
-    </tr>`;
+    </tr>${oixDetailRow(it,_ix,order.num)}`;
   }).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--text3);padding:16px">Нет позиций</td></tr>';
+  try{ oixSummary(order); }catch(e){ console.warn(e); }
 
   if(tfoot) tfoot.innerHTML = `<tr style="font-weight:700;background:var(--bg3)">
     <td>Итого</td><td></td><td></td>
@@ -49816,6 +49981,7 @@ async function editAdjToggle(rowId){
   box.innerHTML='<div style="margin-bottom:6px">'+(row.dataset.adjNote?'Текущая цена (поверх уже применённых):':'База:')+' <b id="eadjb-'+rowId+'"></b></div>'+
     '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">'+
     '<select id="eadjt-'+rowId+'" onchange="editAdjType(\''+rowId+'\')" style="font-size:12px;width:auto;max-width:230px;flex:0 0 auto">'+opts+'</select>'+
+    '<input type="text" id="eadjc-'+rowId+'" placeholder="за что (необязательно)" title="Короткая причина скидки или наценки, будет видна в «Подробнее»" style="font-size:12px;width:170px" oninput="editAdjCalc(\''+rowId+'\')">'+
     '<label><input type="radio" name="eadjk-'+rowId+'" value="discount" onchange="editAdjCalc(\''+rowId+'\')"> скидка</label>'+
     '<label><input type="radio" name="eadjk-'+rowId+'" value="markup" checked onchange="editAdjCalc(\''+rowId+'\')"> наценка</label>'+
     '% <input type="number" id="eadjp-'+rowId+'" min="0" max="100" step="0.5" value="0" style="width:70px" oninput="editAdjCalc(\''+rowId+'\')">'+
@@ -49844,7 +50010,7 @@ function editAdjCalc(rowId){
   const q=parseFloat(row.querySelector('.eoi-qty').value)||0; let oth=0; document.querySelectorAll('#eo-items .item-card').forEach(r=>{ if(r!==row) oth+=(parseFloat(r.querySelector('.eoi-qty').value)||0)*(parseFloat(r.querySelector('.eoi-price').value)||0); });
   const ex=document.getElementById('eadjx-'+rowId); if(ex) ex.innerHTML=(q>1?'Сумма позиции ('+q+' шт): <b>'+f(fin*q)+'</b> · ':'')+'Итого по заказу (все товары): <b>'+f(oth+fin*q)+'</b>';
   const pend=(pct>0||fx>0)&&Math.abs(fin-(parseFloat(row.querySelector('.eoi-price').value)||0))>0.004; const wn=document.getElementById('eadjw-'+rowId); if(wn) wn.style.display=pend?'':'none';
-  row.dataset.adjTmp=JSON.stringify({fin,desc:(disc?'−':'+')+(fx>0?f(fx)+(qq>1?(fTot?' на всю позицию':' на 1 шт'):''):pct+'%'+(orig?' от исходной':''))+(disc?' скидка':' наценка')+' ('+(document.getElementById('eadjt-'+rowId).selectedOptions[0]||{}).text+')'});
+  row.dataset.adjTmp=JSON.stringify({fin,desc:(disc?'−':'+')+(fx>0?f(fx)+(qq>1?(fTot?' на всю позицию':' на 1 шт'):''):pct+'%'+(orig?' от исходной':''))+(disc?' скидка':' наценка')+' ('+(document.getElementById('eadjt-'+rowId).selectedOptions[0]||{}).text+(((document.getElementById('eadjc-'+rowId)||{}).value||'').replace(/[()→=]/g,' ').replace(/\s+/g,' ').trim()?': '+(document.getElementById('eadjc-'+rowId).value||'').replace(/[()→=]/g,' ').replace(/\s+/g,' ').trim():'')+')'});
 }
 function editAdjApply(rowId){
   const row=document.getElementById(rowId); if(!row||!row.dataset.adjTmp) return;
@@ -52950,7 +53116,7 @@ async function chLoadRooms(){
   }
   chBadge();
 }
-const CH_COLS='id,room_id,author,author_name,body,files,reply_to,created_at,edited_at,deleted,rev';
+let CH_COLS='id,room_id,author,author_name,body,files,reply_to,created_at,edited_at,deleted,rev,kind,task_id';
 async function chLoadMsgs(roomId, beforeId){
   const rows=await chReq('chat_messages?select='+CH_COLS+'&room_id=eq.'+roomId+(beforeId?'&id=lt.'+beforeId:'')+'&order=id.desc&limit=60')||[];
   rows.reverse(); chMerge(roomId, rows); CH.more[roomId]=rows.length>=60;
@@ -53160,7 +53326,7 @@ function chRenderMain(){
     '<div class="ch-msgs" id="ch-msgs"><div class="ch-empty">Загрузка…</div></div>'+
     '<div class="ch-compose" id="ch-compose">'+
       '<div id="ch-ctx"></div><div id="ch-pend" class="ch-pend"></div>'+
-      '<div class="ch-inrow"><button class="btn btn-ghost btn-sm" title="Прикрепить файл или фото" onclick="document.getElementById(\'ch-file\').click()">📎</button>'+
+      '<div class="ch-inrow">'+(typeof zdComposeBtn==='function'?zdComposeBtn():'')+'<button class="btn btn-ghost btn-sm" title="Прикрепить файл или фото" onclick="document.getElementById(\'ch-file\').click()">📎</button>'+
       '<input type="file" id="ch-file" multiple style="display:none" onchange="chAddFiles(this.files);this.value=\'\'">'+
       '<textarea id="ch-input" rows="1" placeholder="Сообщение… (Enter — отправить, Shift+Enter — новая строка)" onkeydown="chKey(event)" oninput="chGrow(this)" onpaste="chPaste(event)"></textarea>'+
       '<button class="btn btn-primary btn-sm" id="ch-send" onclick="chSend()">➤</button></div></div>';
@@ -53213,12 +53379,12 @@ function chMsgHtml(room, m, prev){
   if(m.reply_to){ const r=(CH.msgs[m.room_id]||[]).find(x=>x.id===m.reply_to);
     reply='<div class="ch-quote" onclick="chJump('+m.reply_to+')">'+(r?'<b>'+chE(r.author_name||chName(r.author))+'</b> '+(r.deleted?'<i>удалено</i>':chE(String(r.body||'').slice(0,120)||'📎 файл')):'↩ ответ на сообщение')+'</div>'; }
   const u=chRoleOf(m.author)||{};
-  const body=m.deleted?'<i class="ch-dim">Сообщение удалено</i>':(reply+(m.body?'<div class="ch-text">'+chRich(m.body)+'</div>':'')+chFilesHtml(m));
+  const body=m.deleted?'<i class="ch-dim">Сообщение удалено</i>':(reply+(m.kind==='task'&&typeof zdCard==='function'?zdCard(m):(m.body?'<div class="ch-text'+(m.kind==='task_report'?' zd-rep':'')+'">'+chRich(m.body)+'</div>':''))+chFilesHtml(m));
   const acts=m.deleted?'':'<div class="ch-acts">'+
     '<a title="Ответить" onclick="chReply('+m.id+')">↩</a>'+
     (m.body?'<a title="Копировать текст" onclick="chCopy('+m.id+')">⧉</a>':'')+
-    (mine?'<a title="Исправить" onclick="chEdit('+m.id+')">✎</a>':'')+
-    ((mine||me==='director')?'<a title="Удалить" onclick="chDelete('+m.id+')">🗑</a>':'')+'</div>';
+    (mine&&(!m.kind||m.kind==='text')?'<a title="Исправить" onclick="chEdit('+m.id+')">✎</a>':'')+
+    (((mine&&(!m.kind||m.kind==='text'))||me==='director')?'<a title="Удалить" onclick="chDelete('+m.id+')">🗑</a>':'')+'</div>';
   return '<div class="ch-msg'+(mine?' mine':'')+(head?' head':'')+(CH.jump===m.id?' ch-hit':'')+'" id="ch-m-'+m.id+'">'+
     '<div class="ch-bub">'+(head&&!mine&&room.kind!=='direct'?'<div class="ch-auth" style="color:'+chE(u.color||'var(--accent)')+'">'+chE(m.author_name||chName(m.author))+'</div>':'')+
     body+'<div class="ch-meta">'+(m.edited_at&&!m.deleted?'изм. ':'')+chTime(m.created_at)+chReadMark(room,m)+'</div>'+acts+'</div></div>';
@@ -53417,5 +53583,391 @@ function chAskNotify(){
 function chEnableNotify(){ try{ Notification.requestPermission().then(()=>chAskNotify()); }catch(e){} }
 </script>
 
+<style>
+/* ── Задания в чате ── */
+.zd-only{display:none!important}
+body.zd-can .zd-only{display:inline-flex!important}
+.zd-card{min-width:240px;border-left:3px solid var(--accent);padding:2px 0 2px 8px;margin:2px 0}
+.zd-card.zd-done{border-left-color:var(--green)} .zd-card.zd-cancelled{border-left-color:var(--text3);opacity:.75} .zd-card.zd-work{border-left-color:var(--amber)}
+.zd-h{font-weight:700;margin-bottom:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.zd-r{display:flex;gap:8px;font-size:12px;line-height:1.5} .zd-r span{color:var(--text3);min-width:86px} .zd-r b{font-weight:600}
+.zd-bar{height:5px;background:var(--bg3);border-radius:3px;margin:3px 0 4px;overflow:hidden} .zd-bar i{display:block;height:100%;background:var(--green)}
+.zd-note{font-size:12px;margin-top:4px;padding:4px 6px;background:var(--bg3);border-radius:6px}
+.zd-foot{font-size:11px;margin-top:4px}
+.zd-btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.zd-form label{display:block;font-size:12px;color:var(--text3);margin-bottom:8px}
+.zd-form input,.zd-form select,.zd-form textarea{display:block;width:100%;margin-top:3px;font-size:14px;box-sizing:border-box}
+.zd-list{flex:1;overflow:auto;padding:10px 14px}
+.zd-filt{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+.zd-filt input{flex:1;min-width:160px;font-size:13px}
+.zd-tw{overflow:auto}
+.zd-t{width:100%;border-collapse:collapse;font-size:12px}
+.zd-t th{text-align:left;color:var(--text3);font-weight:600;padding:6px;border-bottom:1px solid var(--border);white-space:nowrap;position:sticky;top:0;background:var(--bg)}
+.zd-t td{padding:6px;border-bottom:1px solid var(--border);vertical-align:top}
+.zd-t tbody tr{cursor:pointer} .zd-t tbody tr:hover{background:var(--bg2)}
+.zd-sidebtn{position:relative}
+.zd-sidebtn .ch-unread{position:absolute;top:-6px;right:-6px}
+@media (max-width:760px){ .zd-t th:nth-child(1),.zd-t td:nth-child(1),.zd-t th:nth-child(6),.zd-t td:nth-child(6){display:none} }
+.badge-gray{background:rgba(140,140,140,.12);color:var(--text3)}
+</style>
+<script>
+
+// ════════════════════════════════════════════════════════════════════════════
+// ЗАДАНИЯ РАБОТНИКАМ ЧЕРЕЗ ЧАТ
+// Начальник цеха / бригадир выдаёт задание (заказ, товар, этап, количество, исполнитель):
+//   кнопка 📋 в чате, «📋 Задание» в карточке заказа и на этапе в рабочем листе.
+// Работник видит карточку задания в чате, жмёт «✍ Сделано» и пишет количество.
+// Все задания — в таблице «📋 Задания» (кнопка слева в чате).
+// Отмеченное количество пока НЕ попадает в выработку и зарплату (рабочий лист не меняется).
+// ════════════════════════════════════════════════════════════════════════════
+const ZD={ok:null, can:false, tasks:{}, maxRev:0, loaded:false, view:null, f:{who:'mine', st:'open', q:''}, user:''};
+function zdNorm(t){ ['id','room_id','msg_id','rev'].forEach(k=>{ if(t[k]!=null) t[k]=+t[k]; }); t.qty=+t.qty||0; t.done_qty=+t.done_qty||0; return t; }
+const ZD_ST={new:['Новое','badge-blue'], work:['В работе','badge-amber'], done:['Выполнено','badge-green'], cancelled:['Отменено','badge-gray']};
+
+function zdNum(n){ n=+n||0; return (Math.round(n*1000)/1000).toLocaleString('ru-RU'); }
+function zdDate(d){ return d?String(d).slice(0,10).split('-').reverse().join('.'):''; }
+function zdToday(){ const t=new Date(); return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0'); }
+function zdLate(t){ return t.due_date && t.status!=='done' && t.status!=='cancelled' && String(t.due_date)<zdToday(); }
+function zdOpen(t){ return t.status==='new' || t.status==='work'; }
+function zdMine(t){ return t.worker_login && t.worker_login===chMe(); }
+function zdCanReport(t){ const me=chMe(); return zdOpen(t)||t.status==='done' ? (zdMine(t) || t.assigned_by===me || me==='director' || ZD.can) : false; }
+function zdCanCancel(t){ const me=chMe(); return t.assigned_by===me || me==='director'; }
+function zdMyOpenCount(){ return Object.values(ZD.tasks).filter(t=>zdMine(t) && zdOpen(t)).length; }
+
+// ── Загрузка ────────────────────────────────────────────────────────────────
+async function zdInit(){
+  if(ZD.user===chMe() && ZD.ok!==null) return;
+  ZD.user=chMe(); ZD.ok=null; ZD.can=false; ZD.tasks={}; ZD.maxRev=0; ZD.loaded=false;
+  try{ ZD.can=!!(await chRpc('chat_task_can_assign')); ZD.ok=true; }
+  catch(e){ if(e.message==='__notable__'){ ZD.ok=false; } }
+  document.body.classList.toggle('zd-can', !!(ZD.ok && ZD.can));
+  if(ZD.ok) await zdPoll();
+}
+async function zdPoll(){
+  if(ZD.ok!==true) return false;
+  try{
+    const rows=await chReq('chat_tasks?select=*&rev=gt.'+ZD.maxRev+'&order=rev.asc&limit=500')||[];
+    rows.forEach(t=>{ zdNorm(t); ZD.tasks[t.id]=t; if(t.rev>ZD.maxRev) ZD.maxRev=t.rev; });
+    ZD.loaded=true;
+    if(rows.length){
+      zdBadge();
+      if(CH.active){
+        if(ZD.view) zdRenderList();
+        else if(CH.cur && rows.some(t=>t.room_id===+CH.cur)) chRenderMsgs(true);
+      }
+    }
+    if(rows.length>=500) return zdPoll();
+    return rows.length>0;
+  }catch(e){ if(e.message==='__notable__') ZD.ok=false; return false; }
+}
+function zdBadge(){
+  const n=zdMyOpenCount();
+  const b=document.getElementById('zd-side-badge'); if(b){ b.textContent=n; b.style.display=n?'':'none'; }
+}
+function zdKeep(t){ if(t && t.id){ zdNorm(t); ZD.tasks[t.id]=t; if(t.rev>ZD.maxRev) ZD.maxRev=t.rev; zdBadge(); } }
+
+// Подключение к чату: опрос заданий вместе с сообщениями
+(function(){
+  const _poll=chPoll;
+  chPoll=async function(){ await _poll(); try{ if(chAllowed() && window._erpToken){ await zdInit(); await zdPoll(); } }catch(e){} };
+  const _stop=chStop;
+  chStop=function(){ _stop(); ZD.user=''; ZD.ok=null; ZD.can=false; ZD.tasks={}; ZD.view=null; document.body.classList.remove('zd-can'); };
+  const _show=chOnShow;
+  chOnShow=async function(){ await _show(); try{ await zdInit(); zdBadge(); if(ZD.view) zdRenderList(); }catch(e){} };
+  const _open=chOpenRoom;
+  chOpenRoom=async function(id, msgId){ ZD.view=null; return _open(id, msgId); };
+})();
+
+// ── Карточка задания в переписке ────────────────────────────────────────────
+function zdCard(m){
+  const t=ZD.tasks[m.task_id];
+  if(!t) return '<div class="ch-text">'+chRich(m.body)+'</div>';
+  const st=ZD_ST[t.status]||[t.status,'badge-gray'];
+  const pct=Math.min(100, t.qty>0 ? Math.round((+t.done_qty||0)/t.qty*100) : 0);
+  const row=(k,v)=>v?'<div class="zd-r"><span>'+k+'</span><b>'+v+'</b></div>':'';
+  const ord=t.order_num?(chOrderExists(t.order_num)?'<a class="ch-ord" onclick="chOpenOrder(\''+chE(t.order_num).replace(/'/g,'')+'\')">'+chE(t.order_num)+'</a>':chE(t.order_num)):'';
+  let btn='';
+  if(zdMine(t) && t.status==='new') btn+='<button class="btn btn-ghost btn-sm" onclick="zdStatus('+t.id+',\'work\')">▶ Взял в работу</button>';
+  if(zdCanReport(t) && t.status!=='cancelled') btn+='<button class="btn btn-primary btn-sm" onclick="zdReportDlg('+t.id+')">✍ Сделано…</button>';
+  if(zdCanCancel(t)) btn+= t.status==='cancelled'
+    ? '<button class="btn btn-ghost btn-sm" onclick="zdStatus('+t.id+',\'new\')">↺ Вернуть</button>'
+    : (t.status!=='done'?'<button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="zdStatus('+t.id+',\'cancelled\')">Отменить</button>':'');
+  return '<div class="zd-card zd-'+t.status+'">'+
+    '<div class="zd-h">📋 Задание <span class="badge '+st[1]+'">'+st[0]+'</span>'+(zdLate(t)?' <span class="badge badge-red">просрочено</span>':'')+'</div>'+
+    row('Исполнитель', chE(t.worker_name)+(t.worker_login?'':' <span class="ch-dim" title="У сотрудника нет входа в ERP — отмечает выдавший">(без входа)</span>'))+
+    row('Заказ', ord)+row('Товар', chE(t.item_name||''))+row('Этап', chE(t.stage||''))+
+    '<div class="zd-r"><span>Сделано</span><b>'+zdNum(t.done_qty)+' из '+zdNum(t.qty)+' '+chE(t.unit)+'</b></div>'+
+    '<div class="zd-bar"><i style="width:'+pct+'%"></i></div>'+
+    row('Срок', t.due_date?zdDate(t.due_date):'')+
+    (t.note?'<div class="zd-note">'+chRich(t.note)+'</div>':'')+
+    '<div class="zd-foot ch-dim">Выдал: '+chE(t.assigned_by_name||chName(t.assigned_by))+'</div>'+
+    (btn?'<div class="zd-btns">'+btn+'</div>':'')+
+  '</div>';
+}
+function zdComposeBtn(){
+  return '<button class="btn btn-ghost btn-sm zd-only" title="Выдать задание работнику" onclick="zdNew({room:CH.cur})">📋</button>';
+}
+
+// ── Отметить сделанное ──────────────────────────────────────────────────────
+function zdReportDlg(id){
+  const t=ZD.tasks[id]; if(!t) return;
+  const left=Math.max(0, (+t.qty||0)-(+t.done_qty||0));
+  const forWho=zdMine(t)?'':'<div class="ch-dim" style="font-size:12px;margin-bottom:8px">Вы отмечаете за исполнителя: <b>'+chE(t.worker_name)+'</b>.</div>';
+  chDlg('<div class="modal-header"><div class="modal-title">✍ Сколько сделано</div><button class="modal-close" onclick="chCloseDlg()">✕</button></div>'+
+    '<div style="font-size:13px;margin-bottom:8px">'+chE([t.order_num, t.item_name, t.stage].filter(Boolean).join(' · ')||'Задание')+
+      '<br><span class="ch-dim">Уже сделано '+zdNum(t.done_qty)+' из '+zdNum(t.qty)+' '+chE(t.unit)+'</span></div>'+forWho+
+    '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input id="zd-rq" type="number" step="any" inputmode="decimal" value="'+(left||'')+'" style="width:120px;font-size:16px"> <span>'+chE(t.unit)+'</span>'+
+      (left?'<button class="btn btn-ghost btn-sm" onclick="document.getElementById(\'zd-rq\').value=\''+left+'\'">Всё ('+zdNum(left)+')</button>':'')+'</div>'+
+    '<input id="zd-rn" placeholder="Комментарий (необязательно)" style="width:100%;font-size:13px;margin-bottom:6px">'+
+    '<div class="ch-dim" style="font-size:11px;margin-bottom:10px">Ошиблись? Введите число со знаком минус, например −2, — сделанное уменьшится.</div>'+
+    '<div style="text-align:right"><button class="btn btn-primary btn-sm" id="zd-rbtn" onclick="zdReport('+id+')">Отметить</button></div>');
+  setTimeout(()=>{ const i=document.getElementById('zd-rq'); if(i){ i.focus(); i.select(); i.onkeydown=e=>{ if(e.key==='Enter') zdReport(id); }; } },50);
+}
+async function zdReport(id){
+  const q=parseFloat(String((document.getElementById('zd-rq')||{}).value||'').replace(',','.').replace('−','-'));
+  const note=(document.getElementById('zd-rn')||{}).value||'';
+  if(!q){ chToast('Укажите количество',1); return; }
+  const b=document.getElementById('zd-rbtn'); if(b) b.disabled=true;
+  try{
+    const t=await chRpc('chat_task_report',{p_task:id, p_qty:q, p_note:note||null});
+    zdKeep(t); chCloseDlg(); chToast(q>0?'Отмечено: '+zdNum(q)+' '+(t.unit||''):'Исправлено');
+    await zdAfterChange(t);
+  }catch(e){ chToast(e.message,1); if(b) b.disabled=false; }
+}
+async function zdStatus(id, st){
+  const t0=ZD.tasks[id]; if(!t0) return;
+  if(st==='cancelled' && !confirm('Отменить задание для «'+t0.worker_name+'»?')) return;
+  try{ const t=await chRpc('chat_task_status',{p_task:id, p_status:st}); zdKeep(t); await zdAfterChange(t); }
+  catch(e){ chToast(e.message,1); }
+}
+async function zdAfterChange(t){
+  try{ await chPoll(); }catch(e){}
+  if(CH.active){ if(ZD.view) zdRenderList(); else if(+CH.cur===t.room_id) chRenderMsgs(true); }
+}
+
+// ── Выдать задание ──────────────────────────────────────────────────────────
+// pre: {room, order, itemIdx, stage, qty, unit, worker}
+function zdWorkers(){
+  const map=new Map();
+  try{ (employeesData||[]).forEach(e=>{ if(!e||!e.name) return; if(e.status==='fired'||e.fired_date) return;
+    map.set(e.name.trim().toLowerCase(), {name:e.name.trim(), pos:e.pos||'', login:''}); }); }catch(e){}
+  chPeople().forEach(p=>{ const k=p.name.trim().toLowerCase(); const ex=map.get(k)||zdFindByShort(map,k);
+    if(ex){ ex.login=p.login; if(!ex.pos) ex.pos=p.label; } else map.set(k,{name:p.name, pos:p.label, login:p.login}); });
+  return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+}
+function zdFindByShort(map, k){ const two=k.split(/\s+/).slice(0,2).join(' '); if(two.split(' ').length<2) return null;
+  for(const v of map.values()){ if(v.name.toLowerCase().split(/\s+/).slice(0,2).join(' ')===two && !v.login) return v; } return null; }
+function zdWorkerByName(n){ n=String(n||'').trim().toLowerCase(); return zdWorkers().find(w=>w.name.toLowerCase()===n)||null; }
+function zdOrders(){
+  try{ return (ordersData||[]).filter(o=>o && o.num).slice().reverse().slice(0,1500); }catch(e){ return []; }
+}
+function zdOrderOf(num){ try{ return (ordersData||[]).find(o=>String(o.num).toUpperCase()===String(num||'').trim().toUpperCase())||null; }catch(e){ return null; } }
+function zdStagesOf(num, idx){
+  const out=[]; try{ const p=prodProgress[itemKeyOf(num, idx)]; (p&&p.stages||[]).forEach(s=>{ if(s.stage && out.indexOf(s.stage)<0) out.push(s.stage); }); }catch(e){}
+  return out;
+}
+function zdAllStages(){ try{ return PROD_STAGE_NAMES(); }catch(e){ return []; } }
+function zdRoomsForTask(){ return CH.rooms.filter(r=>r.kind!=='direct'); }
+
+async function zdNew(pre){
+  pre=pre||{};
+  if(!chAllowed()){ chToast('Чат вам не открыт',1); return; }
+  if(ZD.ok===null){ try{ await chLoadRooms(); await zdInit(); }catch(e){} }
+  if(ZD.ok===false){ chToast('Задания ещё не включены в базе (папка zadaniya-v-chate)',1); return; }
+  if(!ZD.can){ chToast('Выдавать задания могут директор, начальник цеха и бригадиры. Директор может отметить вам «Бригады: править и закрывать».',1); return; }
+  if(!CH.rooms.length){ try{ await chLoadRooms(); }catch(e){} }
+  const o=pre.order?zdOrderOf(pre.order):null;
+  const ws=zdWorkers();
+  const rooms=zdRoomsForTask();
+  const curRoom=CH.rooms.find(r=>r.id===pre.room);
+  const defRoom=(curRoom && curRoom.kind!=='direct')?curRoom.id:((rooms.find(r=>r.kind==='general')||rooms[0]||{}).id||'');
+  // если открыта личная переписка — исполнитель по умолчанию её собеседник
+  let w=pre.worker||'';
+  if(!w && curRoom && curRoom.kind==='direct'){ const ol=chOther(curRoom); if(ol) w=chName(ol); }
+  ZD.form={defRoom};
+  chDlg('<div class="modal-header"><div class="modal-title">📋 Новое задание</div><button class="modal-close" onclick="chCloseDlg()">✕</button></div>'+
+    '<div class="zd-form">'+
+    '<label>Заказ<input id="zd-o" list="zd-ol" value="'+chE(o?o.num:(pre.order||''))+'" placeholder="Номер заказа (можно не указывать)" oninput="zdFillItems()" onchange="zdFillItems()"></label>'+
+    '<datalist id="zd-ol">'+zdOrders().map(x=>'<option value="'+chE(x.num)+'">'+chE((typeof resolveCustomerName==='function'?resolveCustomerName(x):(x.client||''))||'')+'</option>').join('')+'</datalist>'+
+    '<label>Товар<select id="zd-i" onchange="zdItemPicked()"></select><input id="zd-in" placeholder="Что делать (если без заказа)" style="display:none;margin-top:4px"></label>'+
+    '<label>Этап<input id="zd-s" list="zd-sl" value="'+chE(pre.stage||'')+'" placeholder="Например: Сборка, Покраска"></label><datalist id="zd-sl"></datalist>'+
+    '<div style="display:flex;gap:8px"><label style="flex:1">Количество<input id="zd-q" type="number" step="any" inputmode="decimal" value="'+chE(pre.qty||'')+'"></label>'+
+      '<label style="width:90px">Ед.<input id="zd-u" value="'+chE(pre.unit||'шт')+'"></label>'+
+      '<label style="width:150px">Срок<input id="zd-d" type="date" value="'+chE(pre.due||'')+'"></label></div>'+
+    '<label>Исполнитель<input id="zd-w" list="zd-wl" value="'+chE(w)+'" placeholder="ФИО сотрудника" oninput="zdWorkerHint()" onchange="zdWorkerHint()"></label>'+
+    '<datalist id="zd-wl">'+ws.map(x=>'<option value="'+chE(x.name)+'">'+chE((x.pos||'')+(x.login?' · есть вход':''))+'</option>').join('')+'</datalist>'+
+    '<div id="zd-wh" class="ch-dim" style="font-size:12px;margin:-4px 0 6px"></div>'+
+    '<label>Куда отправить<select id="zd-r"></select></label>'+
+    '<label>Комментарий<textarea id="zd-n" rows="2" placeholder="Например: сначала фасады, кромка белая"></textarea></label>'+
+    '</div>'+
+    '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap">'+
+      '<button class="btn btn-ghost btn-sm" onclick="zdCreate(true)" title="Выдать и сразу выдать следующее по этому же товару">Выдать и ещё</button>'+
+      '<button class="btn btn-primary btn-sm" id="zd-cbtn" onclick="zdCreate(false)">Выдать задание</button></div>');
+  zdFillItems(pre.itemIdx);
+  zdWorkerHint();
+  setTimeout(()=>{ const f=document.getElementById(o?(w?'zd-q':'zd-w'):'zd-o'); if(f) f.focus(); },60);
+}
+function zdFillItems(sel){
+  const o=zdOrderOf((document.getElementById('zd-o')||{}).value);
+  const s=document.getElementById('zd-i'), free=document.getElementById('zd-in'); if(!s) return;
+  if(o && (o.items||[]).length){
+    s.style.display=''; free.style.display='none';
+    s.innerHTML='<option value="">— весь заказ —</option>'+(o.items||[]).map((it,i)=>'<option value="'+i+'">№'+(i+1)+' · '+chE(it.name||'')+' · '+zdNum(it.qty||1)+' '+chE(it.unit||'шт')+'</option>').join('');
+    if(sel!==undefined && sel!==null && sel!=='') s.value=String(sel);
+  } else { s.style.display='none'; s.innerHTML=''; free.style.display=''; }
+  zdItemPicked(true);
+}
+function zdItemPicked(keep){
+  const o=zdOrderOf((document.getElementById('zd-o')||{}).value);
+  const s=document.getElementById('zd-i'); const idx=s&&s.value!==''?+s.value:null;
+  const dl=document.getElementById('zd-sl');
+  const own=(o&&idx!==null)?zdStagesOf(o.num, idx):[];
+  if(dl) dl.innerHTML=[...new Set([...own, ...zdAllStages()])].map(x=>'<option value="'+chE(x)+'">').join('');
+  const q=document.getElementById('zd-q');
+  if(o && idx!==null && q && (!keep || !q.value)){ const it=o.items[idx]||{}; q.value=it.qty||1; const u=document.getElementById('zd-u'); if(u) u.value=it.unit||'шт'; }
+}
+function zdWorkerHint(){
+  const w=zdWorkerByName((document.getElementById('zd-w')||{}).value);
+  const h=document.getElementById('zd-wh'), r=document.getElementById('zd-r'); if(!h||!r) return;
+  const keep=r.value;
+  const rooms=zdRoomsForTask();
+  let opts='';
+  if(w && w.login && w.login!==chMe()) opts+='<option value="direct">Лично: '+chE(w.name)+'</option>';
+  opts+=rooms.map(x=>'<option value="'+x.id+'">'+(x.kind==='general'?'💬 ':'👥 ')+chE(chRoomTitle(x))+'</option>').join('');
+  r.innerHTML=opts;
+  const has=v=>[...r.options].some(op=>op.value===v);
+  if(r.dataset.touched && has(keep)) r.value=keep;
+  else if(w && w.login && w.login!==chMe()) r.value='direct';
+  else if(ZD.form && ZD.form.defRoom && has(String(ZD.form.defRoom))) r.value=String(ZD.form.defRoom);
+  r.onchange=()=>{ r.dataset.touched='1'; };
+  h.innerHTML = !String((document.getElementById('zd-w')||{}).value||'').trim() ? ''
+    : (w && w.login) ? '✓ Есть вход в ERP — задание придёт в личный чат, сделанное отметит сам.'
+    : 'Нет входа в ERP — задание уйдёт в выбранную группу, сделанное отметите вы или бригадир.';
+}
+async function zdCreate(more){
+  const g=id=>document.getElementById(id);
+  const onum=(g('zd-o').value||'').trim(); const o=onum?zdOrderOf(onum):null;
+  const idx=(g('zd-i')&&g('zd-i').style.display!=='none'&&g('zd-i').value!=='')?+g('zd-i').value:null;
+  const item=o&&idx!==null?(o.items[idx]||{}):null;
+  const wname=(g('zd-w').value||'').trim(); const w=zdWorkerByName(wname);
+  const qty=parseFloat(String(g('zd-q').value||'').replace(',','.'));
+  const rv=g('zd-r').value;
+  if(onum && !o && !confirm('Заказ «'+onum+'» не найден среди загруженных. Выдать задание с этим номером?')) return;
+  if(!wname){ chToast('Выберите исполнителя',1); g('zd-w').focus(); return; }
+  if(!(qty>0)){ chToast('Укажите количество',1); g('zd-q').focus(); return; }
+  if(!rv){ chToast('Выберите, куда отправить задание',1); return; }
+  const p={worker_name:w?w.name:wname, worker_login:(rv==='direct'&&w)?w.login:(w&&w.login||null),
+    room_id:rv==='direct'?null:+rv, order_num:o?o.num:(onum||null), item_key:(o&&idx!==null)?itemKeyOf(o.num,idx):null,
+    item_name:item?item.name:((g('zd-in')&&g('zd-in').value)||null), stage:(g('zd-s').value||'').trim()||null,
+    qty, unit:(g('zd-u').value||'шт').trim(), due_date:g('zd-d').value||null, note:(g('zd-n').value||'').trim()||null};
+  const b=g('zd-cbtn'); if(b) b.disabled=true;
+  try{
+    const t=await chRpc('chat_task_create',{p});
+    zdKeep(t);
+    chToast('Задание выдано: '+t.worker_name);
+    try{ await chLoadRooms(); await chPoll(); }catch(e){}
+    if(more){ g('zd-w').value=''; g('zd-n').value=''; zdWorkerHint(); g('zd-w').focus(); if(b) b.disabled=false; return; }
+    chCloseDlg();
+    if(CH.active){ if(ZD.view) zdRenderList(); else if(+CH.cur===t.room_id) chRenderMsgs(false); else chRenderRooms(); }
+  }catch(e){ chToast(e.message==='__notable__'?'Задания ещё не включены в базе':e.message,1); if(b) b.disabled=false; }
+}
+// Из карточки заказа
+function zdFromOrder(){
+  const num=window._editingOrderNum||(typeof editingOrderNum!=='undefined'?editingOrderNum:null);
+  if(!num){ chToast('Сначала сохраните заказ',1); return; }
+  zdNew({order:num});
+}
+// Из рабочего листа: этап товара
+function zdFromStage(idx){
+  try{
+    const key=_pwbCurrentItemKey; const row=prodWbRows.find(r=>r.itemKey===key);
+    const s=(prodProgress[key]&&prodProgress[key].stages||[])[idx]||{};
+    const o=zdOrderOf(row.orderNum); const it=o?(o.items[row.itemIdx]||{}):{};
+    const as=(s.assignees||[]);
+    zdNew({order:row.orderNum, itemIdx:row.itemIdx, stage:s.stage||'', qty:s.qty||it.qty||1, unit:it.unit||'шт', worker:as.length===1?as[0].name:''});
+  }catch(e){ chToast('Не удалось открыть этап: '+e.message,1); }
+}
+
+// ── Таблица «Задания» ───────────────────────────────────────────────────────
+async function zdShowList(){
+  if(!chAllowed()) return;
+  if(ZD.ok===null){ try{ await zdInit(); }catch(e){} }
+  ZD.view='list';
+  const wrap=document.getElementById('ch-wrap'); if(wrap) wrap.classList.add('ch-open');
+  CH.cur=null; chRenderRooms();
+  zdRenderList();
+}
+function zdSet(k,v){ ZD.f[k]=v; zdRenderList(); }
+function zdFiltered(){
+  const me=chMe(), f=ZD.f, q=String(f.q||'').trim().toLowerCase();
+  return Object.values(ZD.tasks).filter(t=>{
+    if(f.who==='mine' && !(t.worker_login===me)) return false;
+    if(f.who==='given' && t.assigned_by!==me) return false;
+    if(f.st==='open' && !zdOpen(t)) return false;
+    if(f.st==='late' && !zdLate(t)) return false;
+    if(f.st==='done' && t.status!=='done') return false;
+    if(f.st==='cancelled' && t.status!=='cancelled') return false;
+    if(q && [t.order_num,t.item_name,t.stage,t.worker_name,t.assigned_by_name,t.note].join(' ').toLowerCase().indexOf(q)<0) return false;
+    return true;
+  }).sort((a,b)=>{ const la=zdLate(a)?0:1, lb=zdLate(b)?0:1; if(la!==lb) return la-lb;
+    const oa=zdOpen(a)?0:1, ob=zdOpen(b)?0:1; if(oa!==ob) return oa-ob; return b.id-a.id; });
+}
+function zdRenderList(){
+  const main=document.getElementById('ch-main'); if(!main || ZD.view!=='list') return;
+  if(ZD.ok===false){ main.innerHTML='<div class="ch-head"><button class="btn btn-ghost btn-sm ch-back" onclick="chBack()">←</button><div class="ch-head-t">📋 Задания</div></div><div class="ch-empty"><b>Задания ещё не включены в базе.</b><br>Нужно выполнить скрипт включения (папка zadaniya-v-chate).</div>'; return; }
+  const f=ZD.f, me=chMe();
+  const qi=document.getElementById('zd-lq'); const hadFocus=qi&&document.activeElement===qi; const caret=qi?qi.selectionStart:0;
+  const list=zdFiltered();
+  const chip=(k,v,l)=>'<button class="btn btn-sm '+(f[k]===v?'btn-primary':'btn-ghost')+'" onclick="zdSet(\''+k+'\',\''+v+'\')">'+l+'</button>';
+  const who=chip('who','mine','Мои')+(ZD.can?chip('who','given','Выданные мной'):'')+chip('who','all','Все, что вижу');
+  const sts=chip('st','open','Открытые')+chip('st','late','Просроченные')+chip('st','done','Выполненные')+chip('st','cancelled','Отменённые')+chip('st','all','Все');
+  const rows=list.map(t=>{
+    const st=ZD_ST[t.status]||[t.status,'badge-gray'];
+    let act='';
+    if(zdMine(t) && t.status==='new') act+='<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();zdStatus('+t.id+',\'work\')" title="Взял в работу">▶</button>';
+    if(zdCanReport(t) && t.status!=='cancelled') act+='<button class="btn btn-primary btn-sm" onclick="event.stopPropagation();zdReportDlg('+t.id+')">✍ Сделано</button>';
+    return '<tr onclick="zdGoto('+t.id+')" title="Открыть задание в переписке">'+
+      '<td>'+zdDate(t.created_at)+'</td>'+
+      '<td>'+chE(t.order_num||'')+'</td>'+
+      '<td>'+chE(t.item_name||'')+(t.stage?'<div class="ch-dim">'+chE(t.stage)+'</div>':'')+'</td>'+
+      '<td style="text-align:right;white-space:nowrap"><b>'+zdNum(t.done_qty)+'</b> / '+zdNum(t.qty)+' '+chE(t.unit)+'</td>'+
+      '<td>'+chE(t.worker_name)+'</td>'+
+      '<td>'+chE((t.assigned_by_name||chName(t.assigned_by)).split(' ').slice(0,2).join(' '))+'</td>'+
+      '<td'+(zdLate(t)?' style="color:var(--red);font-weight:600"':'')+'>'+zdDate(t.due_date)+'</td>'+
+      '<td><span class="badge '+st[1]+'">'+st[0]+'</span></td>'+
+      '<td style="white-space:nowrap">'+act+'</td></tr>';
+  }).join('');
+  const sum=list.reduce((s,t)=>{ s.q+=+t.qty||0; s.d+=+t.done_qty||0; return s; },{q:0,d:0});
+  main.innerHTML='<div class="ch-head"><button class="btn btn-ghost btn-sm ch-back" onclick="chBack()">←</button>'+
+    '<div style="flex:1"><div class="ch-head-t">📋 Задания</div><div class="ch-head-s">Нажмите на строку, чтобы открыть задание в переписке</div></div>'+
+    '<button class="btn btn-primary btn-sm zd-only" onclick="zdNew({})">＋ Выдать задание</button></div>'+
+    '<div class="zd-list">'+
+    '<div class="zd-filt">'+who+'</div><div class="zd-filt">'+sts+
+      '<input id="zd-lq" type="search" placeholder="Заказ, товар, этап, ФИО…" value="'+chE(f.q)+'" oninput="ZD.f.q=this.value;zdRenderList()"></div>'+
+    (!ZD.loaded?'<div class="ch-empty">Загрузка…</div>':
+     list.length?'<div class="zd-tw"><table class="zd-t"><thead><tr><th>Выдано</th><th>Заказ</th><th>Товар / этап</th><th style="text-align:right">Сделано</th><th>Исполнитель</th><th>Выдал</th><th>Срок</th><th>Состояние</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+       '<div class="ch-dim" style="font-size:12px;margin-top:6px">Заданий: '+list.length+' · сделано '+zdNum(sum.d)+' из '+zdNum(sum.q)+'</div>'
+     :'<div class="ch-empty">'+(f.who==='mine'?'Открытых заданий на вас нет.':'Заданий нет.')+'</div>')+
+    '</div>';
+  if(hadFocus){ const n=document.getElementById('zd-lq'); if(n){ n.focus(); try{ n.setSelectionRange(caret,caret); }catch(e){} } }
+}
+function zdGoto(id){ const t=ZD.tasks[id]; if(!t) return; ZD.view=null; chOpenRoom(t.room_id, t.msg_id||undefined); }
+
+// Если задания ещё не включены в базе, у сообщений нет полей kind/task_id — чат работает по-старому
+(function(){
+  const _req=chReq;
+  chReq=async function(path, method, body, prefer){
+    try{ return await _req(path, method, body, prefer); }
+    catch(e){
+      if(String(path).indexOf(',kind,task_id')>=0 && /(kind|task_id)/.test(e.message||'') && /(does not exist|не существует)/i.test(e.message||'')){
+        CH_COLS='id,room_id,author,author_name,body,files,reply_to,created_at,edited_at,deleted,rev';
+        return _req(String(path).split(',kind,task_id').join(''), method, body, prefer);
+      }
+      throw e;
+    }
+  };
+})();
+
+</script>
 </body>
 </html>
