@@ -54461,13 +54461,19 @@ function ostBuild(){
     if(sp && sp.length){
       var s=sp.reduce(function(a,p){ return a+(+p.amount||0); },0);
       var k=(s>(+t.amount||0)+0.5 && s>0)?(+t.amount||0)/s:1;
-      if(k<1) issues.push({kind:'split', text:'Поступление '+ostRu(ostIso(t.date))+' на '+ostFmt(t.amount)+' ₸ ('+ostEsc(t.counterparty||'')+') разнесено по заказам на '+ostFmt(s)+' ₸ — больше самой суммы. В отчёте взято не больше суммы поступления.', orders:sp.map(function(p){return p.order_num;})});
-      sp.forEach(function(p){ var n=resolve(p.order_num); if(n) paid[n]=(paid[n]||0)+(+p.amount||0)*k; else unresolved[p.order_num]=(unresolved[p.order_num]||0)+(+p.amount||0)*k; });
+      if(k<1) issues.push({kind:'split', text:'Поступление на '+ostFmt(t.amount)+' ₸ разнесено по заказам ('+sp.map(function(p){ var n=resolve(p.order_num); return (n?ostOrderLink(n):'«'+ostEsc(p.order_num)+'»')+' — '+ostFmt(p.amount); }).join(', ')+') на '+ostFmt(s)+' ₸, больше самой суммы. В отчёте взято не больше суммы поступления.'+ostTxWhere(t)});
+      sp.forEach(function(p){ var n=resolve(p.order_num); if(n) paid[n]=(paid[n]||0)+(+p.amount||0)*k; else { var key=(t.sbId||t.id)+'|'+p.order_num; if(!unresolved[key]) unresolved[key]={num:p.order_num, amount:0, tx:t}; unresolved[key].amount+=(+p.amount||0)*k; } });
     } else if(t.orderNum){
       var n=resolve(t.orderNum); if(n) paid[n]=(paid[n]||0)+(+t.amount||0);
     }
   });
-  Object.keys(unresolved).forEach(function(n){ issues.push({kind:'unres', text:'Оплата '+ostFmt(unresolved[n])+' ₸ разнесена на номер «'+ostEsc(n)+'», такого заказа нет (или номер подходит к нескольким заказам).'}); });
+  Object.keys(unresolved).forEach(function(key){
+    var u=unresolved[key], n=String(u.num||'').trim();
+    var many=shortMap[n]&&shortMap[n].length>1;
+    var base=n.replace(/[-\/.]\d+$/,''), cand=(base!==n && shortMap[base])?shortMap[base]:(many?shortMap[n]:[]);
+    var hint=cand&&cand.length?' Похоже на '+(cand.length>1?'заказы ':'заказ ')+cand.slice(0,5).map(ostOrderLink).join(', ')+'.':'';
+    issues.push({kind:'unres', text:'Оплата '+ostFmt(u.amount)+' ₸ разнесена на номер «'+ostEsc(n)+'», '+(many?'а этот номер подходит к нескольким заказам.':'а такого заказа нет.')+hint+ostTxWhere(u.tx)});
+  });
 
   var rows={};
   orders.forEach(function(o){
@@ -54513,6 +54519,24 @@ function ostBuild(){
       actPend:b?b.pendTotal:0, hasOpening:hasOpening, stubs:stubs};
   });
   return {since:since, today:today, salons:salons, dealers:dealers, issues:issues, rows:rows};
+}
+// Где искать операцию: дата, счёт или касса, от кого, назначение и кнопка, которая открывает её карточку
+function ostAccName(id){ try{ if(typeof daAccName==='function'){ var n=daAccName(id); if(n) return n; } }catch(e){} return ''; }
+function ostAccIsCash(id,name){ try{ var a=(typeof bankAccounts!=='undefined'?bankAccounts:[]).find(function(x){return x.id===id;}); if(a) return a.type==='cash'; }catch(e){} return /касс/i.test(String(name||'')); }
+function ostTxWhere(t){
+  if(!t) return '';
+  var acc=ostAccName(t.accountId), desc=String(t.desc||'').trim();
+  var parts=[ostRu(ostIso(t.date))];
+  if(acc) parts.push(ostEsc(acc));
+  if(t.counterparty) parts.push('от '+ostEsc(t.counterparty));
+  parts.push(ostFmt(t.amount)+' ₸');
+  return '<br><span class="muted">Операция: '+parts.join(', ')+(desc?', «'+ostEsc(desc.length>90?desc.slice(0,90)+'…':desc)+'»':'')
+    +' (Деньги → '+(ostAccIsCash(t.accountId,acc)?'Касса':'Банк')+')</span> '
+    +((t.sbId||t.id)?'<button class="btn btn-ghost btn-sm" style="font-size:11px;padding:1px 8px" onclick="ostTx(\''+ostEsc(t.sbId||t.id)+'\')">Открыть операцию</button>':'');
+}
+function ostTx(id){
+  try{ if(event) event.stopPropagation(); }catch(e){}
+  if(typeof openMoneyTxModal==='function'){ try{ openMoneyTxModal(null,null,id); }catch(e){ alert('Не получилось открыть операцию'); } }
 }
 function ostChName(ch){ if(OST_SALON_NAMES[ch]) return OST_SALON_NAMES[ch]; return ostDealerName(ch); }
 
