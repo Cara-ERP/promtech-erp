@@ -4174,6 +4174,73 @@ window.onerror = function(msg, src, line, col){
     </div>
 
     <!-- MODAL: Алиас материала -->
+    <!-- Справочник контрагентов (шаг 4) -->
+    <div class="modal-overlay" id="cpModal">
+      <div class="modal" style="max-width:480px">
+        <div class="modal-header">
+          <span class="modal-title" id="cp-modal-title">Новый контрагент</span>
+          <button class="modal-close" onclick="closeModal('cpModal')">✕</button>
+        </div>
+        <div style="display:grid;gap:12px;padding:0 4px">
+          <div id="cp-note" style="font-size:12px;color:var(--text2)"></div>
+          <div class="form-row">
+            <label class="label">Название *</label>
+            <input id="cp-name" type="text" list="cp-datalist" autocomplete="off" oninput="cpCheckDup()">
+          </div>
+          <div class="form-row">
+            <label class="label">Вид</label>
+            <select id="cp-kind" style="font-size:13px">
+              <option value="supplier">Поставщик / компания</option>
+              <option value="person">Физлицо</option>
+              <option value="bank">Банк</option>
+              <option value="state">Госорган</option>
+              <option value="dealer">Дилер</option>
+              <option value="salon">Салон</option>
+              <option value="office">Офис</option>
+              <option value="own">Своя компания</option>
+              <option value="other">Прочее</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="label">БИН / ИИН (12 цифр, если известен)</label>
+            <input id="cp-bin" type="text" inputmode="numeric" maxlength="12" oninput="cpCheckDup()">
+          </div>
+          <div class="form-row" id="cp-active-row" style="display:none">
+            <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="cp-active"> Действующий</label>
+          </div>
+          <div id="cp-dup" style="font-size:12px;color:var(--amber)"></div>
+          <div id="cp-error" style="font-size:12px;color:var(--red)"></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+            <button class="btn btn-ghost" id="cp-skip-btn" onclick="cpSkip()">Сохранить без карточки</button>
+            <button class="btn btn-primary" id="cp-save-btn" onclick="cpSave()">Создать</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-overlay" id="cpDirModal">
+      <div class="modal" style="max-width:760px">
+        <div class="modal-header">
+          <span class="modal-title">📒 Справочник контрагентов</span>
+          <button class="modal-close" onclick="closeModal('cpDirModal')">✕</button>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;align-items:center">
+          <input type="search" id="cp-dir-search" placeholder="🔍 Название или БИН" style="flex:1;min-width:180px;font-size:13px" oninput="cpRenderDir()">
+          <select id="cp-dir-kind" style="font-size:13px" onchange="cpRenderDir()">
+            <option value="">Все виды</option><option value="supplier">Поставщики</option><option value="person">Физлица</option>
+            <option value="bank">Банки</option><option value="state">Госорганы</option><option value="dealer">Дилеры</option>
+            <option value="salon">Салоны</option><option value="office">Офис</option><option value="own">Своя компания</option><option value="other">Прочее</option>
+          </select>
+          <span id="cp-dir-count" style="font-size:12px;color:var(--text3)"></span>
+          <button class="btn btn-primary btn-sm" onclick="cpOpenNew('dir')">＋ Новый</button>
+        </div>
+        <div style="max-height:60vh;overflow:auto">
+          <table class="table" style="width:100%;font-size:12px">
+            <thead><tr><th>Название</th><th>Вид</th><th>БИН</th><th style="text-align:right">Написаний</th><th></th></tr></thead>
+            <tbody id="cp-dir-list"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
     <div class="modal-overlay" id="aliasModal">
       <div class="modal" style="max-width:500px">
         <div class="modal-header">
@@ -8295,7 +8362,8 @@ window.onerror = function(msg, src, line, col){
             </select>
           </div>
           <div class="form-row" id="tx-supplier-row" style="grid-column:1/-1">
-            <label class="label">Контрагент</label>
+            <label class="label" style="display:flex;justify-content:space-between;align-items:center">Контрагент
+              <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 8px;font-size:11px" onclick="cpOpenDir()" title="Справочник контрагентов">📒 Справочник</button></label>
             <select id="tx-counterparty-type" onchange="updateTxCounterpartyType()"
               style="font-size:13px;margin-bottom:6px">
               <option value="free">✏️ Ввести вручную</option>
@@ -8307,7 +8375,8 @@ window.onerror = function(msg, src, line, col){
             </select>
             <!-- Ввод вручную -->
             <input id="tx-counterparty" type="text" placeholder="Контрагент..."
-              style="display:block">
+              style="display:block" list="cp-datalist" autocomplete="off">
+            <div id="tx-cp-hint" style="font-size:11px;margin-top:4px;min-height:14px"></div>
             <!-- Выбор из списка -->
             <select id="tx-counterparty-select" style="display:none;font-size:13px"
               onchange="document.getElementById('tx-counterparty').value=this.value;autofillTxCounterpartyBin(this.value)">
@@ -17102,7 +17171,7 @@ function updateTxForm(){
 
   } else {
     // free — обычный текстовый ввод
-    if(inputEl){ inputEl.placeholder='Контрагент...'; inputEl.removeAttribute('list'); }
+    if(inputEl){ inputEl.placeholder='Контрагент...'; inputEl.setAttribute('list','cp-datalist'); }   // подсказки из справочника контрагентов
   }
 
   // Подсказка о связи с ТБУ
@@ -48812,7 +48881,7 @@ function onCoChannelChange(){
   const clientRow=document.getElementById('co-channel-client-row');
   if(clientRow) clientRow.style.display=ch.startsWith('salon_')?'':'none';
   window._coSelectedChannel=ch;
-  window._coSelectedCustomer=document.getElementById('co-channel-sel')?.options[document.getElementById('co-channel-sel')?.selectedIndex]?.text||'';
+  window._coSelectedCustomer=(document.getElementById('co-channel-sel')?.options[document.getElementById('co-channel-sel')?.selectedIndex]?.text||'').replace(/^[^0-9A-Za-zА-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһ]+/,'');
   try{ coPriceRefresh(); coRepriceNew(); }catch(e){}
 }
 
@@ -54799,5 +54868,219 @@ function ostExcel(){
 try{ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', ostInstall); else ostInstall(); }catch(e){ console.warn('Остатки: установка', e.message); }
 </script>
 
+<script id="cp-js">
+// ═══════════════════════════════════════════════════════════════════════════
+// СПРАВОЧНИК КОНТРАГЕНТОВ (шаг 4): подсказки, проверка имени, новая карточка
+// База сама ставит ссылку по тексту (триггер erp_cp_link). Страница помогает
+// выбрать существующего контрагента и не даёт опечатке создать «нового».
+// ═══════════════════════════════════════════════════════════════════════════
+window._cp = window._cp || {cards:[], byId:{}, byBin:{}, alias:{}, loaded:false, failed:false};
+const CP_KINDS = {supplier:'Поставщик', person:'Физлицо', bank:'Банк', state:'Госорган', own:'Своя компания',
+                  dealer:'Дилер', salon:'Салон', office:'Офис', other:'Прочее'};
+const CP_HOLD_AMBIG = 'Одно имя встречается с разными БИН';
+
+// Те же правила, что у функции erp_cp_norm в базе
+function cpNorm(s){
+  const from='aeopcxykmhtbё', to='аеорсхукмнтве';
+  let t=String(s==null?'':s).toLowerCase().replace(/[aeopcxykmhtbё]/g, ch=>to[from.indexOf(ch)]);
+  const L='а-яa-z0-9әіңғүұқөһ';
+  t=t.replace(new RegExp('(^|[^'+L+'])(тоо|ип|ао|нао|ооо|тов|llp|ltd)(?=[^'+L+']|$)','g'),' ');
+  return t.replace(new RegExp('[^'+L+']','g'),'');
+}
+function cpEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function cpLoad(){
+  // дилерам справочник не нужен и не показывается
+  if(String((window._currentRole||{}).channel||'').startsWith('dealer')) return;
+  try{
+    const [cards, aliases] = await Promise.all([
+      sbFetchAllPages('counterparties','select=id,name,kind,bin,channel,active&order=name'),
+      sbFetchAllPages('counterparty_aliases','select=norm,alias,counterparty_id,reason')
+    ]);
+    const C=window._cp; C.cards=cards||[]; C.byId={}; C.byBin={}; C.alias={};
+    C.cards.forEach(c=>{ C.byId[c.id]=c; if(c.bin) C.byBin[c.bin]=c; });
+    (aliases||[]).forEach(a=>{ C.alias[a.norm]=a; });
+    C.loaded=true; C.failed=false;
+    cpFillDatalist();
+  }catch(e){
+    window._cp.failed=true;
+    console.warn('⚠️ Справочник контрагентов не загрузился:', e.message);
+  }
+}
+
+// Поиск карточки, как erp_cp_find в базе: {status:'card'|'hold'|'none', card, reason}
+function cpFind(name, bin){
+  const C=window._cp; const k=cpNorm(name); const b=/^\d{12}$/.test(String(bin||'').trim())?String(bin).trim():'';
+  if(!k && !b) return {status:'empty'};
+  const a=C.alias[k]; const ac=a&&a.counterparty_id?C.byId[a.counterparty_id]:null;
+  if(a && !a.counterparty_id && a.reason && a.reason!==CP_HOLD_AMBIG) return {status:'hold', reason:a.reason};
+  if(ac && ['dealer','salon','office'].includes(ac.kind)){
+    if(b) return {status:'hold', reason:'Дилер или салон записан с БИН другого лица'};
+    return {status:'card', card:ac};
+  }
+  if(b){
+    const bc=C.byBin[b];
+    if(!bc) return {status:'none', newBin:true};
+    if(ac && ac.id!==bc.id) return {status:'hold', reason:'БИН одного контрагента, а имя другого'};
+    return {status:'card', card:bc};
+  }
+  if(ac) return {status:'card', card:ac};
+  return {status:'none'};
+}
+
+function cpFillDatalist(){
+  let dl=document.getElementById('cp-datalist');
+  if(!dl){ dl=document.createElement('datalist'); dl.id='cp-datalist'; document.body.appendChild(dl); }
+  const C=window._cp; const seen=new Set(); const opts=[];
+  C.cards.filter(c=>c.active!==false).forEach(c=>{ if(!seen.has(c.name)){ seen.add(c.name); opts.push('<option value="'+cpEsc(c.name)+'"></option>'); } });
+  dl.innerHTML=opts.join('');
+}
+
+function cpHintHtml(name, bin){
+  const C=window._cp;
+  if(!C.loaded) return '';
+  const r=cpFind(name, bin);
+  if(r.status==='empty') return '';
+  if(r.status==='card') return '<span style="color:var(--green)">✓ В справочнике: '+cpEsc(r.card.name)+' · '+cpEsc(CP_KINDS[r.card.kind]||r.card.kind)+(r.card.bin?' · БИН есть':'')+'</span>';
+  if(r.status==='hold') return '<span style="color:var(--amber)">⏳ Имя ждёт решения: '+cpEsc(r.reason)+'</span>';
+  return '<span style="color:var(--amber)">⚠ Нет в справочнике'+(r.newBin?' (новый БИН)':'')+'</span> '+
+    '<button type="button" class="btn btn-ghost btn-sm" style="padding:1px 8px;font-size:11px" onclick="cpOpenNew(\'tx\')">＋ Новый контрагент</button>';
+}
+function cpTxHint(){
+  const el=document.getElementById('tx-cp-hint'); if(!el) return;
+  const type=document.getElementById('tx-counterparty-type')?.value||'free';
+  const inp=document.getElementById('tx-counterparty');
+  if(type!=='free' || !inp || inp.style.display==='none'){ el.innerHTML=''; return; }
+  el.innerHTML=cpHintHtml(inp.value, document.getElementById('tx-counterparty-bin')?.value||'');
+}
+
+// Нужно ли спросить про новую карточку при сохранении операции «Деньги»
+function cpTxNeedsCard(){
+  const C=window._cp; if(!C.loaded) return false;
+  const flow=document.getElementById('tx-flow')?.value||'';
+  const cat=document.getElementById('tx-category')?.value||'';
+  const type=document.getElementById('tx-counterparty-type')?.value||'free';
+  if(flow==='transfer' || type!=='free') return false;
+  if(['salary','advance_out','advance_return','transfer_in','transfer_out','salary_transfer'].includes(cat)) return false;
+  try{ if(typeof txIsSalaryExpense==='function' && txIsSalaryExpense() && typeof _txSalRows!=='undefined' && _txSalRows.some(r=>r.emp||parseFloat(r.amount))) return false; }catch(e){}
+  const inp=document.getElementById('tx-counterparty'); if(!inp || inp.style.display==='none') return false;
+  const name=inp.value.trim(); if(!name) return false;
+  return cpFind(name, document.getElementById('tx-counterparty-bin')?.value||'').status==='none';
+}
+
+// ── окно «Новый контрагент» / «Карточка контрагента» ──
+function cpOpenNew(mode, editId){
+  const C=window._cp; window._cpMode=mode||'';
+  const ed=editId?C.byId[editId]:null; window._cpEditId=ed?ed.id:null;
+  const nameEl=document.getElementById('cp-name'), binEl=document.getElementById('cp-bin'), kindEl=document.getElementById('cp-kind');
+  let name='', bin='';
+  if(mode==='tx'){ name=document.getElementById('tx-counterparty')?.value.trim()||''; bin=document.getElementById('tx-counterparty-bin')?.value.trim()||''; }
+  if(ed){ name=ed.name; bin=ed.bin||''; }
+  nameEl.value=name; binEl.value=bin;
+  kindEl.value=ed?ed.kind:(/^(ип|тоо|ао|llp)(?=[\s"«]|$)/i.test(name)||/["«]/.test(name)?'supplier':(name.trim().split(/\s+/).length>=2&&!/\d/.test(name)?'person':'supplier'));
+  document.getElementById('cp-active').checked=ed?ed.active!==false:true;
+  document.getElementById('cp-active-row').style.display=ed?'':'none';
+  document.getElementById('cp-modal-title').textContent=ed?'Карточка контрагента':'Новый контрагент';
+  document.getElementById('cp-save-btn').textContent=mode==='tx'?'Создать и сохранить операцию':(ed?'Сохранить':'Создать');
+  document.getElementById('cp-skip-btn').style.display=mode==='tx'?'':'none';
+  document.getElementById('cp-error').textContent='';
+  document.getElementById('cp-note').textContent=mode==='tx'
+    ? 'Такого контрагента нет в справочнике. Проверьте написание: возможно, он уже есть под другим именем (подсказки появляются при вводе).'
+    : '';
+  cpCheckDup();
+  document.getElementById('cpModal').classList.add('open');
+}
+function cpCheckDup(){
+  const C=window._cp; const name=document.getElementById('cp-name').value; const bin=document.getElementById('cp-bin').value.trim();
+  const out=document.getElementById('cp-dup'); const msgs=[];
+  const a=C.alias[cpNorm(name)]; const ac=a&&a.counterparty_id?C.byId[a.counterparty_id]:null;
+  if(ac && ac.id!==window._cpEditId) msgs.push('Это имя уже есть в справочнике: «'+cpEsc(ac.name)+'».');
+  if(/^\d{12}$/.test(bin) && C.byBin[bin] && C.byBin[bin].id!==window._cpEditId) msgs.push('Этот БИН уже у карточки «'+cpEsc(C.byBin[bin].name)+'».');
+  out.innerHTML=msgs.join('<br>');
+}
+async function cpSave(){
+  const C=window._cp; const err=document.getElementById('cp-error');
+  const name=document.getElementById('cp-name').value.trim().replace(/\s+/g,' ');
+  const bin=document.getElementById('cp-bin').value.trim();
+  const kind=document.getElementById('cp-kind').value;
+  const active=document.getElementById('cp-active').checked;
+  const editId=window._cpEditId;
+  if(!name){ err.textContent='Введите название'; return; }
+  if(bin && !/^\d{12}$/.test(bin)){ err.textContent='БИН/ИИН — 12 цифр, или оставьте пустым'; return; }
+  if(bin && C.byBin[bin] && C.byBin[bin].id!==editId){ err.textContent='Этот БИН уже у карточки «'+C.byBin[bin].name+'»'; return; }
+  const k=cpNorm(name); const a=C.alias[k];
+  if(!k){ err.textContent='В названии нет букв или цифр'; return; }
+  if(a && a.counterparty_id && a.counterparty_id!==editId){ err.textContent='Это имя уже есть: «'+(C.byId[a.counterparty_id]?.name||name)+'». Выберите его из подсказок.'; return; }
+  const btn=document.getElementById('cp-save-btn'); btn.disabled=true;
+  try{
+    let card;
+    if(editId){
+      await sbPatch('counterparties','id=eq.'+editId,{name, kind, bin:bin||null, active});
+      card=Object.assign(C.byId[editId], {name, kind, bin:bin||null, active});
+      C.byBin={}; C.cards.forEach(c=>{ if(c.bin) C.byBin[c.bin]=c; });
+    } else {
+      card=await sbInsert('counterparties',{name, kind, bin:bin||null, note:'создан на странице', created_by:window._currentUser||''});
+      if(!card||!card.id) throw new Error('база не вернула карточку');
+      C.cards.push(card); C.byId[card.id]=card; if(card.bin) C.byBin[card.bin]=card;
+    }
+    if(!a){
+      const row={norm:k, alias:name, counterparty_id:card.id, source:'страница'};
+      await sbInsert('counterparty_aliases', row); C.alias[k]=row;
+    }
+    cpFillDatalist();
+    closeModal('cpModal');
+    if(window._cpMode==='tx'){
+      const inp=document.getElementById('tx-counterparty'); if(inp) inp.value=name;
+      const binEl=document.getElementById('tx-counterparty-bin'); if(binEl && bin && !binEl.value.trim()) binEl.value=bin;
+      cpTxHint(); window._cpSkipOnce=true; saveMoneyTx();
+    } else if(window._cpMode==='dir'){ cpRenderDir(); }
+  }catch(e){
+    err.textContent='Не удалось сохранить: '+e.message;
+  }finally{ btn.disabled=false; }
+}
+function cpSkip(){ closeModal('cpModal'); window._cpSkipOnce=true; saveMoneyTx(); }
+
+// ── справочник: список карточек ──
+function cpOpenDir(){
+  document.getElementById('cpDirModal').classList.add('open');
+  if(!window._cp.loaded) cpLoad().then(cpRenderDir); else cpRenderDir();
+}
+function cpRenderDir(){
+  const C=window._cp; const q=cpNorm(document.getElementById('cp-dir-search')?.value||'');
+  const kind=document.getElementById('cp-dir-kind')?.value||'';
+  const nAlias={}; Object.values(C.alias).forEach(a=>{ if(a.counterparty_id) nAlias[a.counterparty_id]=(nAlias[a.counterparty_id]||0)+1; });
+  const rows=C.cards.filter(c=>(!kind||c.kind===kind) && (!q || cpNorm(c.name).includes(q) || (c.bin||'').includes(q)))
+    .sort((x,y)=>x.name.localeCompare(y.name,'ru'));
+  const box=document.getElementById('cp-dir-list');
+  document.getElementById('cp-dir-count').textContent=rows.length+' из '+C.cards.length;
+  box.innerHTML=rows.slice(0,300).map(c=>'<tr'+(c.active===false?' style="opacity:.5"':'')+'><td>'+cpEsc(c.name)+'</td><td>'+cpEsc(CP_KINDS[c.kind]||c.kind)+'</td><td>'+(c.bin?'есть':'—')+'</td><td style="text-align:right">'+(nAlias[c.id]||0)+'</td>'+
+    '<td><button type="button" class="btn btn-ghost btn-sm" onclick="cpOpenNew(\'dir\','+c.id+')">Изменить</button></td></tr>').join('')
+    +(rows.length>300?'<tr><td colspan="5" style="color:var(--text3)">Показаны первые 300, уточните поиск</td></tr>':'');
+}
+
+// подсказки и проверка в окне операции «Деньги»
+(function cpWireTx(){
+  const inp=document.getElementById('tx-counterparty');
+  if(inp){ inp.setAttribute('list','cp-datalist'); inp.addEventListener('input', cpTxHint); inp.addEventListener('change', cpTxHint); }
+  const bin=document.getElementById('tx-counterparty-bin'); if(bin) bin.addEventListener('input', cpTxHint);
+  const typ=document.getElementById('tx-counterparty-type'); if(typ) typ.addEventListener('change', ()=>setTimeout(cpTxHint,0));
+})();
+if(typeof saveMoneyTx==='function' && !saveMoneyTx._cpWrapped){
+  const _cpOrigSaveMoneyTx=saveMoneyTx;
+  saveMoneyTx=function(){
+    if(window._cpSkipOnce){ window._cpSkipOnce=false; return _cpOrigSaveMoneyTx.apply(this, arguments); }
+    if(cpTxNeedsCard()){ cpOpenNew('tx'); return; }
+    return _cpOrigSaveMoneyTx.apply(this, arguments);
+  };
+  saveMoneyTx._cpWrapped=true;
+}
+if(typeof openMoneyTxModal==='function' && !openMoneyTxModal._cpWrapped){
+  const _cpOrigOpenTx=openMoneyTxModal;
+  openMoneyTxModal=function(){ const r=_cpOrigOpenTx.apply(this, arguments); setTimeout(cpTxHint, 60); return r; };
+  openMoneyTxModal._cpWrapped=true;
+}
+erpAfterLogin(function(){ cpLoad(); });
+
+</script>
 </body>
 </html>
