@@ -3437,6 +3437,7 @@ window.onerror = function(msg, src, line, col){
       <div id="svd-load" style="display:none;margin-bottom:14px"></div>
       <div id="svd-alerts"></div>
       <div id="svd-pf"></div>
+      <div id="svd-cpu"></div>
       <div class="svd-grid" id="svd-grid">
         <div style="color:var(--text3);font-size:13px;padding:20px">Загружаю данные…</div>
       </div>
@@ -4237,6 +4238,34 @@ window.onerror = function(msg, src, line, col){
           <table class="table" style="width:100%;font-size:12px">
             <thead><tr><th>Название</th><th>Вид</th><th>БИН</th><th style="text-align:right">Написаний</th><th></th></tr></thead>
             <tbody id="cp-dir-list"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <!-- Без ссылки на контрагента (шаг 5) -->
+    <div class="modal-overlay" id="cpuModal">
+      <div class="modal" style="max-width:980px">
+        <div class="modal-header">
+          <span class="modal-title">🔗 Без ссылки на контрагента</span>
+          <button class="modal-close" onclick="closeModal('cpuModal')">✕</button>
+        </div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:8px">Имена из Денег, выписок, ЭСФ, реализаций, продаж, склада и поставщиков, у которых нет ссылки на карточку справочника. Зарплата, авансы и переводы между счетами сюда не попадают.</div>
+        <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;align-items:center">
+          <select id="cpu-filter" style="font-size:13px" onchange="cpuRender()">
+            <option value="need">Ждут решения здесь</option>
+            <option value="wait">Ждут ответа на вопросы или в закрытом периоде</option>
+            <option value="all">Все</option>
+            <option value="skip">Не контрагент</option>
+          </select>
+          <input type="search" id="cpu-search" placeholder="🔍 Имя" style="flex:1;min-width:160px;font-size:13px" oninput="cpuRender()">
+          <span id="cpu-count" style="font-size:12px;color:var(--text3)"></span>
+          <button class="btn btn-ghost btn-sm" onclick="cpuLoad(true).then(cpuRender)">↻ Обновить</button>
+        </div>
+        <div id="cpu-msg" style="font-size:12px;min-height:16px;margin-bottom:6px"></div>
+        <div style="max-height:60vh;overflow:auto">
+          <table class="data-table" style="width:100%;font-size:13px">
+            <thead><tr><th>Имя</th><th style="text-align:right">Строк</th><th style="text-align:right">Сумма</th><th>Состояние</th><th></th></tr></thead>
+            <tbody id="cpu-list"></tbody>
           </table>
         </div>
       </div>
@@ -54878,6 +54907,7 @@ window._cp = window._cp || {cards:[], byId:{}, byBin:{}, alias:{}, loaded:false,
 const CP_KINDS = {supplier:'Поставщик', person:'Физлицо', bank:'Банк', state:'Госорган', own:'Своя компания',
                   dealer:'Дилер', salon:'Салон', office:'Офис', other:'Прочее'};
 const CP_HOLD_AMBIG = 'Одно имя встречается с разными БИН';
+const CP_NOT_CP = 'не контрагент';   // имя статьи, налога, сотрудника: ссылка не нужна (шаг 5)
 
 // Те же правила, что у функции erp_cp_norm в базе
 function cpNorm(s){
@@ -54913,6 +54943,7 @@ function cpFind(name, bin){
   const C=window._cp; const k=cpNorm(name); const b=/^\d{12}$/.test(String(bin||'').trim())?String(bin).trim():'';
   if(!k && !b) return {status:'empty'};
   const a=C.alias[k]; const ac=a&&a.counterparty_id?C.byId[a.counterparty_id]:null;
+  if(a && !a.counterparty_id && /^не контрагент/i.test(a.reason||'')) return {status:'skip'};
   if(a && !a.counterparty_id && a.reason && a.reason!==CP_HOLD_AMBIG) return {status:'hold', reason:a.reason};
   if(ac && ['dealer','salon','office'].includes(ac.kind)){
     if(b) return {status:'hold', reason:'Дилер или салон записан с БИН другого лица'};
@@ -54942,6 +54973,7 @@ function cpHintHtml(name, bin){
   const r=cpFind(name, bin);
   if(r.status==='empty') return '';
   if(r.status==='card') return '<span style="color:var(--green)">✓ В справочнике: '+cpEsc(r.card.name)+' · '+cpEsc(CP_KINDS[r.card.kind]||r.card.kind)+(r.card.bin?' · БИН есть':'')+'</span>';
+  if(r.status==='skip') return '<span style="color:var(--text3)">Отмечено «не контрагент»: ссылка не нужна</span>';
   if(r.status==='hold') return '<span style="color:var(--amber)">⏳ Имя ждёт решения: '+cpEsc(r.reason)+'</span>';
   return '<span style="color:var(--amber)">⚠ Нет в справочнике'+(r.newBin?' (новый БИН)':'')+'</span> '+
     '<button type="button" class="btn btn-ghost btn-sm" style="padding:1px 8px;font-size:11px" onclick="cpOpenNew(\'tx\')">＋ Новый контрагент</button>';
@@ -54975,6 +55007,7 @@ function cpOpenNew(mode, editId){
   const nameEl=document.getElementById('cp-name'), binEl=document.getElementById('cp-bin'), kindEl=document.getElementById('cp-kind');
   let name='', bin='';
   if(mode==='tx'){ name=document.getElementById('tx-counterparty')?.value.trim()||''; bin=document.getElementById('tx-counterparty-bin')?.value.trim()||''; }
+  if(mode==='cpu'){ name=window._cpuPrefill||''; }
   if(ed){ name=ed.name; bin=ed.bin||''; }
   nameEl.value=name; binEl.value=bin;
   kindEl.value=ed?ed.kind:(/^(ип|тоо|ао|llp)(?=[\s"«]|$)/i.test(name)||/["«]/.test(name)?'supplier':(name.trim().split(/\s+/).length>=2&&!/\d/.test(name)?'person':'supplier'));
@@ -54986,7 +55019,7 @@ function cpOpenNew(mode, editId){
   document.getElementById('cp-error').textContent='';
   document.getElementById('cp-note').textContent=mode==='tx'
     ? 'Такого контрагента нет в справочнике. Проверьте написание: возможно, он уже есть под другим именем (подсказки появляются при вводе).'
-    : '';
+    : (mode==='cpu' ? 'Новая карточка для имени из списка «Без ссылки». После создания строки с этим именем получат ссылку на неё.' : '');
   cpCheckDup();
   document.getElementById('cpModal').classList.add('open');
 }
@@ -55034,6 +55067,7 @@ async function cpSave(){
       const binEl=document.getElementById('tx-counterparty-bin'); if(binEl && bin && !binEl.value.trim()) binEl.value=bin;
       cpTxHint(); window._cpSkipOnce=true; saveMoneyTx();
     } else if(window._cpMode==='dir'){ cpRenderDir(); }
+    else if(window._cpMode==='cpu' && typeof cpuAfterCard==='function'){ cpuAfterCard(card); }
   }catch(e){
     err.textContent='Не удалось сохранить: '+e.message;
   }finally{ btn.disabled=false; }
@@ -55080,7 +55114,246 @@ if(typeof openMoneyTxModal==='function' && !openMoneyTxModal._cpWrapped){
   openMoneyTxModal._cpWrapped=true;
 }
 erpAfterLogin(function(){ cpLoad(); });
+</script>
+<script id="cpu-js">
+// ═══════════════════════════════════════════════════════════════════════════
+// БЕЗ ССЫЛКИ НА КОНТРАГЕНТА (шаг 5): контрольный список на Сводке директора.
+// Показывает имена из Денег, выписок, ЭСФ, реализаций, продаж, склада и
+// поставщиков, у которых нет ссылки на карточку справочника, и даёт:
+// привязать имя к карточке, создать карточку или отметить «не контрагент».
+// База не меняется: пишутся только справочник имён и ссылки в строках.
+// ═══════════════════════════════════════════════════════════════════════════
+const CPU_SRC = [
+  {key:'money', label:'Деньги', tbl:'money_tx', name:'counterparty', bin:'bin', idc:'counterparty_id',
+   sel:'id,date,acc_date,counterparty,bin,amount,flow,category', date:r=>r.acc_date||r.date, amt:r=>+r.amount||0, lock:true,
+   skip:r=>r.flow==='transfer'||['salary','advance_out','advance_return','transfer_in','transfer_out','salary_transfer'].includes(r.category||'')},
+  {key:'bank', label:'Выписки', tbl:'bank_statement_raw', name:'counterparty', bin:'bin', idc:'counterparty_id',
+   sel:'id,date,counterparty,bin,amount', date:r=>r.date, amt:r=>+r.amount||0},
+  {key:'esf', label:'ЭСФ', tbl:'incoming_invoices', name:'supplier_name', bin:'supplier_bin', idc:'supplier_cp_id',
+   sel:'id,date,supplier_name,supplier_bin,total_with_nds', date:r=>r.date, amt:r=>+r.total_with_nds||0},
+  {key:'real', label:'Реализации', tbl:'realizations', name:'customer', idc:'counterparty_id',
+   sel:'id,acc_date,doc_date,customer,revenue', date:r=>r.acc_date||r.doc_date, amt:r=>+r.revenue||0, lock:true},
+  {key:'sales', label:'Продажи', tbl:'sales_worksheet', name:'customer', idc:'counterparty_id',
+   sel:'id,doc_date,customer,amount', date:r=>r.doc_date, amt:r=>+r.amount||0, lock:true},
+  {key:'supp', label:'Поставщики', tbl:'suppliers', name:'name', bin:'bin', idc:'counterparty_id',
+   sel:'id,name,bin', date:()=>null, amt:()=>0},
+  {key:'wh', label:'Склад', tbl:'warehouse', name:'supplier', idc:'supplier_cp_id',
+   sel:'id,supplier,qty,price', date:()=>null, amt:r=>(+r.qty||0)*(+r.price||0)}
+];
+window._cpu = window._cpu || {groups:[], loaded:false, loading:null, at:0, err:''};
 
+function cpuLockDate(){
+  const L=window._erpLock; if(!L || !L.lock_date || L.enabled===false) return '';
+  return String(L.lock_date).slice(0,10);
+}
+function cpuFmt(n){ return Math.round(n||0).toLocaleString('ru-RU'); }
+
+async function cpuLoad(force){
+  const U=window._cpu;
+  if(U.loading) return U.loading;
+  if(U.loaded && !force && Date.now()-U.at<5*60*1000) return;
+  U.loading=(async()=>{
+    try{
+      if(!window._cp.loaded) await cpLoad();
+      const holds=await sbFetchAllPages('counterparty_hold','select=tbl,row_id,reason').catch(()=>[]);
+      const held={}; (holds||[]).forEach(h=>{ held[h.tbl+'|'+h.row_id]=h.reason||'ждёт решения'; });
+      const parts=await Promise.all(CPU_SRC.map(s=>
+        sbFetchAllPages(s.tbl,'select='+s.sel+'&'+s.idc+'=is.null&'+s.name+'=not.is.null')
+          .then(rows=>({s, rows:rows||[]}), e=>({s, rows:[], err:e.message}))));
+      const G={};
+      parts.forEach(({s,rows})=>rows.forEach(r=>{
+        const name=String(r[s.name]||'').trim(); if(!name) return;
+        if(s.skip && s.skip(r)) return;
+        const k=cpNorm(name); if(!k) return;
+        const g=G[k]||(G[k]={norm:k, names:{}, rows:[], n:0, held:0, amt:0, by:{}, reasons:{}});
+        g.names[name]=(g.names[name]||0)+1;
+        const hr=held[s.tbl+'|'+r.id];
+        g.rows.push({src:s.key, id:r.id, date:s.date(r)||'', held:!!hr});
+        g.n++; g.amt+=Math.abs(s.amt(r)); g.by[s.label]=(g.by[s.label]||0)+1;
+        if(hr){ g.held++; g.reasons[hr]=1; }
+      }));
+      U.groups=Object.values(G).map(g=>{
+        g.name=Object.entries(g.names).sort((a,b)=>b[1]-a[1])[0][0];
+        return g;
+      });
+      U.errs=parts.filter(p=>p.err).map(p=>p.s.label);
+      U.loaded=true; U.at=Date.now(); U.err='';
+    }catch(e){ U.err=e.message; }
+    finally{ U.loading=null; }
+  })();
+  return U.loading;
+}
+
+// Состояние имени: held — все строки ждут ответа на вопросы; card — имя уже есть
+// в справочнике, но строки без ссылки; none — нет в справочнике; skip — «не контрагент»
+function cpuState(g){
+  if(g.held===g.n) return {st:'held', reason:Object.keys(g.reasons).join('; ')};
+  const r=cpFind(g.name,'');
+  if(r.status==='skip') return {st:'skip'};
+  if(r.status==='card'){
+    const lock=cpuLockDate();
+    const open=g.rows.filter(x=>!x.held && !(lock && x.date && CPU_SRC.find(s=>s.key===x.src).lock && String(x.date).slice(0,10)<=lock)).length;
+    return open ? {st:'card', card:r.card} : {st:'closed', card:r.card};
+  }
+  if(r.status==='hold') return {st:'hold', reason:r.reason};
+  return {st:'none'};
+}
+
+function cpuSummaryHtml(){
+  const U=window._cpu;
+  if(U.err) return '<div class="svd-cpu-box" style="font-size:12px;color:var(--text3)">🔗 Список «Без ссылки на контрагента» не загрузился: '+cpEsc(U.err)+'</div>';
+  if(!U.loaded) return '';
+  let names=0, rows=0, wait=0, need=0;
+  U.groups.forEach(g=>{ const s=cpuState(g).st; if(s==='skip') return; names++; rows+=g.n; if(s==='none'||s==='card') need+=g.n; else wait+=g.n; });
+  const col=need?'var(--amber)':'var(--green)';
+  return '<div class="svd-cpu-box" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 14px;border:1px solid var(--border);border-radius:10px;margin-bottom:14px;background:var(--surface,transparent)">'+
+    '<span style="font-weight:600">🔗 Без ссылки на контрагента</span>'+
+    (names ? '<span style="font-size:13px"><b style="color:'+col+'">'+need+'</b> строк ждут решения на этой странице, '+
+      '<b>'+wait+'</b> ждут ответов на вопросы или лежат в закрытом периоде · имён: '+names+'</span>'
+      : '<span style="font-size:13px;color:var(--green)">все строки со ссылкой</span>')+
+    '<button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="cpuOpen()">Открыть список</button></div>';
+}
+function cpuRenderSummary(){
+  const el=document.getElementById('svd-cpu'); if(el) el.innerHTML=cpuSummaryHtml();
+}
+
+function cpuOpen(){
+  document.getElementById('cpuModal').classList.add('open');
+  cpuRender();
+  if(!window._cpu.loaded) cpuLoad().then(cpuRender);
+}
+function cpuRender(){
+  const U=window._cpu; const box=document.getElementById('cpu-list'); if(!box) return;
+  const flt=document.getElementById('cpu-filter')?.value||'need';
+  const q=cpNorm(document.getElementById('cpu-search')?.value||'');
+  if(!U.loaded){ box.innerHTML='<tr><td colspan="5" style="color:var(--text3)">'+(U.err?'Не загрузилось: '+cpEsc(U.err):'Загружаю…')+'</td></tr>'; return; }
+  const ST={none:'Нет в справочнике', card:'В справочнике, строки без ссылки', held:'Ждёт ответа на вопрос', hold:'Имя ждёт решения', closed:'В справочнике, строки в закрытом периоде', skip:'Не контрагент'};
+  const list=U.groups.map(g=>Object.assign({g}, cpuState(g)))
+    .filter(x=> flt==='all' ? x.st!=='skip' : flt==='need' ? (x.st==='none'||x.st==='card') : flt==='wait' ? (x.st==='held'||x.st==='hold'||x.st==='closed') : x.st==='skip')
+    .filter(x=>!q || x.g.norm.includes(q))
+    .sort((a,b)=>b.g.n-a.g.n || b.g.amt-a.g.amt);
+  document.getElementById('cpu-count').textContent='Имён: '+list.length+' · строк: '+list.reduce((s,x)=>s+x.g.n,0);
+  const lock=cpuLockDate();
+  box.innerHTML=list.slice(0,300).map(x=>{
+    const g=x.g, i=U.groups.indexOf(g);
+    const where=Object.entries(g.by).map(([k,v])=>k+' '+v).join(', ');
+    const closed=lock?g.rows.filter(r=>!r.held && r.date && CPU_SRC.find(s=>s.key===r.src).lock && String(r.date).slice(0,10)<=lock).length:0;
+    let act='';
+    if(x.st==='none') act='<button class="btn btn-ghost btn-sm" onclick="cpuPick('+i+')">Привязать…</button> '+
+      '<button class="btn btn-ghost btn-sm" onclick="cpuNew('+i+')">＋ Карточка</button> '+
+      '<button class="btn btn-ghost btn-sm" onclick="cpuNotCp('+i+')" title="Статья, налог, сотрудник или счёт: ссылка не нужна">Не контрагент</button>';
+    else if(x.st==='card') act='<button class="btn btn-ghost btn-sm" onclick="cpuLinkRows('+i+','+x.card.id+')">Проставить ссылку</button>';
+    else if(x.st==='skip') act=(window._cp.alias[g.norm]||{}).reason===CP_NOT_CP
+      ? '<button class="btn btn-ghost btn-sm" onclick="cpuUndoNotCp('+i+')">Вернуть в список</button>'
+      : '<span style="font-size:11px;color:var(--text3)">отмечено при разборе справочника</span>';
+    const note = (x.st==='card'||x.st==='closed') ? '→ '+cpEsc(x.card.name) : (x.st==='held'||x.st==='hold') ? cpEsc(x.reason||'') : '';
+    return '<tr><td><b>'+cpEsc(g.name)+'</b>'+(Object.keys(g.names).length>1?' <span style="color:var(--text3);font-size:11px">('+Object.keys(g.names).length+' написания)</span>':'')+
+      '<div style="font-size:11px;color:var(--text3)">'+cpEsc(where)+(g.held&&g.held<g.n?' · ждут ответа: '+g.held:'')+(closed?' · в закрытом периоде: '+closed:'')+'</div></td>'+
+      '<td style="text-align:right">'+g.n+'</td><td style="text-align:right">'+cpuFmt(g.amt)+'</td>'+
+      '<td style="font-size:12px">'+ST[x.st]+(note?'<div style="font-size:11px;color:var(--text3)">'+note+'</div>':'')+'</td>'+
+      '<td style="white-space:nowrap" id="cpu-act-'+i+'">'+act+'</td></tr>';
+  }).join('') + (list.length>300?'<tr><td colspan="5" style="color:var(--text3)">Показаны первые 300, уточните поиск</td></tr>':'')
+    + (!list.length?'<tr><td colspan="5" style="color:var(--text3)">Здесь пусто</td></tr>':'');
+  cpuRenderSummary();
+}
+
+function cpuMsg(t, bad){
+  const el=document.getElementById('cpu-msg'); if(!el) return;
+  el.style.color=bad?'var(--red)':'var(--text2)'; el.textContent=t||'';
+}
+
+// Привязать к существующей карточке: поле с подсказками прямо в строке
+function cpuPick(i){
+  const el=document.getElementById('cpu-act-'+i); if(!el) return;
+  el.innerHTML='<input id="cpu-pick-'+i+'" list="cp-datalist" autocomplete="off" placeholder="Карточка из справочника" style="font-size:12px;width:200px"> '+
+    '<button class="btn btn-primary btn-sm" onclick="cpuPickOk('+i+')">ОК</button> <button class="btn btn-ghost btn-sm" onclick="cpuRender()">✕</button>';
+  document.getElementById('cpu-pick-'+i).focus();
+}
+async function cpuPickOk(i){
+  const C=window._cp; const v=(document.getElementById('cpu-pick-'+i)?.value||'').trim();
+  const card=C.cards.find(c=>c.name===v) || (C.alias[cpNorm(v)]&&C.byId[C.alias[cpNorm(v)].counterparty_id]);
+  if(!card){ cpuMsg('Выберите карточку из подсказок или создайте новую кнопкой «＋ Карточка».', true); return; }
+  await cpuAttach(window._cpu.groups[i], card);
+}
+function cpuNew(i){
+  const g=window._cpu.groups[i]; window._cpuGroup=g; window._cpuPrefill=g.name;
+  cpOpenNew('cpu');
+}
+async function cpuAfterCard(card){
+  const g=window._cpuGroup; window._cpuGroup=null; if(!g||!card) return;
+  await cpuAttach(g, card);
+}
+// Имя → карточка: запись в справочник имён, затем ссылки в строках открытого периода
+async function cpuAttach(g, card){
+  const C=window._cp;
+  try{
+    if(!C.alias[g.norm]){
+      const row={norm:g.norm, alias:g.name, counterparty_id:card.id, source:'страница'};
+      await sbInsert('counterparty_aliases', row); C.alias[g.norm]=row;
+    } else if(!C.alias[g.norm].counterparty_id){
+      await sbPatch('counterparty_aliases','norm=eq.'+encodeURIComponent(g.norm),{counterparty_id:card.id, reason:null});
+      Object.assign(C.alias[g.norm],{counterparty_id:card.id, reason:null});
+    }
+  }catch(e){ cpuMsg('Не удалось записать имя в справочник: '+e.message, true); return; }
+  await cpuLinkRows(window._cpu.groups.indexOf(g), card.id);
+}
+async function cpuLinkRows(i, cardId){
+  const U=window._cpu; const g=U.groups[i]; if(!g) return;
+  const lock=cpuLockDate(); let ok=0, closed=0, fail=0;
+  for(const s of CPU_SRC){
+    const rows=g.rows.filter(r=>r.src===s.key && !r.held);
+    const open=rows.filter(r=>!(s.lock && lock && r.date && String(r.date).slice(0,10)<=lock));
+    closed+=rows.length-open.length;
+    for(let k=0;k<open.length;k+=100){
+      const ids=open.slice(k,k+100).map(r=>r.id);
+      try{ await sbPatch(s.tbl,'id=in.('+ids.join(',')+')',{[s.idc]:cardId}); ok+=ids.length;
+        g.rows=g.rows.filter(r=>!(r.src===s.key && ids.includes(r.id))); }
+      catch(e){ fail+=ids.length; }
+    }
+  }
+  g.n=g.rows.length; g.held=g.rows.filter(r=>r.held).length;
+  g.by={}; g.rows.forEach(r=>{ const l=CPU_SRC.find(s=>s.key===r.src).label; g.by[l]=(g.by[l]||0)+1; });
+  if(!g.n) U.groups.splice(U.groups.indexOf(g),1);
+  cpuMsg('«'+g.name+'»: ссылка проставлена в '+ok+' строк'+
+    (closed?'. '+closed+' строк в закрытом периоде остались без ссылки: закрытые месяцы не меняются':'')+
+    (fail?'. Не удалось: '+fail:'')+'. Новые записи с этим именем будут связываться сами.', !!fail);
+  cpuRender();
+}
+// «Не контрагент»: имя статьи, налога, сотрудника, счёта. Строки не меняются.
+async function cpuNotCp(i){
+  const C=window._cp; const g=window._cpu.groups[i]; if(!g) return;
+  try{
+    if(C.alias[g.norm]){
+      await sbPatch('counterparty_aliases','norm=eq.'+encodeURIComponent(g.norm),{counterparty_id:null, reason:CP_NOT_CP});
+      Object.assign(C.alias[g.norm],{counterparty_id:null, reason:CP_NOT_CP});
+    } else {
+      const row={norm:g.norm, alias:g.name, counterparty_id:null, reason:CP_NOT_CP, source:'страница'};
+      await sbInsert('counterparty_aliases', row); C.alias[g.norm]=row;
+    }
+    cpuMsg('«'+g.name+'» отмечено как «не контрагент». Вернуть можно в фильтре «Не контрагент».');
+  }catch(e){ cpuMsg('Не удалось сохранить: '+e.message, true); }
+  cpuRender();
+}
+async function cpuUndoNotCp(i){
+  const C=window._cp; const g=window._cpu.groups[i]; if(!g) return;
+  try{
+    await sbDelete('counterparty_aliases','norm=eq.'+encodeURIComponent(g.norm)+'&reason=eq.'+encodeURIComponent(CP_NOT_CP));
+    delete C.alias[g.norm];
+    cpuMsg('«'+g.name+'» снова в списке.');
+  }catch(e){ cpuMsg('Не удалось: '+e.message, true); }
+  cpuRender();
+}
+
+// Сводка: после её отрисовки показываем строку «Без ссылки»
+if(typeof svdRender==='function' && !svdRender._cpuWrapped){
+  const _cpuOrigSvdRender=svdRender;
+  svdRender=function(){
+    const r=_cpuOrigSvdRender.apply(this, arguments);
+    try{ cpuRenderSummary(); cpuLoad().then(cpuRenderSummary); }catch(e){ console.warn('Без ссылки:', e); }
+    return r;
+  };
+  svdRender._cpuWrapped=true;
+}
 </script>
 </body>
 </html>
