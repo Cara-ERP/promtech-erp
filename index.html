@@ -1654,6 +1654,7 @@ async function loadPurchasesFromDB(){
 
 // Загрузить деньги (транзакции) из Supabase
 async function loadMoneyFromDB(){
+  if(!_bankAccLoaded && typeof loadBankAccountsFromDB==='function') await loadBankAccountsFromDB();
   if(_cacheLoaded.money && moneyTx.length > 100){
     console.log('📦 Транзакции из кеша: '+moneyTx.length);
     return true;
@@ -1707,25 +1708,8 @@ async function loadMoneyFromDB(){
       });
       console.log('✅ Транзакций загружено из Supabase: '+allTxs.length);
       _cacheLoaded.money = true;
-      // Пересчитываем % оплаты всех заказов из реальных транзакций
-      if(ordersData.length > 0){
-        ordersData.forEach(order=>{
-          const total = orderTotal(order);
-          if(!total) return;
-          // Оплаты из money_tx напрямую
-          const paidDirect = moneyTx
-            .filter(t=>t.orderNum===order.num && t.flow==='income')
-            .reduce((s,t)=>s+(t.amount||0), 0);
-          // Оплаты через order_payments (мультизаказ)
-          const paidMulti = (window._orderPaymentsData||[])
-            .filter(p=>p.order_num===order.num)
-            .reduce((s,p)=>s+(p.amount||0), 0);
-          const paid = paidDirect + paidMulti;
-          if(paid > 0){
-            order.payment = Math.min(100, Math.round(paid/total*100));
-          }
-        });
-      }
+      // Пересчитываем % оплаты всех заказов из реальных операций (одно правило — orderPaidAmounts)
+      applyOrderPaidPct();
       if(_cacheLoaded_realiz) autoCompleteOrders();
     }
     hideLoading();
@@ -1735,6 +1719,50 @@ async function loadMoneyFromDB(){
     console.warn('⚠️ Ошибка загрузки транзакций:', e.message);
     return false;
   }
+}
+
+
+// ── Сколько оплачено по заказу: одно правило для журнала, карточки и дебиторки ──
+// То же правило, что в базе (представление v_order_pay_lines) и в «Балансе по каналам»:
+// разнесённая часть операции (order_payments) идёт на свои заказы, неразнесённый остаток — на заказ из самой операции.
+function orderPaidAmounts(){
+  const ops = window._orderPaymentsData||[];
+  const marked = new Set((typeof moneyTxMarked!=='undefined'?moneyTxMarked:[]).map(t=>t.sbId));
+  const allocByTx = {};
+  ops.forEach(p=>{ allocByTx[p.tx_id]=(allocByTx[p.tx_id]||0)+(+p.amount||0); });
+  const paid = {};
+  const add=(n,a)=>{ if(!n) return; paid[n]=(paid[n]||0)+a; };
+  ops.forEach(p=>{ if(!marked.has(p.tx_id)) add(p.order_num, +p.amount||0); });
+  moneyTx.forEach(t=>{
+    if(t.flow!=='income' || !t.orderNum) return;
+    const rest=(+t.amount||0)-(t.sbId?(allocByTx[t.sbId]||0):0);
+    if(Math.abs(rest)>0.005) add(t.orderNum, rest);
+  });
+  return paid;
+}
+function applyOrderPaidPct(onlyNum){
+  if(!ordersData.length) return;
+  const paid = orderPaidAmounts();
+  ordersData.forEach(order=>{
+    if(onlyNum && order.num!==onlyNum) return;
+    const total = orderTotal(order);
+    if(!total || paid[order.num]===undefined) return;
+    order.payment = Math.min(100, Math.max(0, Math.round(paid[order.num]/total*100)));
+  });
+}
+// Строки оплат одного заказа (для карточки заказа и WhatsApp)
+async function orderPayLines(num){
+  try{
+    const rows = await sbFetch('v_order_pay_lines', 'select=*&order_num=eq.'+encodeURIComponent(num)+'&order=date');
+    if(Array.isArray(rows)) return rows.map(p=>({...p, id:p.tx_id, amount:+p.amount||0}));
+  }catch(e){ /* в базе ещё нет представления — старое правило ниже */ }
+  const [direct, multi] = await Promise.all([
+    sbFetch('money_tx', `select=*&order_num=eq.${encodeURIComponent(num)}&flow=eq.income&order=date`),
+    sbFetch('order_payments', `select=*,money_tx(*)`+`&order_num=eq.${encodeURIComponent(num)}`)
+  ]);
+  const ids = new Set((direct||[]).map(p=>p.id));
+  return [...(direct||[]), ...(multi||[]).filter(p=>p.money_tx && !ids.has(p.money_tx.id)).map(p=>({...p.money_tx, amount:p.amount}))]
+    .sort((a,b)=>(a.date||'').localeCompare(b.date||''));
 }
 
 // Загрузить клиентов из Supabase
@@ -2273,20 +2301,9 @@ async function loadOrderPaymentsFromDB(){
     const data = await sbFetchAllPages('order_payments','select=*');
     if(data){
       window._orderPaymentsData = data;
-      // Пересчитываем % оплаты заказов
+      // Пересчитываем % оплаты заказов (когда операции уже загружены; иначе пересчитает loadMoneyFromDB)
       if(ordersData.length > 0){
-        ordersData.forEach(order=>{
-          const multi = data.filter(p=>p.order_num===order.num).reduce((s,p)=>s+(p.amount||0),0);
-          if(multi > 0){
-            const total = orderTotal(order);
-            if(total > 0){
-              const direct = (window.moneyTx||moneyTx)
-                .filter(t=>t.orderNum===order.num && t.flow==='income')
-                .reduce((s,t)=>s+(t.amount||0),0);
-              order.payment = Math.min(100, Math.round((direct+multi)/total*100));
-            }
-          }
-        });
+        if(_cacheLoaded.money) applyOrderPaidPct();
         // Перерисовываем если открыт журнал заказов
         if(typeof renderOrdersTable==='function') renderOrdersTable();
       }
@@ -2319,7 +2336,10 @@ async function loadOrdersFromDB(){
     const [allOrders, allItems, payments] = await Promise.all([
       sbFetchPagesFast('orders', 'select=*&order=created_at.desc,id.desc', pageSize, {offset:true}),
       sbFetchPagesFast('order_items', 'select=*&order=id.asc', pageSize, {offset:true}),
-      sbFetchAllPages('payment_history', 'select=*'),
+      sbFetchAllPages('v_order_pay_lines', 'select=order_num,date,amount,description')
+        .then(r=>(r||[]).map(p=>({order_num:p.order_num, amount:+p.amount||0, comment:p.description||'Платёж',
+          date:/^\d{4}-\d{2}-\d{2}/.test(p.date||'')?String(p.date).slice(0,10).split('-').reverse().join('.'):(p.date||'')})))
+        .catch(()=>sbFetchAllPages('payment_history', 'select=*').catch(()=>[])),
     ]);
     updateLoading(85, `Заказов: ${allOrders.length}, позиций: ${allItems.length}`);
     const orders = allOrders;
@@ -2879,6 +2899,7 @@ function doLoginOk(u, role, _typedLogin){
       // Загружаем справочник статей расходов
       loadExpenseCategories();
       loadOrderPaymentsFromDB();
+      if(typeof loadBankAccountsFromDB==='function') loadBankAccountsFromDB();
       // Загружаем счётчик задач после логина
       setTimeout(()=>{
         loadTasksFromDB().then(()=>{
@@ -7888,6 +7909,7 @@ window.onerror = function(msg, src, line, col){
         </div>
         <div id="payment-order-info" style="background:var(--bg3);border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:13px"></div>
         <div id="payment-form-error" style="color:var(--red);font-size:13px;min-height:18px;margin-bottom:8px"></div>
+        <div style="font-size:12px;color:var(--text3);margin-bottom:10px">Оплата вносится в «Деньги» с выбором счёта: так её видят касса, банк, ДДС и дебиторка.</div>
         <div class="form-row cols-2">
           <div><label class="label">Дата платежа</label><input id="pay-date" type="date"></div>
           <div><label class="label">Сумма (₸)</label><input id="pay-amount" type="number" min="1" placeholder="0" oninput="updatePaymentPreview()"></div>
@@ -7904,7 +7926,7 @@ window.onerror = function(msg, src, line, col){
         </div>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
           <button class="btn btn-ghost" onclick="closeModal('paymentModal')">Отмена</button>
-          <button class="btn btn-primary" onclick="savePayment()">Зафиксировать платёж</button>
+          <button class="btn btn-primary" onclick="savePayment()">Внести в «Деньги»…</button>
         </div>
       </div>
     </div>
@@ -10810,6 +10832,33 @@ let bankAccounts = [
   {id:'b1c2d3e4-f5a6-7890-bcde-fa1234567891', name:'Халык Банк (USD)',  bank:'АО «Халык Банк»',iin:'KZ946010011285900037', bik:'HSBKKZKX', balance:0, currency:'USD', type:'bank', icon:'💵'},
   {id:'a1b2c3d4-e5f6-7890-abcd-ef1234567890', name:'Kaspi Bank',       bank:'АО «Kaspi Bank»',iin:'', bik:'CASPKZKA', balance:0, openingBalance:967164, currency:'KZT', type:'bank', icon:'🟡'},
 ];
+// Список выше — только запасной, если база не ответила или в ней не выполнен odna-tablica/1_zapis.sql.
+// Настоящий справочник счетов — таблица bank_accounts.
+const BANK_ACCOUNTS_CODE = bankAccounts.map(a=>({...a}));
+let _bankAccLoaded = false, _bankAccLoading = null;
+function baFromRow(r){
+  const c = BANK_ACCOUNTS_CODE.find(a=>a.id===r.id) || {};
+  return {id:r.id, name:r.name||c.name||'', bank:(r.bank_name!=null?r.bank_name:(c.bank||'')),
+    iin:r.iban||c.iin||'', bik:r.bik||c.bik||'', balance:0, openingBalance:+r.opening_balance||0,
+    currency:r.currency||'KZT', type:r.type||'bank', icon:r.icon||(r.type==='cash'?'💵':'🏦'),
+    sortOrder:(r.sort_order!=null?+r.sort_order:999), fromDb:true};
+}
+function loadBankAccountsFromDB(force){
+  if(_bankAccLoaded && !force) return Promise.resolve(true);
+  if(_bankAccLoading && !force) return _bankAccLoading;
+  _bankAccLoading = (async()=>{
+    try{
+      const rows = await sbFetch('bank_accounts','select=*');
+      if(!rows || !rows.length || !('opening_balance' in rows[0])) return false; // база ещё со старой таблицей
+      const list = rows.map(baFromRow).sort((a,b)=>(a.sortOrder-b.sortOrder)||String(a.name).localeCompare(String(b.name),'ru'));
+      bankAccounts = list;
+      _bankAccLoaded = true;
+      return true;
+    } catch(e){ console.warn('⚠️ bank_accounts:', e.message); return false; }
+    finally{ _bankAccLoading = null; }
+  })();
+  return _bankAccLoading;
+}
 
 // Категории операций
 const TX_INCOME_CATS = [
@@ -11420,7 +11469,8 @@ async function confirmSalonTransfer(){
         createdTxIds.push(created?.id);
         if(p.orderNum){
           try{
-            await sbInsert('order_payments', {tx_id:created?.id, order_num:p.orderNum, amount:p.amount});
+            const _full=(typeof findOrderBySearchNum==='function' && /^\d+$/.test(String(p.orderNum).trim()) && findOrderBySearchNum(p.orderNum)) || null;
+            await sbInsert('order_payments', {tx_id:created?.id, order_num:(_full?_full.num:p.orderNum), amount:p.amount});
           } catch(e){ console.warn('⚠️ Не удалось привязать оплату к заказу №'+p.orderNum+':', e.message); }
         }
       }
@@ -15172,8 +15222,9 @@ function esfNormSupplier(s){
   return String(s||'').toLowerCase().replace(/[«»"'“”]/g,' ').replace(/\b(тоо|ип|ао|оао|зао|ооо|llp|too)\b/g,' ').replace(/\s+/g,' ').trim();
 }
 async function esfLinkedReceipts(inv){
-  try{ return (await sbFetch('goods_receipts',`select=id,date,supplier&linked_esf_id=eq.${encodeURIComponent(inv.id)}`))||[]; }
-  catch(e){ return []; }
+  try{ await whEnsureDocs(); }catch(e){}
+  return whDocuments.filter(d=>d.type==='receipt' && d.sourceKind==='purchase' && d.status==='done' && String(d.esfId||'')===String(inv.id))
+    .map(d=>({id:d.id, date:d.date, supplier:d.supplier, num:d.num}));
 }
 async function esfConfirmNotLinked(inv){
   const l=await esfLinkedReceipts(inv);
@@ -15193,10 +15244,12 @@ async function esfRenderLinkBar(inv){
   const done=m.filter(x=>whEsfItemDoc(x.item.id)).length;
   let linked=[], cand=[];
   try{
-    const rows=(await sbFetch('goods_receipts','select=id,date,supplier,linked_esf_id&order=date.desc&limit=300'))||[];
+    await whEnsureDocs();
+    const rows=whDocuments.filter(d=>d.type==='receipt' && d.sourceKind==='purchase' && d.status==='done')
+      .map(d=>({id:d.id, date:d.date, supplier:d.supplier, num:d.num, linked_esf_id:d.esfId||''}));
     linked=rows.filter(r=>String(r.linked_esf_id||'')===String(inv.id));
     const sn=esfNormSupplier(inv.supplier_name);
-    cand=rows.filter(r=>!r.linked_esf_id && sn && esfNormSupplier(r.supplier)===sn && whSourceDone('purchase', r.id));
+    cand=rows.filter(r=>!r.linked_esf_id && sn && esfNormSupplier(r.supplier)===sn);
   }catch(e){}
   if(_currentEsfId!==inv.id) return;
   let html='';
@@ -15207,7 +15260,7 @@ async function esfRenderLinkBar(inv){
   linked.forEach(r=>{ html+=`<div style="font-size:12px;padding:6px 8px;border:1px solid var(--green);border-radius:6px;margin-bottom:6px">
       🔗 Связан с накладной поступления от ${whFmtDate(r.date)} из Закупок — товар уже оприходован по ней.
       <button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="esfLinkReceipt('${inv.id}','${r.id}',false)">Отвязать</button></div>`; });
-  if(!linked.length) cand.forEach(r=>{ const d=whSourceDone('purchase', r.id);
+  if(!linked.length) cand.forEach(r=>{ const d=r;
     html+=`<div style="font-size:12px;padding:6px 8px;border:1px solid var(--amber);border-radius:6px;margin-bottom:6px">
       У этого поставщика есть накладная поступления от ${whFmtDate(r.date)}, уже оприходованная на склад (${whEsc(d?d.num:'')}), без ЭСФ.
       Если это та же поставка, свяжите их — тогда этот ЭСФ на склад повторно не пойдёт.
@@ -15217,9 +15270,9 @@ async function esfRenderLinkBar(inv){
 async function esfLinkReceipt(invId, grId, on){
   const inv=(_esfData?.invoices||[]).find(i=>String(i.id)===String(invId)); if(!inv) return;
   try{
-    await sbPatch('goods_receipts',`id=eq.${grId}`,{linked_esf_id:on?String(inv.id):null});
-    const g=(typeof goodsReceiptsData!=='undefined'?goodsReceiptsData:[]).find(r=>String(r.id)===String(grId));
-    if(g) g.linked_esf_id=on?String(inv.id):null;
+    await whRpc('wh_link_esf',{p_id:+grId, p_esf_id:on?String(inv.id):null});
+    await whEnsureDocs(true);
+    if(typeof grRebuildFromDocs==='function') grRebuildFromDocs();
     esfRenderLinkBar(inv);
   }catch(e){ alert('Не удалось сохранить связь: '+e.message); }
 }
@@ -17813,13 +17866,14 @@ function saveMoneyTx(){
         newTx.sbId = res.id;
         if(_salPays.length) txSalSavePayments(res.id, obj.date, _salPays, obj.desc||'Выдача ЗП из кассы');
         // Сохраняем привязки к заказам
+        const _opPush = r=>{ if(r&&r.tx_id){ (window._orderPaymentsData=window._orderPaymentsData||[]).push(r); applyOrderPaidPct(r.order_num); } };
         if(_txOrderLines.length > 0){
           _txOrderLines.forEach(line=>{
             sbInsert('order_payments',{
               tx_id: res.id,
               order_num: line.orderNum,
               amount: line.amount,
-            }).catch(e=>console.warn('⚠️ order_payments:', e.message));
+            }).then(_opPush).catch(e=>console.warn('⚠️ order_payments:', e.message));
           });
         } else if(obj.orderNum){
           // Одиночный заказ — тоже сохраняем
@@ -17827,7 +17881,7 @@ function saveMoneyTx(){
             tx_id: res.id,
             order_num: obj.orderNum,
             amount: obj.amount,
-          }).catch(e=>console.warn('⚠️ order_payments:', e.message));
+          }).then(_opPush).catch(e=>console.warn('⚠️ order_payments:', e.message));
         }
         saveTxEsfLinks(res.id).then(()=>{ renderCashTx(); renderBankTx(); if(typeof renderAllTx==='function') renderAllTx(); });
       }
@@ -17867,13 +17921,7 @@ function saveMoneyTx(){
 
   // Оплата заказа → обновляем % оплаты в CRM
   if(obj.orderNum && obj.flow==='income' && obj.category==='order_payment'){
-    const order=ordersData.find(o=>o.num===obj.orderNum);
-    if(order){
-      const total=orderTotal(order);
-      const paid=moneyTx.filter(t=>t.orderNum===obj.orderNum&&t.flow==='income')
-        .reduce((s,t)=>s+t.amount,0);
-      order.payment=Math.min(100,Math.round(paid/total*100));
-    }
+    applyOrderPaidPct(obj.orderNum);
   }
 
   closeModal('moneyTxModal');
@@ -17951,7 +17999,7 @@ function openBankAccountModal(id, defaultType){
   document.getElementById('ba-bank').value=acc?.bank||'';
   document.getElementById('ba-iin').value=acc?.iin||'';
   document.getElementById('ba-bik').value=acc?.bik||'';
-  document.getElementById('ba-balance').value=acc?.balance||0;
+  document.getElementById('ba-balance').value=acc?.openingBalance||0;
   document.getElementById('ba-currency').value=acc?.currency||'KZT';
   // Тип счёта
   const typeSel=document.getElementById('ba-type');
@@ -17959,33 +18007,54 @@ function openBankAccountModal(id, defaultType){
   showModal('bankAccountModal');
 }
 
-function saveBankAccount(){
-  const editId=parseInt(document.getElementById('ba-edit-id').value)||0;
+// Счета хранятся в базе (bank_accounts): изменения видят все пользователи
+async function saveBankAccount(){
+  const editId=document.getElementById('ba-edit-id').value||'';
+  const type=document.getElementById('ba-type')?.value||'bank';
+  const old=editId?bankAccounts.find(a=>String(a.id)===String(editId)):null;
   const obj={
     name:    document.getElementById('ba-name').value.trim(),
     bank:    document.getElementById('ba-bank').value.trim(),
     iin:     document.getElementById('ba-iin').value.trim(),
     bik:     document.getElementById('ba-bik').value.trim(),
-    balance: parseFloat(document.getElementById('ba-balance').value)||0,
+    opening: parseFloat(document.getElementById('ba-balance').value)||0,
     currency:document.getElementById('ba-currency').value,
-    type:    document.getElementById('ba-type')?.value||'bank',
-    icon:    document.getElementById('ba-type')?.value==='cash'?'💵':'🏦',
+    type,
   };
   if(!obj.name){alert('Укажите название счёта');return;}
-  if(editId){
-    const idx=bankAccounts.findIndex(a=>a.id===editId);
-    if(idx>=0) bankAccounts[idx]={...bankAccounts[idx],...obj};
-  } else {
-    bankAccounts.push({id:baSeq++,...obj});
+  if(!_bankAccLoaded && !(await loadBankAccountsFromDB())){
+    alert('Счета пока берутся из кода страницы: в базе не выполнен файл odna-tablica/1_zapis.sql. Изменение не сохранится.');
+    return;
   }
+  const row={name:obj.name, bank_name:obj.bank, iban:obj.iin||null, bik:obj.bik||null, opening_balance:obj.opening,
+    currency:obj.currency, type:obj.type, icon:(old&&old.type===type&&old.icon)?old.icon:(type==='cash'?'💵':'🏦')};
+  try{
+    if(old){ await sbPatch('bank_accounts', 'id=eq.'+encodeURIComponent(old.id), row); }
+    else {
+      row.sort_order = bankAccounts.reduce((m,a)=>Math.max(m, a.sortOrder<999?a.sortOrder:0), 0) + 1;
+      await sbInsert('bank_accounts', row);
+    }
+    await loadBankAccountsFromDB(true);
+  } catch(e){ alert('Не удалось сохранить счёт: '+e.message); return; }
   closeModal('bankAccountModal');
   renderBankAccounts(); renderMoneyKPIs();
 }
 
-function deleteBankAccount(){
-  const id=parseInt(document.getElementById('ba-edit-id').value)||0;
-  if(!id||!confirm('Удалить счёт? Все операции по нему сохранятся.')) return;
-  bankAccounts=bankAccounts.filter(a=>a.id!==id);
+async function deleteBankAccount(){
+  const id=document.getElementById('ba-edit-id').value||'';
+  const acc=bankAccounts.find(a=>String(a.id)===String(id));
+  if(!acc) return;
+  const used=moneyTx.filter(t=>String(t.accountId)===String(id)).length
+    + (typeof moneyTxMarked!=='undefined'?(moneyTxMarked||[]).filter(t=>String(t.accountId)===String(id)).length:0);
+  if(used){ alert(`По счёту «${acc.name}» есть операции (${used}). Удалить его нельзя: операции остались бы без счёта.`); return; }
+  if(!confirm(`Удалить счёт «${acc.name}»? Операций по нему нет.`)) return;
+  try{
+    await sbDelete('bank_accounts', 'id=eq.'+encodeURIComponent(id));
+    await loadBankAccountsFromDB(true);
+  } catch(e){
+    alert(/foreign key|violates/i.test(e.message)?'По этому счёту в базе есть операции, удалить его нельзя.':'Не удалось удалить счёт: '+e.message);
+    return;
+  }
   closeModal('bankAccountModal');
   renderBankAccounts(); renderMoneyKPIs();
 }
@@ -33171,63 +33240,27 @@ function renderPaymentHistory(order){
   </div>`;
 }
 
-function savePayment(){
+async function savePayment(){
   const order=ordersData.find(o=>o.num===arCurrentOrderNum);
   const err=document.getElementById('payment-form-error');
   if(!order){ err.textContent='Заказ не найден'; return; }
-
   const amount=parseFloat(document.getElementById('pay-amount').value)||0;
   const date=document.getElementById('pay-date').value;
   const comment=document.getElementById('pay-comment').value.trim();
-
   if(!amount||amount<=0){ err.textContent='Введите сумму платежа'; return; }
-
-  const total=orderTotal(order);
-  const currentPaid=total*(order.payment/100);
-  if(amount>total-currentPaid+0.01){
-    err.textContent=`Сумма превышает остаток долга (${fmtCurrency(Math.round(total-currentPaid))})`;
-    return;
-  }
-
   err.textContent='';
-
-  // Add to payment history
-  if(!order.paymentHistory) order.paymentHistory=[];
-  const newPayment = {
-    date: date ? new Date(date).toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'}) : TODAY.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'}),
-    amount, comment: comment||'Платёж'
-  };
-  order.paymentHistory.push(newPayment);
-
-  // Recalculate payment % from history total
-  const totalPaid=order.paymentHistory.reduce((s,p)=>s+p.amount,0);
-  order.payment=Math.min(100, Math.round(totalPaid/total*100));
-
-  // Сохраняем платёж в Supabase
-  sbInsert('payment_history', {
-    order_num: order.num,
-    date:      newPayment.date,
-    amount:    newPayment.amount,
-    comment:   newPayment.comment,
-  }).then(()=>{
-    // Обновляем % оплаты в заказе
-    sbPatch('orders', `num=eq.${order.num}`, {payment: order.payment});
-    console.log('✅ Платёж сохранён в Supabase');
-  }).catch(e=>console.warn('⚠️ Ошибка сохранения платежа:', e.message));
-
-  err.style.color='var(--green)';
-  err.textContent='✓ Платёж зафиксирован! Оплачено: '+order.payment+'%';
-
-  // Refresh all UI that depends on payment
-  renderOrders();
-  renderMrpOrdersJournal();
-  renderPL();
-
+  if(!_cacheLoaded.money && typeof loadMoneyFromDB==='function') await loadMoneyFromDB();
+  closeModal('paymentModal');
+  // Тот же приход, что «📥 Приход» в «Деньгах»: с выбором счёта, разноской по заказу и закрытым периодом
+  openMoneyTxModal('cash','income',null,order.num);
   setTimeout(()=>{
-    err.textContent=''; err.style.color='var(--red)';
-    closeModal('paymentModal');
-    renderAR();
-  },1000);
+    const set=(id,v)=>{ const el=document.getElementById(id); if(el){ el.value=v; el.dispatchEvent(new Event('input',{bubbles:true})); } };
+    if(date) set('tx-date', date);
+    set('tx-amount', Math.round(amount));
+    set('tx-desc', (comment?comment+' · ':'')+'Оплата заказа '+order.num);
+    const cp=document.getElementById('tx-counterparty');
+    if(cp && !cp.value) cp.value=(typeof resolveCustomerName==='function'?resolveCustomerName(order):order.customer)||'';
+  }, 50);
 }
 
 // ---- EXCEL EXPORT ----
@@ -33934,7 +33967,7 @@ function svdLoadDeps(){
   if(!_cacheLoaded.money) add('Деньги (операции)', ['money_tx'], loadMoneyFromDB());
   if(!realizationsData.length && typeof loadRealizationsFromDB==='function') add('Продажи (реализации)', ['realizations'], loadRealizationsFromDB());
   if(!_expenseCatsLoaded || !_expenseCats.length) add('Статьи расходов', [], loadExpenseCategories());
-  if(!ordersData.length && typeof loadOrdersFromDB==='function') add('Заказы и оплаты', ['orders','order_items','payment_history'], loadOrdersFromDB());
+  if(!ordersData.length && typeof loadOrdersFromDB==='function') add('Заказы и оплаты', ['orders','order_items','v_order_pay_lines'], loadOrdersFromDB());
   if(!advanceReports.length && typeof loadAdvancesFromDB==='function') add('Авансовые отчёты', ['advance_reports'], loadAdvancesFromDB());
   if(!suppliersData.length && typeof loadSuppliersFromDB==='function') add('Поставщики', [], loadSuppliersFromDB());
   if(!warehouseData.length && typeof loadWarehouseFromDB==='function') add('Склад', [], loadWarehouseFromDB());
@@ -35972,8 +36005,10 @@ function whDocFromRow(r){
     orderNum:r.order_num||'', supplier:r.supplier||'', esfRef:r.esf_ref||'', note:r.note||'',
     createdBy:r.created_by||'', postedAt:r.posted_at||null, postedBy:r.posted_by||'',
     sourceKind:r.source_kind||'', sourceId:r.source_id||'',
+    esfId:r.esf_id||'',
     items:(Array.isArray(r.items)?r.items:[]).map(it=>({materialId:(it.material_id!=null?String(it.material_id):''), name:it.name||'', unit:it.unit||'',
       qty:+it.qty||0, price:+it.price||0, esfItemId:it.esf_item_id||null,
+      requestName:it.request_name||'', invoiceName:it.invoice_name||'', requestId:(it.request_id!=null?it.request_id:null),
       factQty:(it.fact_qty!=null?+it.fact_qty:null), bookQty:(it.book_qty!=null?+it.book_qty:null)}))};
 }
 function whDocToRow(d){
@@ -35981,7 +36016,8 @@ function whDocToRow(d){
     writeoff_type:d.writeoffType||null, writeoff_src:d.writeoffSrc||null, order_num:d.orderNum||null,
     supplier:d.supplier||null, esf_ref:d.esfRef||null, note:d.note||null,
     items:(d.items||[]).map(it=>{ const o={material_id:it.materialId, name:it.name||'', unit:it.unit||'', qty:+it.qty||0, price:+it.price||0};
-      if(it.factQty!=null) o.fact_qty=+it.factQty; if(it.esfItemId) o.esf_item_id=it.esfItemId; return o; })};
+      if(it.factQty!=null) o.fact_qty=+it.factQty; if(it.esfItemId) o.esf_item_id=it.esfItemId;
+      if(it.requestName) o.request_name=it.requestName; if(it.invoiceName) o.invoice_name=it.invoiceName; if(it.requestId!=null) o.request_id=it.requestId; return o; })};
 }
 // Расхождение строки инвентаризации: у проведённой — из базы, у черновика — факт минус текущий остаток
 function whInvDiff(d, it){
@@ -45366,25 +45402,37 @@ function handleProdWorksheetImport(file){
 let materialRequestsData = [];
 let materialNameAliases = [];
 let goodsReceiptsData = [];
+// Поступления = приходы склада (ПН, таблица wh_documents). Накладная Закупок — это ПН с основанием «purchase»,
+// приход по ЭСФ — ПН с основанием «esf». Отдельной таблицы накладных больше нет.
+function grRebuildFromDocs(){
+  goodsReceiptsData = (typeof whDocuments!=='undefined'?whDocuments:[]).filter(d=>d.type==='receipt').map(d=>({
+    id: d.sourceKind==='purchase' ? String(d.sourceId) : 'wh'+d.id,
+    whId: d.id, num: d.num, status: d.status, sourceKind: d.sourceKind||'',
+    date: d.date||'', supplier: d.supplier||'', esfRef: d.esfRef||'',
+    linked_esf_id: d.sourceKind==='esf' ? String(d.sourceId) : (d.esfId||null),
+    items: (d.items||[]).map(it=>({request_name:it.requestName||'', invoice_name:it.invoiceName||it.name||'', name:it.name||'',
+      material_id:it.materialId||'', qty:+it.qty||0, unit:it.unit||'', price:+it.price||0, amount:(+it.qty||0)*(+it.price||0), request_id:it.requestId}))
+  }));
+}
+function grNewKey(){ return 'gr-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7); }
 let _purchExtraLoaded = false;
 let grEditItems = [];
 
 async function initPurchasesExtra(){
   if(!_purchExtraLoaded){
     try{
-      const [reqs, aliases, receipts] = await Promise.all([
+      const [reqs, aliases] = await Promise.all([
         sbFetchAllPages('material_requests','select=*&order=created_at.desc'),
         sbFetchAllPages('material_name_aliases','select=*'),
-        sbFetchAllPages('goods_receipts','select=*&order=created_at.desc'),
       ]);
       materialRequestsData = reqs||[];
       materialNameAliases  = aliases||[];
-      goodsReceiptsData    = receipts||[];
       _purchExtraLoaded = true;
-      if(typeof whEnsureDocs==='function') await whEnsureDocs().catch(()=>{});
     } catch(e){
-      console.warn('⚠️ Не удалось загрузить заявки/поступления — проверьте, что выполнен SQL (material_requests, material_name_aliases, goods_receipts):', e.message);
+      console.warn('⚠️ Не удалось загрузить заявки — проверьте, что выполнен SQL (material_requests, material_name_aliases):', e.message);
     }
+    if(typeof whEnsureDocs==='function') await whEnsureDocs().catch(()=>{});
+    grRebuildFromDocs();
   }
   if(!warehouseData.length && typeof loadWarehouseFromDB==='function') await loadWarehouseFromDB();
   if(!techCardsData.length){
@@ -45651,17 +45699,19 @@ function renderGoodsReceipts(){
   tbody.innerHTML = goodsReceiptsData.length ? goodsReceiptsData.map(r=>{
     const items = r.items||[];
     const sum = items.reduce((s,it)=>s+(it.amount||0),0);
-    return `<tr style="cursor:pointer" onclick="openGoodsReceiptModal(${r.id})">
-      <td>${r.date?r.date.split('-').reverse().join('.'):'—'}</td>
-      <td>${r.supplier||'—'}</td>
+    const open = r.sourceKind==='purchase' ? `openGoodsReceiptModal('${whEsc(r.id)}')` : `viewWhDoc(${+r.whId})`;
+    const esf = r.sourceKind==='esf' ? `<span class="badge badge-green" style="font-size:10px">По ЭСФ</span>`
+      : r.linked_esf_id ? `<span class="badge badge-green" style="font-size:10px">Связана</span>` : `<span class="badge badge-amber" style="font-size:10px">Без ЭСФ</span>`;
+    return `<tr style="cursor:pointer" onclick="${open}">
+      <td>${r.date?String(r.date).slice(0,10).split('-').reverse().join('.'):'—'}</td>
+      <td>${whEsc(r.supplier||'—')}</td>
       <td>${items.length}</td>
       <td style="font-family:monospace">₸${Math.round(sum).toLocaleString('ru-RU')}</td>
-      <td>${r.linked_esf_id?`<span class="badge badge-green" style="font-size:10px">Связана</span>`:`<span class="badge badge-amber" style="font-size:10px">Без ЭСФ</span>`}</td>
-      <td>${(()=>{ const d=typeof whSourceDone==='function'?whSourceDone('purchase', r.id):null;
-        return d?`<span class="badge badge-green" style="font-size:10px">${whEsc(d.num)}</span>`:`<span class="badge badge-amber" style="font-size:10px">Не оприходована</span>`; })()}</td>
-      <td><button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="event.stopPropagation();openGoodsReceiptModal(${r.id})">✏️</button></td>
+      <td>${esf}</td>
+      <td>${r.status==='done'?`<span class="badge badge-green" style="font-size:10px">${whEsc(r.num)}</span>`:`<span class="badge badge-amber" style="font-size:10px">Не оприходована</span>`}</td>
+      <td><button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="event.stopPropagation();${open}">${r.sourceKind==='purchase'?'✏️':'👁'}</button></td>
     </tr>`;
-  }).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:20px">Накладных пока нет</td></tr>`;
+  }).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:20px">Поступлений пока нет</td></tr>`;
 }
 
 function openNewGoodsReceiptModal(){
@@ -45685,7 +45735,7 @@ function grSetPostBtn(id){
   b.textContent = d ? `📦 Сохранить и перепровести (${d.num})` : '📦 Сохранить и оприходовать';
 }
 function openGoodsReceiptModal(id){
-  const r = goodsReceiptsData.find(x=>x.id===id);
+  const r = goodsReceiptsData.find(x=>String(x.id)===String(id));
   if(!r) return;
   document.getElementById('gr-modal-date').value = r.date||'';
   document.getElementById('gr-modal-supplier').value = r.supplier||'';
@@ -45741,21 +45791,37 @@ async function saveGoodsReceipt(post){
   const supplier = document.getElementById('gr-modal-supplier').value.trim();
   const validItems = grEditItems.filter(it=>it.request_name||it.invoice_name);
   if(!validItems.length){ alert('Добавьте хотя бы одну позицию.'); return; }
-  const payload = {date, supplier, items: validItems, updated_at:new Date().toISOString()};
-  const editId = document.getElementById('goodsReceiptModal').dataset.editId;
-  let savedId = editId;
+  if(!(await whSrcReady())){ alert('Накладная не сохранена: в базе не выполнен файл svyaz-sklad/2_svyaz.sql (документы склада).'); return; }
+  if(!warehouseData.length && typeof loadWarehouseFromDB==='function') await loadWarehouseFromDB();
+  await whEnsureDocs(true);
+  const editId = document.getElementById('goodsReceiptModal').dataset.editId || '';
+  const key = editId || grNewKey();
+  const done = whSourceDone('purchase', key);
+  if(!post && done){
+    alert(`Накладная уже оприходована документом ${done.num}. Чтобы изменить её, нажмите «Сохранить и перепровести»: старый приход снимется со склада, вместо него будет проведён новый.`);
+    return;
+  }
+  const items = validItems.map(it=>{
+    const m=warehouseData.find(w=>w.name===it.invoice_name) || warehouseData.find(w=>w.name===it.request_name);
+    const o={material_id:m?(m.sbId||m.id):'', name:m?m.name:(it.invoice_name||it.request_name||''), unit:(m&&m.unit)||it.unit||'',
+      qty:+it.qty||0, price:+it.price||0, request_name:it.request_name||'', invoice_name:it.invoice_name||''};
+    if(it.request_id!=null) o.request_id=it.request_id;
+    return o;
+  });
   try{
-    if(editId){
-      await sbPatch('goods_receipts', `id=eq.${editId}`, payload);
-      const idx = goodsReceiptsData.findIndex(r=>String(r.id)===String(editId));
-      if(idx>-1) goodsReceiptsData[idx] = {...goodsReceiptsData[idx], ...payload};
+    if(post){
+      const ok = await grPostToStock(key, {date, supplier, items:validItems}, items);
+      if(!ok) return;
     } else {
-      const res = await sbInsert('goods_receipts', payload);
-      goodsReceiptsData.unshift(res);
-      savedId = res && res.id;
+      // Черновик ПН: склад не меняется, проведёт кнопка «Сохранить и оприходовать»
+      const draft = whSourceDocs('purchase', key).find(d=>d.status!=='done');
+      const row = {type:'receipt', date:date||whToday(), status:'draft', supplier:supplier||null, note:'Накладная из Закупок',
+        items, source_kind:'purchase', source_id:key};
+      if(draft) await sbPatch('wh_documents', 'id=eq.'+draft.id, row);
+      else await sbInsert('wh_documents', {...row, num:whNextNum('receipt'), created_by:whUser()||null});
+      await whEnsureDocs(true);
     }
-    // Запоминаем соответствия названий на будущее (чтобы не сопоставлять
-    // одно и то же заново), и закрываем связанные заявки как "пришедшие"
+    // Запоминаем соответствия названий на будущее и закрываем связанные заявки как "пришедшие"
     for(const it of validItems){
       if(it.request_name && it.invoice_name && !findAliasFor(it.request_name)){
         try{
@@ -45763,36 +45829,26 @@ async function saveGoodsReceipt(post){
           materialNameAliases.push(a);
         } catch(e){ /* пара уже могла существовать — не критично */ }
       }
-      if(it.request_id){
-        await updateMaterialRequestStatus(it.request_id, 'received');
-      }
+      if(it.request_id) await updateMaterialRequestStatus(it.request_id, 'received');
     }
     closeModal('goodsReceiptModal');
-    if(post && savedId) await grPostToStock(savedId, payload);
-    else if(savedId && typeof whSourceDone==='function' && whSourceDone('purchase', savedId))
-      alert(`Накладная сохранена. Она уже оприходована документом ${whSourceDone('purchase', savedId).num}, поэтому склад не изменился. Чтобы обновить склад, откройте накладную и нажмите «Сохранить и перепровести».`);
+    grRebuildFromDocs();
     renderGoodsReceipts();
     renderMaterialRequests();
   } catch(e){
     alert('Не удалось сохранить накладную: '+e.message);
   }
 }
-// Накладная поступления → приход на склад (ПН). Повторное проведение заменяет прежний приход.
-async function grPostToStock(id, rec){
-  if(!(await whSrcReady())){ alert('Накладная сохранена, но на склад не оприходована: в базе не выполнен файл svyaz-sklad/2_svyaz.sql.'); return false; }
-  if(!warehouseData.length && typeof loadWarehouseFromDB==='function') await loadWarehouseFromDB();
-  await whEnsureDocs(true);
-  const items=[], bad=[];
-  (rec.items||[]).forEach(it=>{
-    const m=warehouseData.find(w=>w.name===it.invoice_name) || warehouseData.find(w=>w.name===it.request_name);
-    const nm=(it.invoice_name||it.request_name||'').trim();
-    if(!m){ bad.push(`${nm||'(без названия)'} — нет на складе`); return; }
-    if((+it.qty||0)<=0){ bad.push(`${m.name} — количество 0`); return; }
-    const ex=items.find(x=>String(x.material_id)===String(m.sbId||m.id));
-    if(ex){ const q=ex.qty+(+it.qty); ex.price=q?Math.round((ex.qty*ex.price+(+it.qty)*(+it.price||0))/q*100)/100:0; ex.qty=q; }
-    else items.push({material_id:m.sbId||m.id, name:m.name, unit:m.unit||it.unit||'', qty:+it.qty, price:+it.price||0});
+// Накладная Закупок → приход на склад (ПН). Повторное проведение заменяет прежний приход.
+async function grPostToStock(id, rec, docItems){
+  const bad=[]; const items=[];
+  (docItems||[]).forEach(it=>{
+    const nm=(it.invoice_name||it.request_name||it.name||'').trim();
+    if(!it.material_id){ bad.push(`${nm||'(без названия)'} — нет на складе`); return; }
+    if((+it.qty||0)<=0){ bad.push(`${it.name} — количество 0`); return; }
+    items.push(it);
   });
-  if(bad.length){ alert('Накладная сохранена, но на склад не оприходована. Выберите для этих строк материал из списка склада (колонка «Материал по накладной») и укажите количество:\n\n'+bad.join('\n')); return false; }
+  if(bad.length){ alert('Накладная не оприходована. Выберите для этих строк материал из списка склада (колонка «Материал по накладной») и укажите количество:\n\n'+bad.join('\n')); return false; }
   const old=whSourceDone('purchase', id);
   if(old && !confirm(`Накладная уже оприходована документом ${old.num}. Перепровести? Старый приход снимется со склада, вместо него будет проведён новый.`)) return false;
   try{
@@ -45800,10 +45856,9 @@ async function grPostToStock(id, rec){
       source_kind:'purchase', source_id:String(id), replace:old?'true':'', items});
     await whRefreshStock(items.map(i=>i.material_id).concat(old?old.items.map(i=>i.materialId):[]));
     await whEnsureDocs(true);
-    renderGoodsReceipts();
     alert(`✅ Приход ${r.num} проведён: ${items.length} поз. на склад`);
     return true;
-  }catch(e){ alert('Накладная сохранена, но на склад не оприходована: '+e.message); await whEnsureDocs(true); renderGoodsReceipts(); return false; }
+  }catch(e){ alert('Накладная не оприходована: '+e.message); await whEnsureDocs(true); return false; }
 }
 
 
@@ -49812,22 +49867,8 @@ function renderOrderModalPayments(){
   if(tbody) tbody.innerHTML='<tr><td colspan="5" style="text-align:center;padding:16px;color:var(--text3)">⏳ Загрузка...</td></tr>';
 
   // Загружаем платежи из обоих источников
-  Promise.all([
-    sbFetch('money_tx', `select=*&order_num=eq.${encodeURIComponent(orderNum)}&flow=eq.income&order=date`),
-    sbFetch('order_payments', `select=*,money_tx(*)`+`&order_num=eq.${encodeURIComponent(orderNum)}`)
-  ]).then(([directPayments, multiPayments])=>{
-    directPayments = directPayments||[];
-    multiPayments = multiPayments||[];
-
+  orderPayLines(orderNum).then(payments=>{
     // Строим единый список — из прямых и из order_payments (избегаем дублей)
-    const directIds = new Set(directPayments.map(p=>p.id));
-    const multiRows = multiPayments
-      .filter(p=>p.money_tx && !directIds.has(p.money_tx.id))
-      .map(p=>({...p.money_tx, amount: p.amount, _fromMulti: true}));
-
-    const payments = [...directPayments, ...multiRows]
-      .sort((a,b)=>(a.date||'').localeCompare(b.date||''));
-
     const paid = payments.reduce((s,t)=>s+(t.amount||0), 0);
       const debt = Math.max(0, total - paid);
       const pct  = total>0 ? Math.round(paid/total*100) : 0;
@@ -49854,7 +49895,7 @@ function renderOrderModalPayments(){
             <td><span class="badge badge-green" style="font-size:10px">${cat}</span></td>
             <td style="text-align:right;font-family:monospace;color:var(--green);font-weight:600">${fmt(p.amount||0)}</td>
             <td style="font-size:12px;color:var(--text3)">${p.description||p.counterparty||'—'}</td>
-            <td style="font-size:11px;color:var(--text3)">${p.account_id||'—'}</td>
+            <td style="font-size:11px;color:var(--text3)">${(bankAccounts.find(a=>String(a.id)===String(p.account_id))||{}).name||p.account_id||'—'}</td>
           </tr>`;
         }).join('');
       } else {
@@ -51815,17 +51856,9 @@ function waClientName(o){
 // ── Оплаты заказа: те же источники, что вкладка «Платежи» в карточке заказа ──
 async function waLoadPays(num){
   if(_wa.pays[num]) return _wa.pays[num];
-  var direct=[], multi=[];
-  try{
-    var r=await Promise.all([
-      sbFetch('money_tx','select=id,date,amount&order_num=eq.'+encodeURIComponent(num)+'&flow=eq.income&order=date'),
-      sbFetch('order_payments','select=amount,money_tx(id,date)&order_num=eq.'+encodeURIComponent(num))
-    ]);
-    direct=r[0]||[]; multi=r[1]||[];
-  }catch(e){ return null; }
-  var ids={}; direct.forEach(function(p){ ids[p.id]=1; });
-  var list=direct.map(function(p){ return {date:p.date||'', amount:+p.amount||0}; });
-  multi.forEach(function(p){ if(p.money_tx && !ids[p.money_tx.id]) list.push({date:p.money_tx.date||'', amount:+p.amount||0}); });
+  var list=[];
+  try{ list=(await orderPayLines(num)).map(function(p){ return {date:p.date||'', amount:+p.amount||0}; }); }
+  catch(e){ return null; }
   list.sort(function(a,b){ return String(a.date).localeCompare(String(b.date)); });
   return (_wa.pays[num]={list:list, sum:list.reduce(function(s,p){return s+p.amount;},0)});
 }
