@@ -3734,6 +3734,7 @@ window.onerror = function(msg, src, line, col){
           <button class="btn btn-ghost btn-sm" onclick="addOrderToWorksheetByNum()" title="Добавить в лист все позиции одного заказа">+ Заказ</button>
           <span style="border-left:1px solid var(--border);height:22px"></span>
           <button class="btn btn-ghost btn-sm" onclick="ptStagesForSelected()" title="Поставить этапы по маршруту технологии Т1–Т7 отмеченным галочкой позициям, у которых этапов ещё нет">🧭 Этапы по технологии</button>
+          <button class="btn btn-ghost btn-sm" onclick="pwbToKto()" title="Создать карту разработки КТО по отмеченным позициям одного заказа">🛠 В КТО</button>
           <button class="btn btn-ghost btn-sm" onclick="ptAdmitSelected()" title="Отметить позиции «допущено в производство» (начальник производства, директор)">✅ Допустить</button>
           <button class="btn btn-ghost btn-sm" onclick="ptAdmitSelected(true)" title="Снять отметку «допущено»">↩ Снять допуск</button>
           <span style="flex:1"></span>
@@ -3755,6 +3756,7 @@ window.onerror = function(msg, src, line, col){
           <ol style="margin:6px 0 0 18px;padding:0">
             <li><b>Добавить работу:</b> «+ Заказы за период…» добавляет позиции всех заказов за 3 дня / неделю / месяц / год; «+ Заказ» — один заказ по номеру.</li>
             <li><b>Технология и участок:</b> значок <b>Т1–Т7</b> у товара показывает технологию (клик — сменить, только Дархан и директор; «Т?» — не определена). <b>📍 Уч.N</b> в колонке «Цех» — участок, где позиция сейчас.</li>
+            <li><b>КТО:</b> отметьте позиции одного заказа и нажмите «🛠 В КТО» — откроется карта разработки только с этими позициями. У переданных позиций стоит метка «🛠 КТО: статус» (клик — открыть карту).</li>
             <li><b>Допуск:</b> отметьте позиции галочкой и нажмите «✅ Допустить». Начальники участков берут в работу допущенные (фильтр «Допуск»).</li>
             <li><b>Этапы:</b> «🧭 Этапы по технологии» ставит маршрут отмеченным позициям. ✏️ у строки — окно позиции: исполнители, «▶ Начать работу», «✅ Завершить работу» (начисляет сдельную оплату), материалы.</li>
             <li><b>Мои / Все позиции:</b> «👤 Мои позиции» — где вы исполнитель, ваша бригада или вы отметили ☆. В «Все позиции» ваши строки подсвечены голубым (начальнику участка — ещё и позиции его участка). «Проводить этапы датой» — дата начислений (например, для прошлого месяца).</li>
@@ -39291,9 +39293,10 @@ function ordItemsCell(order){
   const esc=v=>String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const its=(order&&order.items)||[];
   if(!its.length) return '<td style="font-size:12px;color:var(--text3)">—</td>';
-  const line=it=>{ const q=(it.qty!=null&&it.qty!=='')?(' × '+it.qty+(it.unit?' '+it.unit:'')):''; return (it.name||'—')+q; };
+  // «1. Стул 999 × 2» — номер позиции в заказе, как «поз. N» в производстве
+  const line=(it,i)=>{ const q=(it.qty!=null&&it.qty!=='')?(' × '+it.qty+(it.unit?' '+it.unit:'')):''; return (i+1)+'. '+(it.name||'—')+q; };
   const MAX=5;
-  const shown=its.slice(0,MAX).map(it=>'<div style="white-space:normal;line-height:1.3">'+esc(line(it))+'</div>').join('');
+  const shown=its.slice(0,MAX).map((it,i)=>'<div style="white-space:normal;line-height:1.3">'+esc(line(it,i))+'</div>').join('');
   const more=its.length>MAX?'<div style="color:var(--text3)">… ещё '+(its.length-MAX)+'</div>':'';
   return '<td class="ord-items-cell" style="font-size:12px;min-width:170px;max-width:320px" title="'+esc(its.map(line).join('\n'))+'">'+shown+more+'</td>';
 }
@@ -44900,7 +44903,7 @@ function renderProdWorksheet(){
       <td style="max-width:170px;white-space:normal;background:var(--bg3)">${execHtml}</td>
       <td style="max-width:170px;white-space:normal;background:var(--bg3)">${matsHtml}</td>
       <td>${r.item.techCard&&r.item.techCard.length?`<span title="${r.item.techCard.map(t=>t.name).join(', ')}">📋 ${r.item.techCard.length}</span>`:'<span style="color:var(--text3)">—</span>'}</td>
-      <td>${r.progress.completed||r.progress.stages.some(s=>s.posted)?'<span class="badge badge-green" style="font-size:10px">Есть проводки</span>':'<span style="color:var(--text3);font-size:11px">черновик</span>'}${ptAdmitBadge(r)}</td>
+      <td>${r.progress.completed||r.progress.stages.some(s=>s.posted)?'<span class="badge badge-green" style="font-size:10px">Есть проводки</span>':'<span style="color:var(--text3);font-size:11px">черновик</span>'}${ptAdmitBadge(r)}${pwbKtoBadge(r)}</td>
       <td style="display:flex;gap:4px">
         <button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="openPwbStageEditor('${r.itemKey}')">✏️</button>
         <button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="deleteProdWbRow('${r.itemKey}')">✕</button>
@@ -44957,6 +44960,7 @@ async function ptLoad(force){
     _pt.retail = new Map(); (catalogData||[]).forEach(p=>{ if(+p.price_retail>0) _pt.retail.set(prNorm(p.name), +p.price_retail); });
   }catch(e){}
   try{ if(typeof prLoad==='function') await prLoad(); }catch(e){}
+  try{ if(typeof TP!=='undefined' && TP.ok===null && typeof tpLoad==='function') await tpLoad(); }catch(e){}   // метки «в КТО» у позиций
   try{ if(!_wsLoaded && typeof wsLoadWorkshops==='function') await wsLoadWorkshops(); }catch(e){}
   await ptLoadWb();
   _pt.loaded = true; _pt.loading = false;
@@ -45247,6 +45251,30 @@ function pwbShowMore(all){ _pwbLimit = all ? 1e9 : _pwbLimit+pwbPageSize(); rend
 function pwbMoreRow(shown, total){
   if(shown>=total) return '';
   return `<tr><td colspan="13" style="text-align:center;padding:12px;background:var(--bg3)"><span style="color:var(--text2);font-size:12px;margin-right:10px">На экране ${shown} из ${total}. Остальные не рисуются сразу, чтобы страница не зависала; можно сузить фильтром.</span><button class="btn btn-ghost btn-sm" onclick="pwbShowMore()">Показать ещё ${Math.min(pwbPageSize(),total-shown)}</button> <button class="btn btn-ghost btn-sm" onclick="pwbShowMore(true)" title="Все ${total} строк сразу — страница может подвиснуть">Показать все</button></td></tr>`;
+}
+// ── КТО из Рабочего листа: начальник производства передаёт отмеченные позиции одного заказа ──
+function pwbKtoCard(r){
+  try{ if(typeof TP==='undefined' || !TP.ok || typeof tpCoveredIdx!=='function') return null; return tpCoveredIdx(r.orderNum)[r.itemIdx]||null; }catch(e){ return null; }
+}
+function pwbKtoBadge(r){
+  const c = pwbKtoCard(r); if(!c) return '';
+  const st = (typeof TP_ST!=='undefined' && TP_ST[c.status]) || c.status || '';
+  const cls = (typeof TP_ST_BADGE!=='undefined' && TP_ST_BADGE[c.status]) || 'badge-blue';
+  return `<div><span class="badge ${cls}" style="font-size:10px;cursor:pointer" title="${ptEsc('Карта разработки '+(c.num||'')+' · '+st+'. Нажмите, чтобы открыть')}" onclick="event.stopPropagation();tpOpen(${+c.id})">🛠 КТО: ${ptEsc(st)}</span></div>`;
+}
+async function pwbToKto(){
+  const keys = [...pwbSelected].filter(k=>prodWbRows.some(r=>r.itemKey===k));
+  if(!keys.length){ alert('Отметьте галочкой позиции одного заказа, которые нужно передать в КТО.'); return; }
+  const orders = [...new Set(keys.map(k=>k.split('|')[0]))];
+  if(orders.length>1){ alert('Отмечены позиции из '+orders.length+' заказов. Одна карта разработки — один заказ: отметьте позиции одного заказа.'); return; }
+  if(typeof tpNew!=='function'){ alert('Раздел «Техподготовка» на этой странице недоступен.'); return; }
+  const idxs = keys.map(k=>+k.split('|')[1]);
+  await tpNew({order:orders[0]});
+  const boxes = [...document.querySelectorAll('.tp-new-it')];
+  boxes.forEach(x=>{ if(!x.disabled) x.checked = idxs.includes(+x.value); });
+  const already = boxes.filter(x=>x.disabled && idxs.includes(+x.value)).length;
+  const err = document.getElementById('tp-new-err');
+  if(err && already) err.textContent = (already===idxs.length ? 'Отмеченные позиции уже в картах разработки.' : 'Часть отмеченных позиций уже в картах разработки — они не отмечены.');
 }
 function pwbAddPeriod(sel){ const d=+sel.value; sel.value=''; if(d) addOrdersToWorksheetByPeriod(d); }
 // =============== /Рабочий лист: ускорение и подсказки ===============
