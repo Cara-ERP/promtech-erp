@@ -3746,6 +3746,7 @@ ${PL_MONTH_LABELS.map((m,i)=>`<option value="${i+1}">${m}</option>`).join('')}
 <input type="file" id="pwb-import-file" accept=".xlsx,.xls" style="display:none" onchange="handleProdWorksheetImport(this.files[0])">
 <button class="btn btn-ghost btn-sm" style="text-align:left" onclick="exportProdWorksheetExcel()" title="Выгрузить лист в Excel">📥 Экспорт в Excel</button>
 <button class="btn btn-ghost btn-sm" style="text-align:left" onclick="printProdWorksheet()" title="Печать листа (альбомная А4)">🖨 Печать</button>
+<button class="btn btn-ghost btn-sm" style="text-align:left" onclick="pwbSrokiOpen()" title="Сколько дней занимает каждый этап технологии и запас до отправки (директор, начальник производства, К.Т.О.)">⚙ Сроки этапов</button>
 <button class="btn btn-ghost btn-sm" style="text-align:left" onclick="deleteSelectedProdWbRows()" title="Убрать из листа отмеченные галочкой позиции">✕ Удалить отмеченные</button>
 <button class="btn btn-ghost btn-sm" style="text-align:left;color:var(--red)" onclick="clearProdWorksheet()" title="Убрать из листа все позиции">🗑 Очистить весь лист</button>
 </div>
@@ -3761,7 +3762,7 @@ ${PL_MONTH_LABELS.map((m,i)=>`<option value="${i+1}">${m}</option>`).join('')}
 <li><b>Допуск:</b> отметьте позиции галочкой и нажмите «✅ Допустить». Начальники участков берут в работу допущенные (фильтр «Допуск»).</li>
 <li><b>Этапы:</b> «🧭 Этапы по технологии» ставит маршрут отмеченным позициям. ✏️ у строки — окно позиции: исполнители, «▶ Начать работу», «✅ Завершить работу» (начисляет сдельную оплату), материалы.</li>
 <li><b>Мои / Все позиции:</b> «👤 Мои позиции» — где вы исполнитель, ваша бригада или вы отметили ☆. В «Все позиции» ваши строки подсвечены голубым (начальнику участка — ещё и позиции его участка). «Проводить этапы датой» — дата начислений (например, для прошлого месяца).</li>
-<li><b>Фильтры:</b> основные — в первой строке, остальные — в «⚙ Ещё фильтры». «✕ Сбросить» очищает все фильтры. Начальнику участка фильтр «Участок» ставится сам. Позиции, где все этапы проведены, скрыты — галочка «показать завершённые». Пустой этап без названия не считается. Позиции уже завершённых (отгруженных, отменённых) заказов с непроведёнными этапами тоже не показываются: они собраны в кнопке «⚠ Хвосты завершённых заказов», и у каждой написано, что не проведено. Порядок строк — список «↑ Ближе отправка» (без даты отправки — в конце). Под датой отправки: сколько дней осталось или на сколько просрочено. Для корпусной мебели — план: шлифовка за 10 дней до отправки, покраска за 7, упаковка за 4; «▶ пора» — пора начинать, «⚠ опаздывает» — этап уже должен был закончиться. «👷 Кто делал» в колонке «Исполнители»: бригадир или начальник цеха отмечает, кто из его бригады делал товар (несколько человек или вся бригада); на этапы и зарплату не влияет, нужно для истории и претензий. Сразу рисуется 50 строк (можно 25 или 100), остальные — кнопкой «Показать ещё».</li>
+<li><b>Фильтры:</b> основные — в первой строке, остальные — в «⚙ Ещё фильтры». «✕ Сбросить» очищает все фильтры. Начальнику участка фильтр «Участок» ставится сам. Позиции, где все этапы проведены, скрыты — галочка «показать завершённые». Пустой этап без названия не считается. Позиции уже завершённых (отгруженных, отменённых) заказов с непроведёнными этапами тоже не показываются: они собраны в кнопке «⚠ Хвосты завершённых заказов», и у каждой написано, что не проведено. Порядок строк — список «↑ Ближе отправка» (без даты отправки — в конце). Под датой отправки: сколько дней осталось или на сколько просрочено. План-график: под датой отправки полоса этапов технологии (зелёный — проведён, жёлтый — сейчас, красный — опаздывает); нажмите — откроется таблица этапов с плановыми датами. Сроки этапов и запас меняют директор, Дархан и К.Т.О.: «⋯ Ещё» → «⚙ Сроки этапов» или кнопка в окне план-графика. Пока сроков этапов нет в справочнике, для корпусной мебели действует правило: шлифовка за 10 дней до отправки, покраска за 7, упаковка за 4; «▶ пора» — пора начинать, «⚠ опаздывает» — этап уже должен был закончиться. «👷 Кто делал» в колонке «Исполнители»: бригадир или начальник цеха отмечает, кто из его бригады делал товар (несколько человек или вся бригада); на этапы и зарплату не влияет, нужно для истории и претензий. Сразу рисуется 50 строк (можно 25 или 100), остальные — кнопкой «Показать ещё».</li>
 <li><b>«поз. 3»</b> у товара — номер позиции внутри заказа, а не номер заказа.</li>
 <li><b>⋯ Ещё:</b> Excel, печать и удаление позиций из листа.</li>
 </ol>
@@ -45376,6 +45377,7 @@ function pwbPlanFor(r){
 }
 // Что должно идти сейчас по плану и что уже проведено
 function pwbPlanState(r){
+  const g = pwbGraph(r); if(g) return { graph:g, level:g.level, text:g.text };
   const plan = pwbPlanFor(r), ship = pwbShipIso(r);
   if(!plan || !ship || pwbIsDone(r)) return null;
   const st = (r.progress && r.progress.stages) || [];
@@ -45402,7 +45404,10 @@ function pwbShipCell(r){
   if(done) col = 'var(--text3)';
   let h = `<div style="font-size:10px;font-weight:600;color:${col};white-space:nowrap" title="Дней до даты отправки">${txt}</div>`;
   const ps = pwbPlanState(r);
-  if(ps){
+  if(ps && ps.graph){
+    const c = {late:'var(--red,#e5484d)', now:'var(--amber,#d9a400)', soon:'var(--text2)', wait:'var(--text3)', ok:'var(--green,#30a46c)'}[ps.level];
+    h += pwbGraphBar(ps.graph, r.itemKey) + `<div onclick="event.stopPropagation();pwbGraphOpen('${pwbEscA(r.itemKey)}')" style="cursor:pointer;font-size:10px;line-height:1.3;color:${c};white-space:normal;margin-top:2px" title="Открыть план-график">${ps.level==='late'?'⚠ ':ps.level==='now'?'▶ ':''}${pwbEscA(ps.text)}</div>`;
+  } else if(ps){
     const c = {late:'var(--red,#e5484d)', now:'var(--amber,#d9a400)', soon:'var(--text2)', wait:'var(--text3)', ok:'var(--green,#30a46c)'}[ps.level];
     const t = `План (${ps.plan.name}): ` + ps.plan.phases.map((p,i)=>`${p.label} с ${pwbIsoShort(ps.starts[i])}`).join(', ') + `; отправка ${pwbIsoShort(pwbShipIso(r))}`;
     h += `<div style="font-size:10px;line-height:1.3;color:${c};white-space:normal;margin-top:2px" title="${t}">${ps.level==='late'?'⚠ ':ps.level==='now'?'▶ ':''}${ps.text}</div>`;
@@ -45442,6 +45447,14 @@ async function pwbMakersLoadNow(){
     (rows||[]).forEach(m=>{ const k=itemKeyOf(m.order_num, m.item_idx); if(!_pwbMk.byKey.has(k)) _pwbMk.byKey.set(k,[]); _pwbMk.byKey.get(k).push(m); });
     _pwbMk.brigades = (brs||[]).filter(b=>b.active!==false);
     _pwbMk.ok = Array.isArray(rows);
+    // люди из журнала выработки и кадров: что пользователь может прочитать (зарплатные таблицы видят не все — тогда пусто)
+    const [ej, st] = await Promise.all([
+      sbFetch('emp_jobs','select=emp_name,team').catch(()=>[]),
+      sbFetch('staff','select=name').catch(()=>[])
+    ]);
+    _pwbMk.extra = new Set();
+    (ej||[]).forEach(j=>{ if(j.emp_name) _pwbMk.extra.add(j.emp_name); (j.team||[]).forEach(t=>t&&t.name&&_pwbMk.extra.add(t.name)); });
+    (st||[]).forEach(x=>x.name&&_pwbMk.extra.add(x.name));
   }catch(e){ _pwbMk.ok = false; }
   _pwbMk.loaded = true; _pwbMk.loading = false;
 }
@@ -45453,6 +45466,16 @@ function pwbMyBrigades(){
   try{ all = ['director','darhan','foreman'].includes(me) || (typeof brgCanViewAll==='function' && brgCanViewAll()); }catch(e){}
   return _pwbMk.brigades.filter(b => all || (me && String(b.login||'').toLowerCase()===String(me).toLowerCase()));
 }
+// Все, кого можно отметить отдельно: журнал выработки, кадры, участники цехов и бригад, исполнители этапов
+function pwbPeoplePool(){
+  const n = new Set(_pwbMk.extra||[]);
+  try{ (PIECE_WORKSHOPS||[]).forEach(w=>(w.members||[]).forEach(x=>{ const v=typeof x==='string'?x:(x&&x.name); if(v) n.add(v); })); }catch(e){}
+  _pwbMk.brigades.forEach(b=>(b.members||[]).forEach(x=>x&&n.add(x)));
+  try{ (typeof employeesData!=='undefined'?employeesData:[]).forEach(e=>e&&e.name&&n.add(e.name)); }catch(e){}
+  try{ Object.values(prodProgress||{}).forEach(p=>(p.stages||[]).forEach(s=>(s.assignees||[]).forEach(a=>a&&a.name&&n.add(a.name)))); }catch(e){}
+  return [...n].map(x=>String(x).trim()).filter(Boolean).sort((a,b)=>a.localeCompare(b,'ru'));
+}
+const PWB_MK_SOLO = 0;   // brigade_id для «Отдельные исполнители» (не из одной бригады)
 function pwbMakersText(m){
   return m.whole_brigade ? 'вся бригада' : (m.people||[]).join(', ');
 }
@@ -45484,8 +45507,9 @@ function pwbMakersOpen(itemKey){
     <div style="font-weight:700;margin-bottom:4px">👷 Кто делал товар</div>
     <div style="font-size:12px;color:var(--text2);margin-bottom:10px">${esc(title)}</div>
     <label style="font-size:12px">Бригада</label>
-    <select id="pwb-mk-br" style="width:100%;font-size:13px;margin:4px 0 8px">${brs.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select>
-    <label style="font-size:12px;display:flex;gap:6px;align-items:center;margin-bottom:6px;cursor:pointer"><input type="checkbox" id="pwb-mk-all" style="width:auto;margin:0"> вся бригада</label>
+    <select id="pwb-mk-br" style="width:100%;font-size:13px;margin:4px 0 8px">${brs.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('')}<option value="${PWB_MK_SOLO}">👤 Отдельные исполнители (журнал выработки, цехи)</option></select>
+    <label id="pwb-mk-all-l" style="font-size:12px;display:flex;gap:6px;align-items:center;margin-bottom:6px;cursor:pointer"><input type="checkbox" id="pwb-mk-all" style="width:auto;margin:0"> вся бригада</label>
+    <input id="pwb-mk-q" type="search" placeholder="🔍 Найти по фамилии…" style="display:none;width:100%;font-size:12px;margin-bottom:6px">
     <div id="pwb-mk-people" style="display:flex;flex-direction:column;gap:3px;max-height:260px;overflow:auto;padding:6px;border:1px solid var(--border);border-radius:6px"></div>
     <input id="pwb-mk-note" type="text" placeholder="Комментарий (необязательно)" style="width:100%;font-size:12px;margin-top:8px">
     <div style="font-size:11px;color:var(--text3);margin-top:6px">Отметка нужна, чтобы потом знать, кто делал товар. Этапы и зарплату она не меняет.</div>
@@ -45502,11 +45526,17 @@ function pwbMakersOpen(itemKey){
   // по умолчанию — бригада, которая уже стоит на этапах этой позиции
   const stBr = row ? ((row.progress?.stages||[]).map(s=>String(s.brigade||'')).find(id=>id && brs.some(b=>String(b.id)===id))) : null;
   if(stBr) sel.value = stBr;
+  const solo = ()=> sel.value===String(PWB_MK_SOLO);
+  const pickB = ()=> solo() ? {id:PWB_MK_SOLO, name:'Отдельные исполнители', members:pwbPeoplePool()} : (brs.find(x=>String(x.id)===sel.value) || brs[0]);
+  const q = ov.querySelector('#pwb-mk-q');
+  q.oninput = ()=>{ const t=q.value.trim().toLowerCase(); box.querySelectorAll('label').forEach(l=>{ l.style.display = !t || l.textContent.toLowerCase().includes(t) || l.querySelector('input').checked ? '' : 'none'; }); };
   const fill = ()=>{
-    const b = brs.find(x=>String(x.id)===sel.value) || brs[0]; const ex = existing(b.id);
+    const b = pickB(); const ex = existing(b.id);
     const picked = new Set(ex ? (ex.people||[]) : []);
-    all.checked = !!(ex && ex.whole_brigade);
-    box.innerHTML = (b.members||[]).map(n=>`<label style="font-size:12px;display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" class="pwb-mk-p" value="${esc(n)}" style="width:auto;margin:0" ${picked.has(n)?'checked':''}> ${esc(n)}</label>`).join('') || '<div style="font-size:12px;color:var(--text3)">В бригаде нет людей</div>';
+    all.checked = !solo() && !!(ex && ex.whole_brigade);
+    ov.querySelector('#pwb-mk-all-l').style.display = solo() ? 'none' : 'flex'; q.style.display = solo() ? '' : 'none'; q.value='';
+    const mem = solo() ? [...new Set([...picked, ...b.members])] : (b.members||[]);
+    box.innerHTML = mem.map(n=>`<label style="font-size:12px;display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" class="pwb-mk-p" value="${esc(n)}" style="width:auto;margin:0" ${picked.has(n)?'checked':''}> ${esc(n)}</label>`).join('') || '<div style="font-size:12px;color:var(--text3)">В бригаде нет людей</div>';
     box.style.opacity = all.checked ? .5 : 1;
     ov.querySelector('#pwb-mk-note').value = ex ? (ex.note||'') : '';
     del.style.display = ex ? '' : 'none';
@@ -45514,11 +45544,12 @@ function pwbMakersOpen(itemKey){
   sel.onchange = fill; all.onchange = ()=>{ box.style.opacity = all.checked ? .5 : 1; };
   fill();
   ov.querySelector('#pwb-mk-save').onclick = async ()=>{
-    const b = brs.find(x=>String(x.id)===sel.value); const err = ov.querySelector('#pwb-mk-err');
-    const people = all.checked ? (b.members||[]).slice() : [...box.querySelectorAll('.pwb-mk-p:checked')].map(i=>i.value);
-    if(!all.checked && !people.length){ err.textContent='Отметьте людей или «вся бригада».'; return; }
+    const b = pickB(); const err = ov.querySelector('#pwb-mk-err');
+    const whole = all.checked && !solo();
+    const people = whole ? (b.members||[]).slice() : [...box.querySelectorAll('.pwb-mk-p:checked')].map(i=>i.value);
+    if(!whole && !people.length){ err.textContent = solo() ? 'Отметьте людей.' : 'Отметьте людей или «вся бригада».'; return; }
     const [orderNum, idx] = [row ? row.orderNum : itemKey.split('|')[0], row ? row.itemIdx : +itemKey.split('|')[1]];
-    const body = { order_num:orderNum, item_idx:idx, brigade_id:+b.id, brigade_name:b.name, whole_brigade:all.checked, people,
+    const body = { order_num:orderNum, item_idx:idx, brigade_id:+b.id, brigade_name:b.name, whole_brigade:whole, people,
       note:(ov.querySelector('#pwb-mk-note').value||'').trim()||null, set_by:window._currentUser||null, set_at:new Date().toISOString() };
     try{
       const res = await sbUpsert('erp_item_makers', body, 'order_num,item_idx,brigade_id');
@@ -45528,7 +45559,7 @@ function pwbMakersOpen(itemKey){
     }catch(e){ err.textContent = 'Не удалось сохранить: '+e.message; }
   };
   del.onclick = async ()=>{
-    const b = brs.find(x=>String(x.id)===sel.value); const ex = existing(b.id); if(!ex) return;
+    const b = pickB(); const ex = existing(b.id); if(!ex) return;
     if(!confirm('Убрать отметку «'+b.name+'» у этой позиции?')) return;
     try{
       await sbDelete('erp_item_makers', 'order_num=eq.'+encodeURIComponent(ex.order_num)+'&item_idx=eq.'+ex.item_idx+'&brigade_id=eq.'+ex.brigade_id);
@@ -45636,6 +45667,119 @@ function catTechPick(el, id){
   pop.addEventListener('click', async e=>{ const b=e.target.closest('button'); if(!b) return; pop.remove();
     try{ await catTechSave([String(id)], b.dataset.c); renderCatalog(); }catch(err){ alert('Не удалось сохранить: '+(err.message||err)); } });
   setTimeout(()=>document.addEventListener('click', function h(ev){ if(!pop.contains(ev.target)){ pop.remove(); document.removeEventListener('click',h,true); } }, true), 0);
+}
+
+// ── План-график по позиции: этапы технологии назад от даты отправки (сроки — erp_tech_stages.days) ──
+function pwbNormSt(t){ return String(t||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim(); }
+function pwbGraph(r){
+  if(typeof _pt==='undefined' || !_pt.ok || !_pt.stages || !_pt.stages.length) return null;
+  let tech=null; try{ tech=(ptRowTech(r)||{}).code; }catch(e){}
+  if(!tech) return null;
+  const route=_pt.stages.filter(s=>s.tech===tech).slice().sort((a,b)=>(a.seq||0)-(b.seq||0));
+  if(!route.length || !route.some(s=>s.days!=null && s.days!=='')) return null;   // сроков в справочнике ещё нет
+  const ship=pwbShipIso(r); if(!ship) return null;
+  const reserve = (_pt.params && _pt.params.plan_reserve_days!=null) ? +_pt.params.plan_reserve_days : 3;
+  // назад от отправки: последний рабочий день = отправка − запас − 1
+  let cur = pwbIsoAdd(ship, -reserve-1);
+  const list = route.map(s=>({code:s.code, no:s.stage_no, name:s.name, site:s.site, days:+s.days||0, op:s.erp_operation}));
+  for(let i=list.length-1;i>=0;i--){ const x=list[i];
+    if(x.days>0){ x.end=cur; x.start=pwbIsoAdd(cur,-(x.days-1)); cur=pwbIsoAdd(x.start,-1); } else { x.start=x.end=pwbIsoAdd(cur,1); } }
+  // факт: проведённые этапы позиции (по коду технологии или по названию операции)
+  const st=(r.progress&&r.progress.stages)||[], posted=st.filter(s=>s.posted);
+  const codes=new Set(), names=new Map();
+  posted.forEach(s=>{ (s.techCodes||[]).concat(s.techStage?[s.techStage]:[]).forEach(c=>codes.add(c)); names.set(pwbNormSt(s.stage), s.postedDate||''); });
+  let lastDone=-1;
+  list.forEach((x,i)=>{
+    const byName = names.has(pwbNormSt(x.op)) ? names.get(pwbNormSt(x.op)) : names.has(pwbNormSt(x.name)) ? names.get(pwbNormSt(x.name)) : null;
+    if(codes.has(x.code) || byName!=null){ x.done=true; x.fact=byName||''; lastDone=i; }
+  });
+  const allDone = pwbIsDone(r);
+  const today=pwbTodayIso();
+  list.forEach((x,i)=>{
+    if(allDone || i<lastDone){ if(!x.done){ x.done=true; x.passed=true; } }
+    if(x.done) x.level='done';
+    else if(today> x.end){ x.level='late'; x.late=pwbIsoDays(x.end,today); }
+    else if(today>=x.start) x.level='now';
+    else if(pwbIsoDays(today,x.start)<=2) x.level='soon';
+    else x.level='wait';
+  });
+  const first=list.find(x=>!x.done && x.days>0) || list.find(x=>!x.done);
+  let level='ok', text='все этапы проведены';
+  if(first){
+    level = first.level==='done'?'ok':first.level;
+    const nm = String(first.name).split(' — ')[0].replace(/^\(|\)$/g,'');
+    text = first.level==='late' ? `опаздывает: ${nm} на ${first.late} дн.`
+         : first.level==='now' ? `сейчас: ${nm} (до ${pwbIsoShort(first.end)})`
+         : `${first.level==='soon'?'скоро: ':''}${nm} с ${pwbIsoShort(first.start)}`;
+  }
+  return {tech, ship, reserve, list, first, level, text, startAll:list.find(x=>x.days>0)?.start};
+}
+function pwbGraphBar(g, itemKey){
+  const col={done:'var(--green,#30a46c)', late:'var(--red,#e5484d)', now:'var(--amber,#d9a400)', soon:'var(--text2)', wait:'var(--border)'};
+  const segs=g.list.filter(x=>x.days>0).map(x=>`<span title="${pwbEscA(x.name+': '+pwbIsoShort(x.start)+(x.days>1?'–'+pwbIsoShort(x.end):''))}" style="flex:${x.days} 1 0;min-width:3px;height:6px;background:${col[x.level]};border-radius:2px"></span>`).join('');
+  return `<div onclick="event.stopPropagation();pwbGraphOpen('${pwbEscA(itemKey)}')" style="cursor:pointer;margin-top:3px" title="План-график: нажмите, чтобы открыть все этапы"><div style="display:flex;gap:1px;width:100%;max-width:150px">${segs}</div></div>`;
+}
+function pwbEscA(t){ return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+function pwbGraphOpen(itemKey){
+  const r=(window._pwbAllRows||[]).find(x=>x.itemKey===itemKey); if(!r) return;
+  const g=pwbGraph(r); if(!g) return;
+  const lv={done:'✓ проведён', late:'⚠ опаздывает', now:'▶ сейчас', soon:'скоро', wait:'—'};
+  const lc={done:'var(--green,#30a46c)', late:'var(--red,#e5484d)', now:'var(--amber,#d9a400)', soon:'var(--text2)', wait:'var(--text3)'};
+  const old=document.getElementById('pwb-gr-modal'); if(old) old.remove();
+  const ov=document.createElement('div'); ov.id='pwb-gr-modal';
+  ov.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px';
+  const rows=g.list.map(x=>`<tr><td style="color:var(--text3)">${pwbEscA(x.no)}</td><td>${pwbEscA(x.name)}</td><td style="color:var(--text3)">${pwbEscA(x.site||'')}</td><td style="text-align:center">${x.days||'—'}</td>
+    <td style="white-space:nowrap">${x.days>0?pwbIsoShort(x.start)+(x.days>1?'–'+pwbIsoShort(x.end):''):'—'}</td>
+    <td style="white-space:nowrap;color:${lc[x.level]}">${lv[x.level]}${x.level==='late'?' '+x.late+' дн.':''}${x.passed?' <span style="color:var(--text3)" title="Отметки нет, но следующий этап уже проведён">(по след.)</span>':''}${x.fact?' '+pwbIsoShort(String(x.fact).slice(0,10)):''}</td></tr>`).join('');
+  ov.innerHTML=`<div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;width:640px;max-width:100%;max-height:90vh;overflow:auto;box-shadow:0 10px 30px rgba(0,0,0,.35)">
+    <div style="font-weight:700">📅 План-график</div>
+    <div style="font-size:12px;color:var(--text2);margin:2px 0 10px">${pwbEscA(r.orderNum+' · поз. '+(r.itemIdx+1)+' · '+(r.item?.name||''))} · ${g.tech.replace('T','Т')} · отправка ${pwbIsoShort(g.ship)}, запас ${g.reserve} дн.</div>
+    <table class="data-table" style="font-size:12px;width:100%"><thead><tr><th>№</th><th>Этап</th><th>Уч.</th><th>Дней</th><th>План</th><th>Факт</th></tr></thead><tbody>${rows}</tbody></table>
+    <div style="font-size:11px;color:var(--text3);margin-top:8px">Сроки этапов — из справочника технологий (календарные дни). Этап считается сделанным, когда проведён в Рабочем листе; «по след.» — отметки нет, но следующий этап уже проведён.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">${catTechCan()?`<button class="btn btn-ghost btn-sm" onclick="document.getElementById('pwb-gr-modal').remove();pwbSrokiOpen('${g.tech}')">⚙ Изменить сроки этапов</button>`:''}<button class="btn btn-ghost btn-sm" onclick="document.getElementById('pwb-gr-modal').remove()">Закрыть</button></div></div>`;
+  document.body.appendChild(ov); ov.addEventListener('click',e=>{ if(e.target===ov) ov.remove(); });
+}
+
+// ── Правка сроков этапов и запаса (план-график) — директор, Дархан и раздел «Техподготовка (КТО)» ──
+function pwbSrokiOpen(techSel){
+  if(!catTechCan()){ alert('Менять сроки этапов может директор, начальник производства или К.Т.О.'); return; }
+  if(typeof _pt==='undefined' || !_pt.ok){ alert('Справочник технологий ещё не загрузился.'); return; }
+  if(!_pt.stages.some(s=>'days' in s)){ alert('В базе ещё нет колонки сроков этапов.'); return; }
+  const techs=_pt.techs||[]; const t=techSel||(techs[0]||{}).code; if(!t) return;
+  const esc=pwbEscA, reserve=(_pt.params.plan_reserve_days!=null)?_pt.params.plan_reserve_days:3;
+  const list=_pt.stages.filter(s=>s.tech===t).slice().sort((a,b)=>(a.seq||0)-(b.seq||0));
+  const old=document.getElementById('pwb-sr-modal'); if(old) old.remove();
+  const ov=document.createElement('div'); ov.id='pwb-sr-modal';
+  ov.style.cssText='position:fixed;inset:0;z-index:10060;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px';
+  ov.innerHTML=`<div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;width:560px;max-width:100%;max-height:90vh;overflow:auto">
+    <div style="font-weight:700;margin-bottom:6px">⚙ Сроки этапов для план-графика</div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;margin-bottom:8px">
+      <select id="pwb-sr-t" style="font-size:12px;width:auto">${techs.map(x=>`<option value="${x.code}" ${x.code===t?'selected':''}>${x.code.replace('T','Т')} · ${esc(x.name)}</option>`).join('')}</select>
+      <label>Запас до отправки, дней: <input id="pwb-sr-res" type="number" min="0" step="1" value="${esc(reserve)}" style="width:60px;font-size:12px"></label>
+    </div>
+    <table class="data-table" style="font-size:12px;width:100%"><thead><tr><th>№</th><th>Этап</th><th>Уч.</th><th>Дней</th></tr></thead><tbody>
+    ${list.map(s=>`<tr><td style="color:var(--text3)">${esc(s.stage_no)}</td><td>${esc(s.name)}</td><td style="color:var(--text3)">${esc(s.site||'')}</td><td><input class="pwb-sr-d" data-id="${s.id}" data-old="${s.days==null?'':s.days}" type="number" min="0" step="0.5" value="${s.days==null?'':s.days}" style="width:60px;font-size:12px"></td></tr>`).join('')}
+    </tbody></table>
+    <div id="pwb-sr-sum" style="font-size:12px;color:var(--text2);margin-top:6px"></div>
+    <div style="font-size:11px;color:var(--text3);margin-top:4px">Календарные дни. Изменения сразу действуют для всех позиций и записываются в журнал изменений.</div>
+    <div id="pwb-sr-err" style="font-size:12px;color:var(--red,#e5484d);margin-top:6px"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn btn-ghost btn-sm" onclick="document.getElementById('pwb-sr-modal').remove()">Закрыть</button><button class="btn btn-sm" id="pwb-sr-save" style="background:var(--accent);color:#fff">Сохранить</button></div></div>`;
+  document.body.appendChild(ov); ov.addEventListener('click',e=>{ if(e.target===ov) ov.remove(); });
+  const sum=()=>{ const d=[...ov.querySelectorAll('.pwb-sr-d')].reduce((a,i)=>a+(+i.value||0),0), r=+ov.querySelector('#pwb-sr-res').value||0; ov.querySelector('#pwb-sr-sum').textContent=`Итого: ${d} дн. работы + ${r} дн. запаса — начинать за ${d+r} дн. до отправки`; };
+  ov.querySelectorAll('input').forEach(i=>i.addEventListener('input',sum)); sum();
+  ov.querySelector('#pwb-sr-t').onchange=e=>pwbSrokiOpen(e.target.value);
+  ov.querySelector('#pwb-sr-save').onclick=async()=>{
+    const err=ov.querySelector('#pwb-sr-err'); err.textContent='';
+    const ch=[...ov.querySelectorAll('.pwb-sr-d')].filter(i=>i.value!==i.dataset.old);
+    if(ch.some(i=>i.value!=='' && (+i.value<0 || isNaN(+i.value)))){ err.textContent='Дни не могут быть меньше нуля.'; return; }
+    const r=ov.querySelector('#pwb-sr-res').value, rChanged=String(r)!==String(reserve);
+    try{
+      for(const i of ch){ const v=i.value===''?null:+i.value; await sbPatch('erp_tech_stages','id=eq.'+i.dataset.id,{days:v}); const s=_pt.stages.find(x=>String(x.id)===i.dataset.id); if(s) s.days=v; i.dataset.old=i.value; }
+      if(rChanged){ await sbUpsert('erp_tech_params',[{key:'plan_reserve_days',value:+r||0,note:'План-график: дней запаса между упаковкой и отправкой'}],'key'); _pt.params.plan_reserve_days=+r||0; }
+      err.style.color='var(--green,#30a46c)'; err.textContent='Сохранено: этапов '+ch.length+(rChanged?', запас '+(+r||0)+' дн':'')+'.';
+      if(typeof renderProdWorksheet==='function') pwbRenderSoon(0);
+    }catch(e){ err.style.color=''; err.textContent='Не удалось сохранить: '+(e.message||e); }
+  };
 }
 // ---------- Модалка этапов/материалов ----------
 function openPwbStageEditor(itemKey){
