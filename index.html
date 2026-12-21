@@ -3727,39 +3727,64 @@ window.onerror = function(msg, src, line, col){
 
       <div class="mrp-tab" id="mrp-worksheet" style="display:none">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-          <button class="btn btn-ghost btn-sm" onclick="addOrdersToWorksheetByPeriod(3)">+ За 3 дня</button>
-          <button class="btn btn-ghost btn-sm" onclick="addOrdersToWorksheetByPeriod(7)">+ За неделю</button>
-          <button class="btn btn-ghost btn-sm" onclick="addOrdersToWorksheetByPeriod(30)">+ За месяц</button>
-          <button class="btn btn-ghost btn-sm" onclick="addOrdersToWorksheetByPeriod(365)">+ За год</button>
-          <input id="pwb-add-order" type="text" placeholder="№ заказа..." style="width:120px;font-size:12px">
-          <button class="btn btn-ghost btn-sm" onclick="addOrderToWorksheetByNum()">+ Заказ</button>
-          <span style="flex:1"></span>
-          <button class="btn btn-ghost btn-sm" onclick="document.getElementById('pwb-import-file').click()">📤 Импорт Excel</button>
-          <input type="file" id="pwb-import-file" accept=".xlsx,.xls" style="display:none" onchange="handleProdWorksheetImport(this.files[0])">
-          <button class="btn btn-ghost btn-sm" onclick="exportProdWorksheetExcel()">📥 Экспорт Excel</button>
-          <button class="btn btn-ghost btn-sm" onclick="printProdWorksheet()">🖨 Печать</button>
-          <button class="btn btn-ghost btn-sm" onclick="ptStagesForSelected()" title="Поставить этапы по маршруту технологии Т1–Т7 отмеченным позициям без этапов">🧭 Этапы по технологии</button>
+          <select onchange="pwbAddPeriod(this)" style="font-size:12px;width:auto" title="Добавить в лист позиции всех заказов за выбранный период (уже добавленные не повторяются)">
+            <option value="">+ Заказы за период…</option><option value="3">за 3 дня</option><option value="7">за неделю</option><option value="30">за месяц</option><option value="365">за год</option>
+          </select>
+          <input id="pwb-add-order" type="text" placeholder="№ заказа..." style="width:120px;font-size:12px" title="Номер заказа: можно только цифры" onkeydown="if(event.key==='Enter')addOrderToWorksheetByNum()">
+          <button class="btn btn-ghost btn-sm" onclick="addOrderToWorksheetByNum()" title="Добавить в лист все позиции одного заказа">+ Заказ</button>
+          <span style="border-left:1px solid var(--border);height:22px"></span>
+          <button class="btn btn-ghost btn-sm" onclick="ptStagesForSelected()" title="Поставить этапы по маршруту технологии Т1–Т7 отмеченным галочкой позициям, у которых этапов ещё нет">🧭 Этапы по технологии</button>
           <button class="btn btn-ghost btn-sm" onclick="ptAdmitSelected()" title="Отметить позиции «допущено в производство» (начальник производства, директор)">✅ Допустить</button>
           <button class="btn btn-ghost btn-sm" onclick="ptAdmitSelected(true)" title="Снять отметку «допущено»">↩ Снять допуск</button>
-          <button class="btn btn-ghost btn-sm" onclick="deleteSelectedProdWbRows()">✕ Удалить отмеченные</button>
-          <button class="btn btn-ghost btn-sm" onclick="clearProdWorksheet()">🗑 Очистить лист</button>
+          <span style="flex:1"></span>
+          <button class="btn btn-ghost btn-sm" onclick="const h=document.getElementById('pwb-help');h.style.display=h.style.display==='none'?'':'none'" title="Коротко: что делает каждая кнопка и фильтр">❓ Как пользоваться</button>
+          <details style="position:relative">
+            <summary class="btn btn-ghost btn-sm" style="list-style:none;cursor:pointer" title="Excel, печать, удаление">⋯ Ещё</summary>
+            <div style="position:absolute;right:0;top:110%;z-index:20;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:4px;min-width:230px;box-shadow:0 6px 20px rgba(0,0,0,.25)">
+              <button class="btn btn-ghost btn-sm" style="text-align:left" onclick="document.getElementById('pwb-import-file').click()" title="Загрузить позиции и этапы из файла Excel">📤 Импорт из Excel</button>
+              <input type="file" id="pwb-import-file" accept=".xlsx,.xls" style="display:none" onchange="handleProdWorksheetImport(this.files[0])">
+              <button class="btn btn-ghost btn-sm" style="text-align:left" onclick="exportProdWorksheetExcel()" title="Выгрузить лист в Excel">📥 Экспорт в Excel</button>
+              <button class="btn btn-ghost btn-sm" style="text-align:left" onclick="printProdWorksheet()" title="Печать листа (альбомная А4)">🖨 Печать</button>
+              <button class="btn btn-ghost btn-sm" style="text-align:left" onclick="deleteSelectedProdWbRows()" title="Убрать из листа отмеченные галочкой позиции">✕ Удалить отмеченные</button>
+              <button class="btn btn-ghost btn-sm" style="text-align:left;color:var(--red)" onclick="clearProdWorksheet()" title="Убрать из листа все позиции">🗑 Очистить весь лист</button>
+            </div>
+          </details>
+        </div>
+        <div id="pwb-help" style="display:none;margin-bottom:12px;padding:10px 14px;background:var(--bg3);border-radius:8px;font-size:12px;line-height:1.55">
+          <b>Как работать с Рабочим листом</b>
+          <ol style="margin:6px 0 0 18px;padding:0">
+            <li><b>Добавить работу:</b> «+ Заказы за период…» добавляет позиции всех заказов за 3 дня / неделю / месяц / год; «+ Заказ» — один заказ по номеру.</li>
+            <li><b>Технология и участок:</b> значок <b>Т1–Т7</b> у товара показывает технологию (клик — сменить, только Дархан и директор; «Т?» — не определена). <b>📍 Уч.N</b> в колонке «Цех» — участок, где позиция сейчас.</li>
+            <li><b>Допуск:</b> отметьте позиции галочкой и нажмите «✅ Допустить». Начальники участков берут в работу допущенные (фильтр «Допуск»).</li>
+            <li><b>Этапы:</b> «🧭 Этапы по технологии» ставит маршрут отмеченным позициям. ✏️ у строки — окно позиции: исполнители, «▶ Начать работу», «✅ Завершить работу» (начисляет сдельную оплату), материалы.</li>
+            <li><b>Мои / Все позиции:</b> ☆ у строки добавляет её в «Мои позиции». «Проводить этапы датой» — дата начислений (например, для прошлого месяца).</li>
+            <li><b>Фильтры:</b> основные — в первой строке, остальные — в «⚙ Ещё фильтры». «✕ Сбросить» очищает все фильтры. Начальнику участка фильтр «Участок» ставится сам.</li>
+            <li><b>⋯ Ещё:</b> Excel, печать и удаление позиций из листа.</li>
+          </ol>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
-          <input id="pwb-f-search" type="search" placeholder="🔍 Товар..." style="width:160px;font-size:12px" oninput="renderProdWorksheet()">
-          <input id="pwb-f-order" type="text" placeholder="№ заказа..." style="width:110px;font-size:12px" oninput="renderProdWorksheet()">
-          <select id="pwb-f-category" onchange="renderProdWorksheet()" style="font-size:12px;width:auto" title="Вид деятельности"><option value="">Все виды деятельности</option></select>
-          <select id="pwb-f-workshop" onchange="renderProdWorksheet()" style="font-size:12px;width:auto"><option value="">Все цеха</option></select>
-          <select id="pwb-f-stage" onchange="renderProdWorksheet()" style="font-size:12px;width:auto"><option value="">Все этапы</option></select>
-          <select id="pwb-f-exec" onchange="renderProdWorksheet()" style="font-size:12px;width:auto"><option value="">Все исполнители</option></select>
-          <select id="pwb-f-tech" onchange="renderProdWorksheet()" style="font-size:12px;width:auto;display:none" title="Технология Т1–Т7"><option value="">Все технологии</option></select>
+          <input id="pwb-f-search" type="search" placeholder="🔍 Товар или №..." style="width:160px;font-size:12px" oninput="pwbRenderSoon()" title="Часть названия товара или № позиции в заказе">
+          <input id="pwb-f-order" type="text" placeholder="№ заказа..." style="width:110px;font-size:12px" oninput="pwbRenderSoon()" title="Номер заказа: можно только цифры">
           <select id="pwb-f-site" onchange="renderProdWorksheet()" style="font-size:12px;width:auto;display:none" title="Участок: позиции, где на участке ещё есть работа"><option value="">Все участки</option></select>
+          <select id="pwb-f-tech" onchange="renderProdWorksheet()" style="font-size:12px;width:auto;display:none" title="Технология Т1–Т7"><option value="">Все технологии</option></select>
           <select id="pwb-f-admit" onchange="renderProdWorksheet()" style="font-size:12px;width:auto;display:none" title="Допуск в производство"><option value="">Допуск: все</option><option value="wait">⏳ Ждут допуска</option><option value="ok">✅ Допущены</option></select>
-          <span style="font-size:11px;color:var(--text3)">Заказ:</span>
-          <input id="pwb-f-order-from" type="date" style="font-size:12px;width:auto" onchange="renderProdWorksheet()">
-          <input id="pwb-f-order-to" type="date" style="font-size:12px;width:auto" onchange="renderProdWorksheet()">
-          <span style="font-size:11px;color:var(--text3)">Отправка:</span>
-          <input id="pwb-f-ship-from" type="date" style="font-size:12px;width:auto" onchange="renderProdWorksheet()">
-          <input id="pwb-f-ship-to" type="date" style="font-size:12px;width:auto" onchange="renderProdWorksheet()">
+          <select id="pwb-f-exec" onchange="renderProdWorksheet()" style="font-size:12px;width:auto" title="Исполнитель или бригада на этапах"><option value="">Все исполнители</option></select>
+          <details id="pwb-more-filters" style="display:inline-block">
+            <summary style="cursor:pointer;font-size:12px;color:var(--text2);user-select:none">⚙ Ещё фильтры</summary>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+              <select id="pwb-f-category" onchange="renderProdWorksheet()" style="font-size:12px;width:auto" title="Вид деятельности (категория товара в заказе)"><option value="">Все виды деятельности</option></select>
+              <select id="pwb-f-workshop" onchange="renderProdWorksheet()" style="font-size:12px;width:auto" title="Цех на этапах"><option value="">Все цеха</option></select>
+              <select id="pwb-f-stage" onchange="renderProdWorksheet()" style="font-size:12px;width:auto" title="Название этапа"><option value="">Все этапы</option></select>
+              <span style="font-size:11px;color:var(--text3)">Заказ:</span>
+              <input id="pwb-f-order-from" type="date" style="font-size:12px;width:auto" onchange="renderProdWorksheet()" title="Дата заказа с">
+              <input id="pwb-f-order-to" type="date" style="font-size:12px;width:auto" onchange="renderProdWorksheet()" title="Дата заказа по">
+              <span style="font-size:11px;color:var(--text3)">Отправка:</span>
+              <input id="pwb-f-ship-from" type="date" style="font-size:12px;width:auto" onchange="renderProdWorksheet()" title="Дата отправки с">
+              <input id="pwb-f-ship-to" type="date" style="font-size:12px;width:auto" onchange="renderProdWorksheet()" title="Дата отправки по">
+            </div>
+          </details>
+          <button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="pwbResetFilters()" title="Очистить все фильтры">✕ Сбросить</button>
+          <span id="pwb-count" style="font-size:11px;color:var(--text3)"></span>
         </div>
         <div class="card" style="padding:0">
           <div id="pwb-table-wrap" style="overflow-x:auto" onscroll="syncStickyScroll('pwb')">
@@ -23403,7 +23428,7 @@ function showPage(id, el){
       );
     }
     if(mrpDeps.length){
-      Promise.all(mrpDeps).then(()=>{ if(typeof renderMrpOrdersJournal==='function') renderMrpOrdersJournal(); });
+      Promise.all(mrpDeps).then(()=>{ if(typeof renderMrpOrdersJournal==='function' && pwbVisible('mrp-orders')) renderMrpOrdersJournal(); });
     } else if(typeof renderMrpOrdersJournal==='function'){
       renderMrpOrdersJournal();
     }
@@ -44394,11 +44419,16 @@ async function initProdWorksheet(){
   // независимо от того, удалось ли загрузить сам рабочий лист/прогресс.
   // Раньше ошибка на этом шаге останавливала функцию целиком, и кнопки
   // молчали, даже если проблема была только в самом рабочем листе.
+  // Заказы, сотрудники и сам лист грузятся одновременно; склад — в фоне (нужен
+  // только для материалов в окне позиции); ведомость зарплаты листу не нужна.
+  if(_prodWbLoaded && ordersData.length) renderProdWorksheet(); else pwbLoadingRow();
   try{
-    if(!ordersData.length && typeof loadOrdersFromDB==='function') await loadOrdersFromDB();
-    if(!warehouseData.length && typeof loadWarehouseFromDB==='function') await loadWarehouseFromDB();
-    if(!employeesData.length && typeof loadStaffFromDB==='function') await loadStaffFromDB();
-    if(!_payrollData && typeof initSalaryLedgerPage==='function') await initSalaryLedgerPage();
+    const deps = [];
+    if(!ordersData.length && typeof loadOrdersFromDB==='function') deps.push(loadOrdersFromDB());
+    if(!employeesData.length && typeof loadStaffFromDB==='function') deps.push(loadStaffFromDB());
+    if(!_prodWbLoaded) deps.push(pwbLoadSheet());
+    await Promise.all(deps);
+    pwbWarehouseLoad();
   } catch(e){
     console.warn('⚠️ Не удалось загрузить часть данных для рабочего листа производства:', e.message);
   }
@@ -44455,7 +44485,7 @@ async function saveProdProgress(itemKey){
         item.status='progress';
         try{ await sbPatch('orders', `num=eq.${encodeURIComponent(orderNum)}`, {items: order.items}); }
         catch(e){ console.warn('⚠️ Не удалось обновить статус позиции в заказе:', e.message); }
-        if(typeof renderMrpOrdersJournal==='function') renderMrpOrdersJournal();
+        if(typeof renderMrpOrdersJournal==='function' && pwbVisible('mrp-orders')) renderMrpOrdersJournal();   // скрытый журнал не перерисовываем — он соберётся при открытии
       }
     }
   } catch(e){
@@ -44777,15 +44807,16 @@ function renderProdWorksheet(){
   const shipFrom= document.getElementById('pwb-f-ship-from')?.value||'';
   const shipTo  = document.getElementById('pwb-f-ship-to')?.value||'';
 
+  const _ordIdx = pwbOrderIndex();
   const rows = prodWbRows.map(r=>{
-    const order = ordersData.find(o=>o.num===r.orderNum);
+    const order = _ordIdx.get(r.orderNum);
     const item = order?.items?.[r.itemIdx];
     return {...r, order, item, progress: prodProgress[r.itemKey]||{stages:[],materials:[],completed:false}};
   }).filter(r=>r.order && r.item);
 
   const _mine = pwbViewMode()==='mine';
-  if(!_pwbPicks || !window._pwbBrigMem){ Promise.all([pwbLoadPicks(), pwbLoadBrigadeMembers()]).then(()=>renderProdWorksheet()); }
-  if(!_pt.loaded && !_pt.loading){ ptLoad().then(()=>renderProdWorksheet()); }
+  if(!_pwbPicks || !window._pwbBrigMem){ Promise.all([pwbLoadPicks(), pwbLoadBrigadeMembers()]).then(()=>pwbRenderSoon(0)); }
+  if(!_pt.loaded && !_pt.loading){ ptLoad().then(()=>pwbRenderSoon(0)); }
   ptPopulateFilters();
   pwbRenderBar('pwb-pick-bar', document.getElementById('pwb-tbody')?.closest('table')?.parentElement, true);
 
@@ -44809,7 +44840,7 @@ function renderProdWorksheet(){
     return true;
   });
 
-  window._pwbAllRows = rows; window._pwbShown = filtered;
+  window._pwbAllRows = rows; window._pwbShown = filtered; pwbShowCount(filtered.length, rows.length);
   const tbody = document.getElementById('pwb-tbody');
   if(!tbody) return;
   if(!filtered.length && _mine && rows.length){
@@ -45125,6 +45156,62 @@ async function ptStagesForSelected(){
 }
 // =============== /Рабочий лист: технология, участок, допуск ===============
 
+// ================= Рабочий лист: ускорение и подсказки =================
+// Лист грузит только то, что нужно для таблицы (заказы, сотрудники, сам лист —
+// одновременно). Склад подгружается в фоне (нужен только для материалов в окне
+// позиции), ведомость зарплаты здесь не грузится вовсе. Поиск перерисовывает
+// таблицу не на каждую букву, а через четверть секунды после ввода.
+let _pwbRenderT = null;
+function pwbRenderSoon(ms){ clearTimeout(_pwbRenderT); _pwbRenderT = setTimeout(()=>{ _pwbRenderT=null; renderProdWorksheet(); }, ms==null?250:ms); }
+function pwbVisible(id){ const el=document.getElementById(id); return !!(el && el.style.display!=='none' && el.offsetParent!==null); }
+let _pwbOrdIdx = null, _pwbOrdIdxSrc = null, _pwbOrdIdxLen = -1;
+function pwbOrderIndex(){
+  if(_pwbOrdIdx && _pwbOrdIdxSrc===ordersData && _pwbOrdIdxLen===ordersData.length) return _pwbOrdIdx;
+  _pwbOrdIdx = new Map(); (ordersData||[]).forEach(o=>{ if(!_pwbOrdIdx.has(o.num)) _pwbOrdIdx.set(o.num,o); });
+  _pwbOrdIdxSrc = ordersData; _pwbOrdIdxLen = ordersData.length;
+  return _pwbOrdIdx;
+}
+async function pwbLoadSheet(){
+  if(_prodWbLoaded) return;
+  try{
+    const [wb, pr] = await Promise.all([
+      sbFetchAllPages('production_worksheet','select=*'),
+      sbFetchAllPages('production_progress','select=*'),
+    ]);
+    (pr||[]).forEach(p=>{ prodProgress[p.item_key] = {id:p.id, version:1, stages:p.stages||[], materials:p.materials||[], completed:p.completed||false}; });
+    prodWbRows = (wb||[]).map(r=>({orderNum:r.order_num, itemIdx:r.item_idx, itemKey:itemKeyOf(r.order_num,r.item_idx)}));
+    _prodWbLoaded = true;
+  }catch(e){ console.warn('Рабочий лист не загрузился:', e.message); }
+}
+function pwbWarehouseLoad(){
+  if(warehouseData.length || window._pwbWhP || typeof loadWarehouseFromDB!=='function') return window._pwbWhP||null;
+  window._pwbWhP = loadWarehouseFromDB().catch(()=>{}).then(()=>{
+    window._pwbWhP = null;
+    if(document.getElementById('pwbStageModal')?.classList.contains('open') && typeof renderPwbMaterialsList==='function') renderPwbMaterialsList();
+  });
+  return window._pwbWhP;
+}
+function pwbLoadingRow(){
+  const tb = document.getElementById('pwb-tbody');
+  if(tb && !tb.children.length) tb.innerHTML = '<tr><td colspan="13" style="text-align:center;color:var(--text3);padding:24px">⏳ Загружаю рабочий лист…</td></tr>';
+}
+function pwbResetFilters(){
+  ['pwb-f-search','pwb-f-order','pwb-f-category','pwb-f-workshop','pwb-f-stage','pwb-f-exec','pwb-f-tech','pwb-f-site','pwb-f-admit','pwb-f-order-from','pwb-f-order-to','pwb-f-ship-from','pwb-f-ship-to']
+    .forEach(id=>{ const e=document.getElementById(id); if(e) e.value=''; });
+  renderProdWorksheet();
+}
+function pwbShowCount(shown, all){
+  const el = document.getElementById('pwb-count'); if(!el) return;
+  el.textContent = all ? `Показано ${shown} из ${all}` : '';
+  const more = document.getElementById('pwb-more-filters');
+  if(more){
+    const n = ['pwb-f-category','pwb-f-workshop','pwb-f-stage','pwb-f-order-from','pwb-f-order-to','pwb-f-ship-from','pwb-f-ship-to'].filter(id=>document.getElementById(id)?.value).length;
+    const s = more.querySelector('summary'); if(s) s.textContent = '⚙ Ещё фильтры'+(n?' ('+n+')':'');
+  }
+}
+function pwbAddPeriod(sel){ const d=+sel.value; sel.value=''; if(d) addOrdersToWorksheetByPeriod(d); }
+// =============== /Рабочий лист: ускорение и подсказки ===============
+
 // ---------- Модалка этапов/материалов ----------
 function openPwbStageEditor(itemKey){
   _pwbCurrentItemKey = itemKey;
@@ -45135,6 +45222,7 @@ function openPwbStageEditor(itemKey){
   document.getElementById('pwb-modal-meta').textContent = `Заказ ${order.num} · ${resolveCustomerName(order)} · Кол-во: ${item.qty} ${item.unit||'шт'} · Сумма по товару: ${fmtCurrency(itemOrderAmount(item))}`;
   renderPwbStagesList();
   renderPwbMaterialsList();
+  if(!warehouseData.length) pwbWarehouseLoad();
   showModal('pwbStageModal');
 }
 
