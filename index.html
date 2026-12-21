@@ -3738,6 +3738,9 @@ window.onerror = function(msg, src, line, col){
           <input type="file" id="pwb-import-file" accept=".xlsx,.xls" style="display:none" onchange="handleProdWorksheetImport(this.files[0])">
           <button class="btn btn-ghost btn-sm" onclick="exportProdWorksheetExcel()">📥 Экспорт Excel</button>
           <button class="btn btn-ghost btn-sm" onclick="printProdWorksheet()">🖨 Печать</button>
+          <button class="btn btn-ghost btn-sm" onclick="ptStagesForSelected()" title="Поставить этапы по маршруту технологии Т1–Т7 отмеченным позициям без этапов">🧭 Этапы по технологии</button>
+          <button class="btn btn-ghost btn-sm" onclick="ptAdmitSelected()" title="Отметить позиции «допущено в производство» (начальник производства, директор)">✅ Допустить</button>
+          <button class="btn btn-ghost btn-sm" onclick="ptAdmitSelected(true)" title="Снять отметку «допущено»">↩ Снять допуск</button>
           <button class="btn btn-ghost btn-sm" onclick="deleteSelectedProdWbRows()">✕ Удалить отмеченные</button>
           <button class="btn btn-ghost btn-sm" onclick="clearProdWorksheet()">🗑 Очистить лист</button>
         </div>
@@ -3748,6 +3751,9 @@ window.onerror = function(msg, src, line, col){
           <select id="pwb-f-workshop" onchange="renderProdWorksheet()" style="font-size:12px;width:auto"><option value="">Все цеха</option></select>
           <select id="pwb-f-stage" onchange="renderProdWorksheet()" style="font-size:12px;width:auto"><option value="">Все этапы</option></select>
           <select id="pwb-f-exec" onchange="renderProdWorksheet()" style="font-size:12px;width:auto"><option value="">Все исполнители</option></select>
+          <select id="pwb-f-tech" onchange="renderProdWorksheet()" style="font-size:12px;width:auto;display:none" title="Технология Т1–Т7"><option value="">Все технологии</option></select>
+          <select id="pwb-f-site" onchange="renderProdWorksheet()" style="font-size:12px;width:auto;display:none" title="Участок: позиции, где на участке ещё есть работа"><option value="">Все участки</option></select>
+          <select id="pwb-f-admit" onchange="renderProdWorksheet()" style="font-size:12px;width:auto;display:none" title="Допуск в производство"><option value="">Допуск: все</option><option value="wait">⏳ Ждут допуска</option><option value="ok">✅ Допущены</option></select>
           <span style="font-size:11px;color:var(--text3)">Заказ:</span>
           <input id="pwb-f-order-from" type="date" style="font-size:12px;width:auto" onchange="renderProdWorksheet()">
           <input id="pwb-f-order-to" type="date" style="font-size:12px;width:auto" onchange="renderProdWorksheet()">
@@ -44779,6 +44785,8 @@ function renderProdWorksheet(){
 
   const _mine = pwbViewMode()==='mine';
   if(!_pwbPicks || !window._pwbBrigMem){ Promise.all([pwbLoadPicks(), pwbLoadBrigadeMembers()]).then(()=>renderProdWorksheet()); }
+  if(!_pt.loaded && !_pt.loading){ ptLoad().then(()=>renderProdWorksheet()); }
+  ptPopulateFilters();
   pwbRenderBar('pwb-pick-bar', document.getElementById('pwb-tbody')?.closest('table')?.parentElement, true);
 
   const filtered = rows.filter(r=>{
@@ -44797,6 +44805,7 @@ function renderProdWorksheet(){
     if(wsF && !r.progress.stages.some(s=>s.workshop===wsF)) return false;
     if(stageF && !r.progress.stages.some(s=>s.stage===stageF)) return false;
     if(execF && !r.progress.stages.some(s=>stageExecNames(s).includes(execF))) return false;
+    if(_pt.ok && !ptRowPass(r)) return false;
     return true;
   });
 
@@ -44809,7 +44818,7 @@ function renderProdWorksheet(){
     return;
   }
   if(!filtered.length){
-    tbody.innerHTML = '<tr><td colspan="13" style="text-align:center;color:var(--text3);padding:24px">Лист пуст — добавьте заказы кнопками выше</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="13" style="text-align:center;color:var(--text3);padding:24px">'+(rows.length?'Нет позиций по выбранным фильтрам (участок, технология, допуск и др.)':'Лист пуст — добавьте заказы кнопками выше')+'</td></tr>';
     setTimeout(()=>initStickyScroll('pwb'),0);
     return;
   }
@@ -44843,15 +44852,15 @@ function renderProdWorksheet(){
         <div>${r.order.date||'—'}</div>
         <div style="color:var(--text3)">${r.order.deliveryDate||'—'}</div>
       </td>
-      <td style="white-space:normal;font-weight:500">${posBadge(r.itemIdx+1)}${r.item.name}${r.item.category?`<div style="font-size:10px;font-weight:400;color:var(--text3);margin-top:2px">${String(r.item.category).replace(/</g,'&lt;')}</div>`:''}</td>
+      <td style="white-space:normal;font-weight:500">${posBadge(r.itemIdx+1)}${ptTechBadge(r)}${r.item.name}${r.item.category?`<div style="font-size:10px;font-weight:400;color:var(--text3);margin-top:2px">${String(r.item.category).replace(/</g,'&lt;')}</div>`:''}</td>
       <td style="text-align:right;white-space:nowrap;font-size:12px"><b>${itemOrderAmount(r.item).toLocaleString('ru-RU')}</b><div style="font-size:10px;color:var(--text3)">${r.item.qty||1} × ${(+r.item.price||0).toLocaleString('ru-RU')}</div></td>
       <td style="max-width:70px;white-space:normal;font-size:11px;color:var(--text3)">${charText||'—'}</td>
-      <td style="max-width:60px;white-space:normal">${workshopHtml}</td>
+      <td style="max-width:60px;white-space:normal">${ptSiteBadge(r)}${workshopHtml}</td>
       <td style="max-width:170px;white-space:normal;background:var(--bg3)">${stagesHtml}</td>
       <td style="max-width:170px;white-space:normal;background:var(--bg3)">${execHtml}</td>
       <td style="max-width:170px;white-space:normal;background:var(--bg3)">${matsHtml}</td>
       <td>${r.item.techCard&&r.item.techCard.length?`<span title="${r.item.techCard.map(t=>t.name).join(', ')}">📋 ${r.item.techCard.length}</span>`:'<span style="color:var(--text3)">—</span>'}</td>
-      <td>${r.progress.completed||r.progress.stages.some(s=>s.posted)?'<span class="badge badge-green" style="font-size:10px">Есть проводки</span>':'<span style="color:var(--text3);font-size:11px">черновик</span>'}</td>
+      <td>${r.progress.completed||r.progress.stages.some(s=>s.posted)?'<span class="badge badge-green" style="font-size:10px">Есть проводки</span>':'<span style="color:var(--text3);font-size:11px">черновик</span>'}${ptAdmitBadge(r)}</td>
       <td style="display:flex;gap:4px">
         <button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="openPwbStageEditor('${r.itemKey}')">✏️</button>
         <button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="deleteProdWbRow('${r.itemKey}')">✕</button>
@@ -44869,6 +44878,252 @@ function itemCharacteristicsText(item){
   if(item.note) parts.push(item.note);
   return parts.join(', ');
 }
+
+// ================= Рабочий лист: технология Т1–Т7, участок, допуск =================
+// Справочник технологий Дархана (таблицы erp_technologies / erp_sites /
+// erp_tech_stages / v_product_tech). У позиции рабочего листа показываем
+// технологию и участок, на котором она сейчас; Дархан (и директор) отмечают
+// «допущено в производство»; кнопка «🧭 Этапы по технологии» ставит этапы
+// по маршруту технологии. Если в базе ещё нет колонок tech / admitted_*
+// у production_worksheet, лист работает как раньше, а технология берётся
+// только из справочника товаров.
+const PT_ADMIT_LOGINS = ['director','darhan'];          // кто допускает в производство и меняет технологию
+const PT_T5_PREMIUM = /washington|вашингтон|aristocrat|аристократ|atelier\s*paris|ателье\s*париж|rossano|россано/i;
+// Виды деятельности в заказах, которых нет среди категорий справочника (однозначные случаи)
+const PT_CAT_EXTRA = {'стул':'T1','стол':'T3','кровать':'T4','мягкая мебель':'T5','корпусная мебель с установкой':'T6'};
+const _pt = {catTech:new Map(), loaded:false, loading:false, ok:false, cols:false, techs:[], sites:[], stages:[], params:{}, prodTech:new Map(), retail:new Map(), wb:{}};
+function ptEsc(v){ return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function ptCanAdmit(){ return PT_ADMIT_LOGINS.includes(window._currentUser); }
+async function ptLoad(force){
+  if(_pt.loading || (_pt.loaded && !force)) return;
+  _pt.loading = true;
+  try{
+    const [techs, sites, stages, params, vpt, cats] = await Promise.all([
+      sbFetchAllPages('erp_technologies','select=*&order=sort'),
+      sbFetchAllPages('erp_sites','select=*&order=sort'),
+      sbFetchAllPages('erp_tech_stages','select=*&order=tech,seq'),
+      sbFetchAllPages('erp_tech_params','select=*'),
+      sbFetchAllPages('v_product_tech','select=name,category,tech,source'),
+      sbFetchAllPages('erp_category_tech','select=category,tech').catch(()=>[]),
+    ]);
+    _pt.catTech = new Map(Object.entries(PT_CAT_EXTRA)); (cats||[]).forEach(c=>{ if(c.tech) _pt.catTech.set(String(c.category||'').trim().toLowerCase(), c.tech); });
+    _pt.techs = techs||[]; _pt.sites = sites||[]; _pt.stages = stages||[];
+    _pt.params = {}; (params||[]).forEach(p=>{ _pt.params[p.key] = +p.value; });
+    _pt.prodTech = new Map(); (vpt||[]).forEach(p=>{ if(p.tech) _pt.prodTech.set(prNorm(p.name), {tech:p.tech, src:p.source||''}); });
+    _pt.ok = _pt.techs.length>0;
+  }catch(e){ _pt.ok = false; console.warn('Справочник технологий не загружен:', e.message); }
+  try{
+    if(typeof loadCatalogFromDB==='function' && (!catalogData||!catalogData.length)) await loadCatalogFromDB();
+    _pt.retail = new Map(); (catalogData||[]).forEach(p=>{ if(+p.price_retail>0) _pt.retail.set(prNorm(p.name), +p.price_retail); });
+  }catch(e){}
+  try{ if(typeof prLoad==='function') await prLoad(); }catch(e){}
+  try{ if(!_wsLoaded && typeof wsLoadWorkshops==='function') await wsLoadWorkshops(); }catch(e){}
+  await ptLoadWb();
+  _pt.loaded = true; _pt.loading = false;
+}
+async function ptLoadWb(){
+  try{
+    const rows = await sbFetchAllPages('production_worksheet','select=order_num,item_idx,tech,admitted_at,admitted_by');
+    _pt.wb = {}; (rows||[]).forEach(r=>{ _pt.wb[itemKeyOf(r.order_num,r.item_idx)] = {tech:r.tech||null, admittedAt:r.admitted_at||null, admittedBy:r.admitted_by||null}; });
+    _pt.cols = true;
+  }catch(e){ _pt.cols = false; _pt.wb = {}; }
+}
+function ptTech(code){ return _pt.techs.find(t=>t.code===code)||null; }
+function ptSite(code){ return _pt.sites.find(s=>s.code===code)||null; }
+function ptSiteShort(code){ const s=ptSite(code); return s ? s.name.replace('Участок ','Уч.') : code; }
+// Технология позиции: выбранная вручную → из справочника товаров (файл Дархана / по категории)
+function ptRowTech(r){
+  const w = _pt.wb[r.itemKey];
+  if(w && w.tech) return {code:w.tech, src:'manual'};
+  const p = _pt.prodTech.get(prNorm(r.item?.name));
+  if(p) return {code:p.tech, src:p.src};
+  const c = _pt.catTech.get(String(r.item?.category||'').trim().toLowerCase());
+  if(c) return {code:c, src:'category'};
+  return null;
+}
+// Этап маршрута, за который платят сдельно/процентом (его ставит кнопка «Этапы по технологии»)
+function ptStageIsWork(s){
+  if(s.site==='KTO' || s.site==='PF' || s.pf_point) return false;                    // К.Т.О. и склад ПФ — не работа с оплатой
+  if(['salary','inside_pct','fixed_inside_pct','per_m2','none'].includes(s.pay_kind)) return false; // оклад, внутри 13,5%, шпон по м² — вручную
+  if(/металл/i.test(s.name)) return false;                                            // металл цех — по прайсу, вручную
+  return true;
+}
+function ptRouteSites(tech){
+  const out=[]; _pt.stages.filter(s=>s.tech===tech && ptStageIsWork(s)).forEach(s=>{ if(!out.includes(s.site)) out.push(s.site); });
+  return out;
+}
+// Участки, где по позиции ещё есть работа (по этапам; без этапов — по маршруту технологии)
+function ptRowSites(r){
+  const st = r.progress?.stages||[];
+  const withSite = st.filter(s=>s.techSite);
+  if(withSite.length) return [...new Set(withSite.filter(s=>!s.posted).map(s=>s.techSite))];
+  if(st.length) return [];
+  const t = ptRowTech(r); return t ? ptRouteSites(t.code) : [];
+}
+function ptCurrentSite(r){
+  const st = r.progress?.stages||[];
+  const s = st.find(x=>x.techSite && !x.posted);
+  if(s) return s.techSite;
+  if(st.some(x=>x.techSite)) return null;
+  if(st.length) return null;
+  const t = ptRowTech(r); const rs = t ? ptRouteSites(t.code) : []; return rs[0]||null;
+}
+function ptMySite(){
+  const nm = pwbNameKey(window._currentRole?.name||'');
+  if(!nm) return null;
+  const s = _pt.sites.find(x=>x.chief && pwbNameKey(x.chief)===nm);
+  return s ? s.code : null;
+}
+function ptTechBadge(r){
+  if(!_pt.ok) return '';
+  const t = ptRowTech(r), info = t ? ptTech(t.code) : null;
+  const srcTxt = !t ? 'технология не указана' : t.src==='manual' ? 'выбрана вручную' : t.src==='category' ? 'по категории товара' : 'из файла Дархана';
+  const title = ptEsc((info?info.code+' · '+info.name+' ('+srcTxt+')':srcTxt) + (ptCanAdmit()&&_pt.cols?'. Нажмите, чтобы изменить':''));
+  const lbl = t ? t.code.replace('T','Т') : 'Т?';
+  const cls = t ? (t.src==='manual'?'badge-purple':'badge-blue') : 'badge-amber';
+  const click = ptCanAdmit()&&_pt.cols ? ` onclick="event.stopPropagation();ptPickTech(this,'${r.itemKey}')" style="cursor:pointer;font-size:10px;margin-right:4px"` : ' style="font-size:10px;margin-right:4px"';
+  return `<span class="badge ${cls} pt-tech"${click} title="${title}">${lbl}</span>`;
+}
+function ptSiteBadge(r){
+  if(!_pt.ok) return '';
+  const c = ptCurrentSite(r); if(!c) return '';
+  const s = ptSite(c);
+  return `<div><span class="badge badge-amber pt-site" style="font-size:10px;margin:1px" title="${ptEsc('Сейчас: '+(s?s.name+(s.chief?' — '+s.chief:''):c))}">📍 ${ptEsc(ptSiteShort(c))}</span></div>`;
+}
+function ptAdmitBadge(r){
+  if(!_pt.ok || !_pt.cols) return '';
+  const w = _pt.wb[r.itemKey];
+  if(w && w.admittedAt){
+    const d = new Date(w.admittedAt); const ds = isNaN(d)?'':d.toLocaleDateString('ru-RU');
+    return `<div><span class="badge badge-green pt-admit" style="font-size:10px" title="${ptEsc('Допущено '+ds+(w.admittedBy?' ('+w.admittedBy+')':''))}">✅ допущено</span></div>`;
+  }
+  return `<div><span class="badge badge-amber pt-admit" style="font-size:10px" title="Начальник производства ещё не допустил позицию в производство">⏳ не допущено</span></div>`;
+}
+function ptRowPass(r){
+  const tF = document.getElementById('pwb-f-tech')?.value||'';
+  const sF = document.getElementById('pwb-f-site')?.value||'';
+  const aF = document.getElementById('pwb-f-admit')?.value||'';
+  if(tF){ const t=ptRowTech(r); if(tF==='none' ? !!t : (!t || t.code!==tF)) return false; }
+  if(sF && !ptRowSites(r).includes(sF)) return false;
+  if(aF){ const ad = !!(_pt.wb[r.itemKey]&&_pt.wb[r.itemKey].admittedAt); if(aF==='ok' && !ad) return false; if(aF==='wait' && ad) return false; }
+  return true;
+}
+function ptPopulateFilters(){
+  const tSel = document.getElementById('pwb-f-tech'), sSel = document.getElementById('pwb-f-site'), aSel = document.getElementById('pwb-f-admit');
+  if(!_pt.ok){ [tSel,sSel].forEach(e=>{ if(e) e.style.display='none'; }); if(aSel) aSel.style.display='none'; return; }
+  if(tSel){ tSel.style.display=''; if(tSel.options.length<=1){ tSel.innerHTML='<option value="">Все технологии</option>'+_pt.techs.map(t=>`<option value="${t.code}">${t.code.replace('T','Т')} · ${ptEsc(t.name)}</option>`).join('')+'<option value="none">Без технологии</option>'; } }
+  const my = ptMySite();
+  if(sSel){
+    sSel.style.display='';
+    if(sSel.options.length<=1){
+      sSel.innerHTML='<option value="">Все участки</option>'+_pt.sites.filter(s=>s.code!=='KTO'&&s.code!=='PF').map(s=>`<option value="${s.code}">${ptEsc(s.name)}${s.code===my?' (мой)':''}${s.chief?' — '+ptEsc(s.chief):''}</option>`).join('');
+    }
+    const who = window._currentUser||'';
+    if(my && sSel.dataset.autoFor!==who){ sSel.value = my; sSel.dataset.autoFor = who; }
+  }
+  if(aSel) aSel.style.display = _pt.cols ? '' : 'none';
+}
+function ptPickTech(el, key){
+  if(!ptCanAdmit() || !_pt.cols) return;
+  const cur = (_pt.wb[key]&&_pt.wb[key].tech)||'';
+  const sel = document.createElement('select');
+  sel.style.cssText='font-size:11px;width:auto;max-width:150px';
+  sel.innerHTML = '<option value="">— по справочнику товаров —</option>'+_pt.techs.map(t=>`<option value="${t.code}">${t.code.replace('T','Т')} · ${ptEsc(t.name)}</option>`).join('');
+  sel.value = cur;
+  sel.onclick = e=>e.stopPropagation();
+  sel.onchange = ()=>ptSetTech(key, sel.value||null);
+  sel.onblur = ()=>setTimeout(()=>{ if(sel.isConnected) renderProdWorksheet(); }, 200);
+  el.replaceWith(sel); sel.focus();
+}
+function ptWbFilter(key){ const [o,i]=key.split('|'); return `order_num=eq.${encodeURIComponent(o)}&item_idx=eq.${i}`; }
+async function ptSetTech(key, code){
+  if(!ptCanAdmit()) return;
+  try{
+    const res = await sbPatch('production_worksheet', ptWbFilter(key), {tech:code});
+    if(Array.isArray(res) && !res.length) throw new Error('база не приняла изменение');
+    _pt.wb[key] = Object.assign(_pt.wb[key]||{}, {tech:code});
+  }catch(e){ alert('Не удалось сохранить технологию: '+e.message); }
+  renderProdWorksheet();
+}
+async function ptAdmitSelected(undo){
+  if(!ptCanAdmit()){ alert('Допускать в производство может начальник производства или директор.'); return; }
+  if(!_pt.cols){ alert('В базе ещё нет колонки для отметки «допущено». Её нужно добавить в таблицу production_worksheet.'); return; }
+  const keys = [...pwbSelected].filter(k=>prodWbRows.some(r=>r.itemKey===k));
+  if(!keys.length){ alert('Отметьте галочкой позиции в листе.'); return; }
+  const now = new Date().toISOString(), who = window._currentUser||'';
+  let done = 0, fail = 0;
+  for(const k of keys){
+    const body = undo ? {admitted_at:null, admitted_by:null} : {admitted_at:now, admitted_by:who};
+    if(!undo && _pt.wb[k] && _pt.wb[k].admittedAt) continue;
+    try{ const res = await sbPatch('production_worksheet', ptWbFilter(k), body); if(Array.isArray(res) && !res.length) throw new Error('0'); _pt.wb[k] = Object.assign(_pt.wb[k]||{}, {admittedAt:body.admitted_at, admittedBy:body.admitted_by}); done++; }
+    catch(e){ fail++; }
+  }
+  alert((undo?'Допуск снят: ':'Допущено в производство: ')+done+(fail?' · не удалось: '+fail:''));
+  renderProdWorksheet();
+}
+// --- Этапы по маршруту технологии ---
+function ptWorkshopFor(site, op){
+  if(!op) return '';
+  const s = ptSite(site);
+  const own = (s?.erp_workshops||[]).find(w=>wsOpsOf(w).includes(op));
+  if(own) return own;
+  const any = PIECE_WORKSHOPS.find(w=>wsOpsOf(w.id).includes(op));
+  return any ? any.id : '';
+}
+// Готовит список этапов для позиции; ничего не сохраняет
+function ptBuildStages(item, techCode){
+  const qty = +item.qty||1;
+  const retail = _pt.retail.get(prNorm(item.name))||0;
+  const base = retail * (1 - (_pt.params.dealer_discount_pct||20)/100);
+  const src = _pt.stages.filter(s=>s.tech===techCode);
+  const out = [], notes = [];
+  const byOp = {};
+  src.forEach(s=>{
+    if(!ptStageIsWork(s)) return;
+    const op = s.erp_operation || s.name;
+    if(s.erp_operation && byOp[op]){ byOp[op].techName += ' + '+s.name; byOp[op].techCodes.push(s.code); return; }
+    let rate = 0, payNote = '';
+    if(s.pay_kind==='fixed'){
+      const r = s.erp_operation ? prRateFor(s.erp_operation, item.name, item.category) : null;
+      if(r!=null) rate = r; else payNote = 'нет расценки';
+    } else if(s.pay_kind==='pct'){
+      let pct = +s.pay_value||0;
+      if(techCode==='T5' && s.code==='T5-1' && PT_T5_PREMIUM.test(item.name||'')) pct = _pt.params.assembly_T5_premium_pct||13.5;
+      if(base>0){ rate = Math.round(base*pct/100); payNote = pct+'% от (розн. −'+(_pt.params.dealer_discount_pct||20)+'%)'; }
+      else payNote = pct+'%, нет розничной цены';
+    } else payNote = 'оплата по К.Т.О.';
+    const st = {stage:op, workshop:ptWorkshopFor(s.site, s.erp_operation), assignees:[], payMethod:'rate', rate, percent:0, qty,
+      started:false, startedDate:null, posted:false, accrualIds:[],
+      techStage:s.code, techCodes:[s.code], techName:s.name, techSite:s.site, techPay:payNote};
+    if(s.erp_operation) byOp[op] = st;
+    out.push(st);
+    if(payNote && rate===0) notes.push(s.name+': '+payNote);
+  });
+  return {stages:out, notes, retail};
+}
+async function ptStagesForSelected(){
+  if(!ptCanAdmit() && !pwbIsLeader()){ alert('Ставить этапы по технологии может начальник производства, начальник цеха или директор.'); return; }
+  if(!_pt.ok){ alert('Справочник технологий не загружен.'); return; }
+  const keys = [...pwbSelected].filter(k=>prodWbRows.some(r=>r.itemKey===k));
+  if(!keys.length){ alert('Отметьте галочкой позиции в листе.'); return; }
+  let made=0, skipHas=0, skipNoTech=0, zero=0;
+  for(const k of keys){
+    const row = prodWbRows.find(r=>r.itemKey===k);
+    const order = ordersData.find(o=>o.num===row.orderNum); const item = order?.items?.[row.itemIdx];
+    if(!item) continue;
+    const t = ptRowTech({itemKey:k, item});
+    if(!t){ skipNoTech++; continue; }
+    const p = await ensureProgressForItem(k);
+    if((p.stages||[]).length){ skipHas++; continue; }
+    const b = ptBuildStages(item, t.code);
+    if(!b.stages.length){ skipNoTech++; continue; }
+    p.stages = b.stages; zero += b.stages.filter(s=>!s.rate).length;
+    await saveProdProgress(k); made++;
+  }
+  alert('Этапы по технологии поставлены: '+made+' поз.'+(skipHas?'\nПропущено, этапы уже есть: '+skipHas:'')+(skipNoTech?'\nПропущено, нет технологии: '+skipNoTech:'')+(zero?'\nЭтапов без суммы (нет расценки или розничной цены, проверьте): '+zero:''));
+  renderProdWorksheet();
+}
+// =============== /Рабочий лист: технология, участок, допуск ===============
 
 // ---------- Модалка этапов/материалов ----------
 function openPwbStageEditor(itemKey){
