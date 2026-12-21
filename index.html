@@ -3737,11 +3737,11 @@ window.onerror = function(msg, src, line, col){
           <button class="btn btn-ghost btn-sm" onclick="pwbToKto()" title="Создать карту разработки КТО по отмеченным позициям одного заказа">🛠 В КТО</button>
           <button class="btn btn-ghost btn-sm" onclick="ptAdmitSelected()" title="Отметить позиции «допущено в производство» (начальник производства, директор)">✅ Допустить</button>
           <button class="btn btn-ghost btn-sm" onclick="ptAdmitSelected(true)" title="Снять отметку «допущено»">↩ Снять допуск</button>
-          <span style="flex:1"></span>
+          <span style="margin-left:auto;display:inline-flex;gap:8px;align-items:center;flex-wrap:nowrap">
           <button class="btn btn-ghost btn-sm" onclick="const h=document.getElementById('pwb-help');h.style.display=h.style.display==='none'?'':'none'" title="Коротко: что делает каждая кнопка и фильтр">❓ Как пользоваться</button>
-          <details style="position:relative">
+          <details id="pwb-more-menu" style="position:relative" ontoggle="pwbMenuPlace(this)">
             <summary class="btn btn-ghost btn-sm" style="list-style:none;cursor:pointer" title="Excel, печать, удаление">⋯ Ещё</summary>
-            <div style="position:absolute;right:0;top:110%;z-index:20;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:4px;min-width:230px;box-shadow:0 6px 20px rgba(0,0,0,.25)">
+            <div class="pwb-menu-pop" style="position:fixed;left:8px;top:8px;z-index:10000;max-height:calc(100vh - 16px);overflow:auto;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:4px;min-width:230px;box-shadow:0 6px 20px rgba(0,0,0,.25)">
               <button class="btn btn-ghost btn-sm" style="text-align:left" onclick="document.getElementById('pwb-import-file').click()" title="Загрузить позиции и этапы из файла Excel">📤 Импорт из Excel</button>
               <input type="file" id="pwb-import-file" accept=".xlsx,.xls" style="display:none" onchange="handleProdWorksheetImport(this.files[0])">
               <button class="btn btn-ghost btn-sm" style="text-align:left" onclick="exportProdWorksheetExcel()" title="Выгрузить лист в Excel">📥 Экспорт в Excel</button>
@@ -3750,6 +3750,7 @@ window.onerror = function(msg, src, line, col){
               <button class="btn btn-ghost btn-sm" style="text-align:left;color:var(--red)" onclick="clearProdWorksheet()" title="Убрать из листа все позиции">🗑 Очистить весь лист</button>
             </div>
           </details>
+          </span>
         </div>
         <div id="pwb-help" style="display:none;margin-bottom:12px;padding:10px 14px;background:var(--bg3);border-radius:8px;font-size:12px;line-height:1.55">
           <b>Как работать с Рабочим листом</b>
@@ -3760,7 +3761,7 @@ window.onerror = function(msg, src, line, col){
             <li><b>Допуск:</b> отметьте позиции галочкой и нажмите «✅ Допустить». Начальники участков берут в работу допущенные (фильтр «Допуск»).</li>
             <li><b>Этапы:</b> «🧭 Этапы по технологии» ставит маршрут отмеченным позициям. ✏️ у строки — окно позиции: исполнители, «▶ Начать работу», «✅ Завершить работу» (начисляет сдельную оплату), материалы.</li>
             <li><b>Мои / Все позиции:</b> «👤 Мои позиции» — где вы исполнитель, ваша бригада или вы отметили ☆. В «Все позиции» ваши строки подсвечены голубым (начальнику участка — ещё и позиции его участка). «Проводить этапы датой» — дата начислений (например, для прошлого месяца).</li>
-            <li><b>Фильтры:</b> основные — в первой строке, остальные — в «⚙ Ещё фильтры». «✕ Сбросить» очищает все фильтры. Начальнику участка фильтр «Участок» ставится сам. Позиции, где все этапы проведены, скрыты — галочка «показать завершённые». Сразу рисуется 50 строк (можно 25 или 100), остальные — кнопкой «Показать ещё».</li>
+            <li><b>Фильтры:</b> основные — в первой строке, остальные — в «⚙ Ещё фильтры». «✕ Сбросить» очищает все фильтры. Начальнику участка фильтр «Участок» ставится сам. Позиции, где все этапы проведены, скрыты — галочка «показать завершённые». Пустой этап без названия не считается. Позиции уже завершённых (отгруженных, отменённых) заказов с непроведёнными этапами тоже не показываются: они собраны в кнопке «⚠ Хвосты завершённых заказов», и у каждой написано, что не проведено. Сразу рисуется 50 строк (можно 25 или 100), остальные — кнопкой «Показать ещё».</li>
             <li><b>«поз. 3»</b> у товара — номер позиции внутри заказа, а не номер заказа.</li>
             <li><b>⋯ Ещё:</b> Excel, печать и удаление позиций из листа.</li>
           </ol>
@@ -3787,8 +3788,9 @@ window.onerror = function(msg, src, line, col){
             </div>
           </details>
           <button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="pwbResetFilters()" title="Очистить все фильтры">✕ Сбросить</button>
-          <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;cursor:pointer" title="Показывать позиции, у которых все этапы уже проведены"><input type="checkbox" id="pwb-f-done" onchange="renderProdWorksheet()"> показать завершённые</label>
+          <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;cursor:pointer" title="Показывать позиции, у которых все этапы уже проведены"><input type="checkbox" id="pwb-f-done" onchange="renderProdWorksheet()" style="width:auto;margin:0"> показать завершённые</label>
           <span id="pwb-count" style="font-size:11px;color:var(--text3)"></span>
+          <button id="pwb-tails-btn" class="btn btn-ghost btn-sm" style="font-size:11px;display:none" onclick="pwbToggleTails()" title="Позиции заказов, которые уже завершены, отгружены или отменены, но у позиции не все этапы проведены. В общем списке они не показываются."></button>
           <select onchange="pwbSetPageSize(+this.value)" id="pwb-page-size" style="font-size:11px;width:auto" title="Сколько строк рисовать сразу: меньше — быстрее"><option value="25">по 25 строк</option><option value="50">по 50 строк</option><option value="100">по 100 строк</option></select>
           <span style="font-size:11px;color:var(--text3)"><span class="pwb-mine-key"></span> — ваши строки</span>
           <style>#pwb-tbody tr.pwb-mine > td{background:rgba(79,142,247,.10)!important} #pwb-tbody tr.pwb-mine > td:first-child{box-shadow:inset 4px 0 0 var(--accent)} .pwb-mine-key{display:inline-block;width:14px;height:12px;vertical-align:-1px;background:rgba(79,142,247,.18);box-shadow:inset 3px 0 0 var(--accent);border-radius:2px}</style>
@@ -44899,7 +44901,7 @@ function renderProdWorksheet(){
       <td style="text-align:right;white-space:nowrap;font-size:12px"><b>${itemOrderAmount(r.item).toLocaleString('ru-RU')}</b><div style="font-size:10px;color:var(--text3)">${r.item.qty||1} × ${(+r.item.price||0).toLocaleString('ru-RU')}</div></td>
       <td style="max-width:70px;white-space:normal;font-size:11px;color:var(--text3)">${charText||'—'}</td>
       <td style="max-width:60px;white-space:normal">${ptSiteBadge(r)}${workshopHtml}</td>
-      <td style="max-width:170px;white-space:normal;background:var(--bg3)">${stagesHtml}</td>
+      <td style="max-width:170px;white-space:normal;background:var(--bg3)">${stagesHtml}${pwbTailNote(r)}</td>
       <td style="max-width:170px;white-space:normal;background:var(--bg3)">${execHtml}</td>
       <td style="max-width:170px;white-space:normal;background:var(--bg3)">${matsHtml}</td>
       <td>${r.item.techCard&&r.item.techCard.length?`<span title="${r.item.techCard.map(t=>t.name).join(', ')}">📋 ${r.item.techCard.length}</span>`:'<span style="color:var(--text3)">—</span>'}</td>
@@ -45209,8 +45211,30 @@ function pwbLoadingRow(){
   if(tb && !tb.children.length) tb.innerHTML = '<tr><td colspan="13" style="text-align:center;color:var(--text3);padding:24px">⏳ Загружаю рабочий лист…</td></tr>';
 }
 // Завершённая позиция: отмечена завершённой или все её этапы проведены
-function pwbIsDone(r){ const st=(r.progress&&r.progress.stages)||[]; return !!(r.progress&&r.progress.completed) || (st.length>0 && st.every(s=>s.posted)); }
-function pwbDonePass(r){ return !!document.getElementById('pwb-f-done')?.checked || !pwbIsDone(r); }
+// Пустой этап (без названия, не начат и не проведён) не мешает считать позицию завершённой
+function pwbStageEmpty(s){ return !!s && !s.posted && !s.started && !String(s.stage||'').trim(); }
+function pwbIsDone(r){
+  const st=((r.progress&&r.progress.stages)||[]).filter(s=>!pwbStageEmpty(s));
+  return !!(r.progress&&r.progress.completed) || (st.length>0 && st.every(s=>s.posted));
+}
+// «Хвост»: заказ уже завершён / отгружен / отменён, а у позиции не все этапы проведены
+function pwbClosedWhy(r){ try{ return (typeof orderClosedReason==='function' && orderClosedReason(r.order)) || ''; }catch(e){ return ''; } }
+function pwbIsTail(r){ return !pwbIsDone(r) && !!pwbClosedWhy(r); }
+let _pwbTails = false;
+function pwbToggleTails(){ _pwbTails = !_pwbTails; renderProdWorksheet(); }
+function pwbDonePass(r){
+  if(_pwbTails) return pwbIsTail(r);
+  if(document.getElementById('pwb-f-done')?.checked) return true;
+  return !pwbIsDone(r) && !pwbIsTail(r);
+}
+function pwbTailNote(r){
+  if(!pwbIsTail(r)) return '';
+  const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const st=(r.progress&&r.progress.stages)||[];
+  const left=st.filter(s=>!s.posted && !pwbStageEmpty(s)).map(s=>esc(s.stage||'(без названия)')+(s.started?' (начат)':''));
+  const txt = left.length ? 'не проведено: '+left.join(', ') : (st.length ? 'проведённых этапов нет' : 'этапов нет');
+  return `<div style="margin-top:4px;padding:4px 6px;border-radius:6px;border:1px solid var(--amber,#d9a400);font-size:11px;line-height:1.35;color:var(--text)" title="Проведите этапы (по ним начислится сдельная) или уберите позицию из листа">⚠ Заказ ${esc(pwbClosedWhy(r))}, ${txt}</div>`;
+}
 // Своя строка: я исполнитель или моя бригада на этапе, отмечена ☆, или на моём участке ещё есть работа
 function pwbRowMine(r){
   try{
@@ -45229,7 +45253,14 @@ function pwbResetFilters(){
 function pwbShowCount(shown, all){
   const ps = document.getElementById('pwb-page-size'); if(ps && ps.value!==String(pwbPageSize())) ps.value = String(pwbPageSize());
   const el = document.getElementById('pwb-count'); if(!el) return;
-  el.textContent = all ? `Найдено ${shown} из ${all}` : '';
+  el.textContent = all ? (_pwbTails ? `Хвостов: ${shown}` : `Найдено ${shown} из ${all}`) : '';
+  const tb = document.getElementById('pwb-tails-btn');
+  if(tb){
+    const n = (window._pwbAllRows||[]).filter(pwbIsTail).length;
+    tb.style.display = (n || _pwbTails) ? '' : 'none';
+    tb.textContent = _pwbTails ? '✕ Закрыть хвосты' : `⚠ Хвосты завершённых заказов: ${n}`;
+    tb.style.borderColor = _pwbTails ? '' : 'var(--amber,#d9a400)';
+  }
   const more = document.getElementById('pwb-more-filters');
   if(more){
     const n = ['pwb-f-category','pwb-f-workshop','pwb-f-stage','pwb-f-order-from','pwb-f-order-to','pwb-f-ship-from','pwb-f-ship-to'].filter(id=>document.getElementById(id)?.value).length;
@@ -45244,7 +45275,7 @@ function pwbSetPageSize(v){ try{ localStorage.setItem('pwbPageSize:'+pwbUser(), 
 let _pwbLimit = 50, _pwbLimitSig = null;
 function pwbFilterSig(){
   return ['pwb-f-search','pwb-f-order','pwb-f-category','pwb-f-workshop','pwb-f-stage','pwb-f-exec','pwb-f-tech','pwb-f-site','pwb-f-admit','pwb-f-order-from','pwb-f-order-to','pwb-f-ship-from','pwb-f-ship-to']
-    .map(id=>document.getElementById(id)?.value||'').join('|')+'|'+pwbViewMode()+'|'+(document.getElementById('pwb-f-done')?.checked?1:0)+'|'+pwbPageSize();
+    .map(id=>document.getElementById(id)?.value||'').join('|')+'|'+pwbViewMode()+'|'+(document.getElementById('pwb-f-done')?.checked?1:0)+'|'+(_pwbTails?1:0)+'|'+pwbPageSize();
 }
 function pwbLimitNow(){ const sig=pwbFilterSig(); if(sig!==_pwbLimitSig){ _pwbLimitSig=sig; _pwbLimit=pwbPageSize(); } return _pwbLimit; }
 function pwbShowMore(all){ _pwbLimit = all ? 1e9 : _pwbLimit+pwbPageSize(); renderProdWorksheet(); }
@@ -45279,6 +45310,30 @@ async function pwbToKto(){
 function pwbAddPeriod(sel){ const d=+sel.value; sel.value=''; if(d) addOrdersToWorksheetByPeriod(d); }
 // =============== /Рабочий лист: ускорение и подсказки ===============
 
+
+// Меню «⋯ Ещё»: ставим рядом с кнопкой и всегда в пределах окна (не уходит под боковую панель)
+function pwbMenuPlace(d) {
+  const pop = d && d.querySelector('.pwb-menu-pop');
+  if (!pop) return;
+  if (!d.open) { window.removeEventListener('scroll', pwbMenuCloseAll, true); window.removeEventListener('resize', pwbMenuCloseAll); return; }
+  const r = d.querySelector('summary').getBoundingClientRect();
+  const w = pop.offsetWidth || 240, h = pop.offsetHeight || 200;
+  const vw = window.innerWidth || document.documentElement.clientWidth, vh = window.innerHeight || document.documentElement.clientHeight;
+  let left = r.left; if (left + w > vw - 8) left = r.right - w; left = Math.max(8, Math.min(left, vw - w - 8));
+  let top = r.bottom + 4; if (top + h > vh - 8 && r.top - h - 4 >= 8) top = r.top - h - 4; top = Math.max(8, top);
+  pop.style.left = left + 'px'; pop.style.top = top + 'px';
+  window.addEventListener('scroll', pwbMenuCloseAll, true); window.addEventListener('resize', pwbMenuCloseAll);
+}
+function pwbMenuCloseAll(e) {
+  if (e && e.type === 'scroll' && e.target && e.target.closest && e.target.closest('.pwb-menu-pop')) return;
+  const d = document.getElementById('pwb-more-menu'); if (d && d.open) d.open = false;
+}
+document.addEventListener('click', function (e) {
+  const d = document.getElementById('pwb-more-menu');
+  if (!d || !d.open) return;
+  if (!d.contains(e.target)) { d.open = false; return; }
+  if (e.target.closest && e.target.closest('.pwb-menu-pop button')) setTimeout(() => { d.open = false; }, 0);
+});
 // ---------- Модалка этапов/материалов ----------
 function openPwbStageEditor(itemKey){
   _pwbCurrentItemKey = itemKey;
