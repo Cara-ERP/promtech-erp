@@ -3757,8 +3757,9 @@ window.onerror = function(msg, src, line, col){
             <li><b>Технология и участок:</b> значок <b>Т1–Т7</b> у товара показывает технологию (клик — сменить, только Дархан и директор; «Т?» — не определена). <b>📍 Уч.N</b> в колонке «Цех» — участок, где позиция сейчас.</li>
             <li><b>Допуск:</b> отметьте позиции галочкой и нажмите «✅ Допустить». Начальники участков берут в работу допущенные (фильтр «Допуск»).</li>
             <li><b>Этапы:</b> «🧭 Этапы по технологии» ставит маршрут отмеченным позициям. ✏️ у строки — окно позиции: исполнители, «▶ Начать работу», «✅ Завершить работу» (начисляет сдельную оплату), материалы.</li>
-            <li><b>Мои / Все позиции:</b> ☆ у строки добавляет её в «Мои позиции». «Проводить этапы датой» — дата начислений (например, для прошлого месяца).</li>
-            <li><b>Фильтры:</b> основные — в первой строке, остальные — в «⚙ Ещё фильтры». «✕ Сбросить» очищает все фильтры. Начальнику участка фильтр «Участок» ставится сам.</li>
+            <li><b>Мои / Все позиции:</b> «👤 Мои позиции» — где вы исполнитель, ваша бригада или вы отметили ☆. В «Все позиции» ваши строки подсвечены голубым (начальнику участка — ещё и позиции его участка). «Проводить этапы датой» — дата начислений (например, для прошлого месяца).</li>
+            <li><b>Фильтры:</b> основные — в первой строке, остальные — в «⚙ Ещё фильтры». «✕ Сбросить» очищает все фильтры. Начальнику участка фильтр «Участок» ставится сам. Позиции, где все этапы проведены, скрыты — галочка «показать завершённые». Сразу рисуется 50 строк (можно 25 или 100), остальные — кнопкой «Показать ещё».</li>
+            <li><b>«поз. 3»</b> у товара — номер позиции внутри заказа, а не номер заказа.</li>
             <li><b>⋯ Ещё:</b> Excel, печать и удаление позиций из листа.</li>
           </ol>
         </div>
@@ -3784,7 +3785,11 @@ window.onerror = function(msg, src, line, col){
             </div>
           </details>
           <button class="btn btn-ghost btn-sm" style="font-size:11px" onclick="pwbResetFilters()" title="Очистить все фильтры">✕ Сбросить</button>
+          <label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;cursor:pointer" title="Показывать позиции, у которых все этапы уже проведены"><input type="checkbox" id="pwb-f-done" onchange="renderProdWorksheet()"> показать завершённые</label>
           <span id="pwb-count" style="font-size:11px;color:var(--text3)"></span>
+          <select onchange="pwbSetPageSize(+this.value)" id="pwb-page-size" style="font-size:11px;width:auto" title="Сколько строк рисовать сразу: меньше — быстрее"><option value="25">по 25 строк</option><option value="50">по 50 строк</option><option value="100">по 100 строк</option></select>
+          <span style="font-size:11px;color:var(--text3)"><span class="pwb-mine-key"></span> — ваши строки</span>
+          <style>#pwb-tbody tr.pwb-mine > td{background:rgba(79,142,247,.10)!important} #pwb-tbody tr.pwb-mine > td:first-child{box-shadow:inset 4px 0 0 var(--accent)} .pwb-mine-key{display:inline-block;width:14px;height:12px;vertical-align:-1px;background:rgba(79,142,247,.18);box-shadow:inset 3px 0 0 var(--accent);border-radius:2px}</style>
         </div>
         <div class="card" style="padding:0">
           <div id="pwb-table-wrap" style="overflow-x:auto" onscroll="syncStickyScroll('pwb')">
@@ -44354,7 +44359,7 @@ function PROD_STAGE_NAMES(){
 function itemKeyOf(orderNum, itemIdx){ return `${orderNum}|${itemIdx}`; }
 // Порядковый № товара в заказе (1, 2, 3…) — по позиции в order.items. Нужен производству: в заказах на 30–40 позиций искать по номеру проще, чем по названию.
 function posNo(orderNum, item){ const o=(ordersData||[]).find(x=>x.num===orderNum); const i=o?(o.items||[]).indexOf(item):-1; return i>=0?i+1:''; }
-function posBadge(n){ return n?`<span title="Порядковый номер товара в заказе" style="display:inline-block;min-width:26px;text-align:center;padding:1px 6px;margin-right:6px;border-radius:6px;background:var(--accent);color:#fff;font:700 11px/1.5 'IBM Plex Mono',monospace;vertical-align:1px">№${n}</span>`:''; }
+function posBadge(n){ return n?`<span title="Номер позиции (товара) внутри заказа — не номер заказа" style="display:inline-block;text-align:center;padding:0 6px;margin-right:6px;border-radius:5px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font:600 11px/1.6 'IBM Plex Sans',sans-serif;white-space:nowrap;vertical-align:1px">поз.&nbsp;${n}</span>`:''; }
 function itemOrderAmount(item){ return (item.qty||1) * (item.price||0); }
 
 // ---------- Перетаскивание ширины колонок мышью, с запоминанием в браузере ----------
@@ -44839,6 +44844,7 @@ function renderProdWorksheet(){
     if(stageF && !r.progress.stages.some(s=>s.stage===stageF)) return false;
     if(execF && !r.progress.stages.some(s=>stageExecNames(s).includes(execF))) return false;
     if(_pt.ok && !ptRowPass(r)) return false;
+    if(!pwbDonePass(r)) return false;
     return true;
   });
 
@@ -44875,7 +44881,7 @@ function renderProdWorksheet(){
       ? `<span style="font-weight:600">📦 ${r.progress.materials.map(m=>m.name||'?').join(', ')}</span>`
       : '<span style="color:var(--text3)">—</span>';
     const charText = itemCharacteristicsText(r.item);
-    return `<tr>
+    return `<tr${pwbRowAttr(r)}>
       <td><input type="checkbox" class="pwb-row-check" data-key="${r.itemKey}" onchange="togglePwbRow(this,'${r.itemKey}')" ${pwbSelected.has(r.itemKey)?'checked':''}> <span style="cursor:pointer;font-size:14px" title="${(_pwbPicks&&_pwbPicks.has(r.itemKey))?'Убрать из моих позиций':'Добавить в мои позиции'}" onclick="pwbTogglePick('${r.itemKey}')">${(_pwbPicks&&_pwbPicks.has(r.itemKey))?'⭐':'☆'}</span></td>
       <td style="font-size:11px">
         <div style="font-family:monospace;color:var(--accent)">${r.orderNum}</div>
@@ -45198,12 +45204,26 @@ function pwbLoadingRow(){
   const tb = document.getElementById('pwb-tbody');
   if(tb && !tb.children.length) tb.innerHTML = '<tr><td colspan="13" style="text-align:center;color:var(--text3);padding:24px">⏳ Загружаю рабочий лист…</td></tr>';
 }
+// Завершённая позиция: отмечена завершённой или все её этапы проведены
+function pwbIsDone(r){ const st=(r.progress&&r.progress.stages)||[]; return !!(r.progress&&r.progress.completed) || (st.length>0 && st.every(s=>s.posted)); }
+function pwbDonePass(r){ return !!document.getElementById('pwb-f-done')?.checked || !pwbIsDone(r); }
+// Своя строка: я исполнитель или моя бригада на этапе, отмечена ☆, или на моём участке ещё есть работа
+function pwbRowMine(r){
+  try{
+    if(pwbIsMine(r.itemKey, r.progress.stages)) return true;
+    const my = (typeof ptMySite==='function' && _pt.ok) ? ptMySite() : null;
+    return !!(my && ptRowSites(r).includes(my));
+  }catch(e){ return false; }
+}
+function pwbRowAttr(r){ return pwbRowMine(r) ? ' class="pwb-mine" title="Ваша позиция: вы исполнитель, ваша бригада, отмечено ☆ или работа на вашем участке"' : ''; }
 function pwbResetFilters(){
+  const d=document.getElementById('pwb-f-done'); if(d) d.checked=false;
   ['pwb-f-search','pwb-f-order','pwb-f-category','pwb-f-workshop','pwb-f-stage','pwb-f-exec','pwb-f-tech','pwb-f-site','pwb-f-admit','pwb-f-order-from','pwb-f-order-to','pwb-f-ship-from','pwb-f-ship-to']
     .forEach(id=>{ const e=document.getElementById(id); if(e) e.value=''; });
   renderProdWorksheet();
 }
 function pwbShowCount(shown, all){
+  const ps = document.getElementById('pwb-page-size'); if(ps && ps.value!==String(pwbPageSize())) ps.value = String(pwbPageSize());
   const el = document.getElementById('pwb-count'); if(!el) return;
   el.textContent = all ? `Найдено ${shown} из ${all}` : '';
   const more = document.getElementById('pwb-more-filters');
@@ -45214,17 +45234,19 @@ function pwbShowCount(shown, all){
 }
 // Таблица рисует по 100 строк: на 667 строках браузер пересчитывал разметку
 // по несколько секунд и показывал «Страница не отвечает».
-const PWB_PAGE = 100;
-let _pwbLimit = PWB_PAGE, _pwbLimitSig = null;
+// Сколько строк рисовать сразу — каждый выбирает себе (25 / 50 / 100), по умолчанию 50
+function pwbPageSize(){ let v=50; try{ v=+localStorage.getItem('pwbPageSize:'+pwbUser())||50; }catch(e){} return [25,50,100].includes(v)?v:50; }
+function pwbSetPageSize(v){ try{ localStorage.setItem('pwbPageSize:'+pwbUser(), String(v)); }catch(e){} _pwbLimitSig=null; renderProdWorksheet(); }
+let _pwbLimit = 50, _pwbLimitSig = null;
 function pwbFilterSig(){
   return ['pwb-f-search','pwb-f-order','pwb-f-category','pwb-f-workshop','pwb-f-stage','pwb-f-exec','pwb-f-tech','pwb-f-site','pwb-f-admit','pwb-f-order-from','pwb-f-order-to','pwb-f-ship-from','pwb-f-ship-to']
-    .map(id=>document.getElementById(id)?.value||'').join('|')+'|'+pwbViewMode();
+    .map(id=>document.getElementById(id)?.value||'').join('|')+'|'+pwbViewMode()+'|'+(document.getElementById('pwb-f-done')?.checked?1:0)+'|'+pwbPageSize();
 }
-function pwbLimitNow(){ const sig=pwbFilterSig(); if(sig!==_pwbLimitSig){ _pwbLimitSig=sig; _pwbLimit=PWB_PAGE; } return _pwbLimit; }
-function pwbShowMore(all){ _pwbLimit = all ? 1e9 : _pwbLimit+PWB_PAGE; renderProdWorksheet(); }
+function pwbLimitNow(){ const sig=pwbFilterSig(); if(sig!==_pwbLimitSig){ _pwbLimitSig=sig; _pwbLimit=pwbPageSize(); } return _pwbLimit; }
+function pwbShowMore(all){ _pwbLimit = all ? 1e9 : _pwbLimit+pwbPageSize(); renderProdWorksheet(); }
 function pwbMoreRow(shown, total){
   if(shown>=total) return '';
-  return `<tr><td colspan="13" style="text-align:center;padding:12px;background:var(--bg3)"><span style="color:var(--text2);font-size:12px;margin-right:10px">На экране ${shown} из ${total}. Остальные не рисуются сразу, чтобы страница не зависала; можно сузить фильтром.</span><button class="btn btn-ghost btn-sm" onclick="pwbShowMore()">Показать ещё ${Math.min(PWB_PAGE,total-shown)}</button> <button class="btn btn-ghost btn-sm" onclick="pwbShowMore(true)" title="Все ${total} строк сразу — страница может подвиснуть">Показать все</button></td></tr>`;
+  return `<tr><td colspan="13" style="text-align:center;padding:12px;background:var(--bg3)"><span style="color:var(--text2);font-size:12px;margin-right:10px">На экране ${shown} из ${total}. Остальные не рисуются сразу, чтобы страница не зависала; можно сузить фильтром.</span><button class="btn btn-ghost btn-sm" onclick="pwbShowMore()">Показать ещё ${Math.min(pwbPageSize(),total-shown)}</button> <button class="btn btn-ghost btn-sm" onclick="pwbShowMore(true)" title="Все ${total} строк сразу — страница может подвиснуть">Показать все</button></td></tr>`;
 }
 function pwbAddPeriod(sel){ const d=+sel.value; sel.value=''; if(d) addOrdersToWorksheetByPeriod(d); }
 // =============== /Рабочий лист: ускорение и подсказки ===============
