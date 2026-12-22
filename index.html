@@ -39314,7 +39314,8 @@ function ordItemsCell(order){
   // «1. Стул 999 × 2» — номер позиции в заказе, как «поз. N» в производстве
   const line=(it,i)=>{ const q=(it.qty!=null&&it.qty!=='')?(' × '+it.qty+(it.unit?' '+it.unit:'')):''; return (i+1)+'. '+(it.name||'—')+q; };
   const MAX=5;
-  const shown=its.slice(0,MAX).map((it,i)=>'<div style="white-space:normal;line-height:1.3">'+esc(line(it,i))+'</div>').join('');
+  const _sm=(typeof ordShipMap==='function')?ordShipMap(order):null;
+  const shown=its.slice(0,MAX).map((it,i)=>'<div style="white-space:normal;line-height:1.3;'+(_sm?ordShipCss(_sm[i]):'')+'"'+(_sm&&_sm[i].tip?' title="'+esc(_sm[i].tip)+'"':'')+'>'+esc(line(it,i))+(_sm&&_sm[i].state==='part'||_sm&&_sm[i].state==='late'&&_sm[i].shipped>0?' ('+_sm[i].shipped+' из '+_sm[i].qty+')':'')+'</div>').join('');
   const more=its.length>MAX?'<div style="color:var(--text3)">… ещё '+(its.length-MAX)+'</div>':'';
   return '<td class="ord-items-cell" style="font-size:12px;min-width:170px;max-width:320px" title="'+esc(its.map(line).join('\n'))+'">'+shown+more+'</td>';
 }
@@ -44686,12 +44687,12 @@ function pwbPopulateFilters(){
     const brs = new Set((window._pwbBrigades||[]).map(b=>b.name));
     Object.values(prodProgress).forEach(pp=>(pp.stages||[]).forEach(st=>{ if(st.brigade && st.brigadeName) brs.add(st.brigadeName); }));
     const esc = v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-    const sig = [...brs].join('|')+'#'+employeesData.length;
+    const sig = [...brs].join('|')+'#'+((typeof pwbExecNames==='function')?pwbExecNames().length:employeesData.length);
     if(exSel.dataset.sig!==sig){
       const cur = exSel.value;
       exSel.innerHTML='<option value="">Все исполнители</option>'+
         (brs.size?'<optgroup label="Бригады">'+[...brs].map(n=>`<option value="${esc('👥 '+n)}">👥 ${esc(n)}</option>`).join('')+'</optgroup>':'')+
-        '<optgroup label="Сотрудники">'+employeesData.map(e=>`<option value="${esc(e.name)}">${esc(e.name)}</option>`).join('')+'</optgroup>';
+        '<optgroup label="Сотрудники">'+((typeof pwbExecNames==='function')?pwbExecNames():employeesData.map(e=>e.name)).map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')+'</optgroup>';
       exSel.value = cur; exSel.dataset.sig = sig;
     }
   }
@@ -44866,7 +44867,7 @@ function renderProdWorksheet(){
     // есть ли выбранный цех хоть у одного из этапов позиции
     if(wsF && !r.progress.stages.some(s=>s.workshop===wsF)) return false;
     if(stageF && !r.progress.stages.some(s=>s.stage===stageF)) return false;
-    if(execF && !r.progress.stages.some(s=>stageExecNames(s).includes(execF))) return false;
+    if(execF && !r.progress.stages.some(s=>stageExecNames(s).includes(execF)) && !(typeof pwbMakersHas==='function' && pwbMakersHas(r.itemKey, execF))) return false;
     if(_pt.ok && !ptRowPass(r)) return false;
     if(!pwbDonePass(r)) return false;
     return true;
@@ -45829,6 +45830,88 @@ function pwbAdmitOkToStart(key){
     if(ok) _pwbAdmitAsked.add(key);
     return ok;
   }catch(e){ return true; }
+}
+
+// ── Заказ покупателя: какие товары отгружены (по реализациям) ──
+// Отгружено = проведённые реализации заказа, сопоставленные по названию товара
+// (если в заказе два одинаковых товара, отгрузка заполняет их по порядку).
+// Если реализаций по заказу на 99% суммы и больше — отгружено всё.
+// Красным — только незавершённые заказы (у завершённых архивных реализаций в ERP часто нет).
+// Срок = дата доставки, а если её нет — срок выполнения (если он позже даты заказа).
+let _ordShipCache = new WeakMap(), _ordShipSrc = null, _ordShipLen = -1, _ordShipLoading = false;
+function ordDueIso(o){
+  const P = v=>{ try{ return (v && typeof parseDMY==='function' && parseDMY(String(v))) || ''; }catch(e){ return ''; } };
+  const d = P(o.deliveryDate); if(d) return d;
+  const s = P(o.date), c = P(o.createdDate);
+  return (s && c && s > c) ? s : '';
+}
+function ordIsService(it){ return !!(it && ((it.attributes && it.attributes['Услуга']==='да') || (typeof CO_SERVICES!=='undefined' && CO_SERVICES.includes(String(it.name||'').trim())))); }
+function ordShipMap(order){
+  if(!order || !Array.isArray(order.items) || !order.items.length) return null;
+  if(typeof realizationsData==='undefined' || !Array.isArray(realizationsData)) return null;
+  if(!realizationsData.length){
+    if(!_ordShipLoading && typeof loadRealizationsFromDB==='function'){ _ordShipLoading = true;
+      loadRealizationsFromDB().then(()=>{ if(realizationsData.length){ try{ renderOrders(); }catch(e){} } }).catch(()=>{}); }
+    return null;
+  }
+  if(_ordShipSrc!==realizationsData || _ordShipLen!==realizationsData.length){ _ordShipCache = new WeakMap(); _ordShipSrc = realizationsData; _ordShipLen = realizationsData.length; }
+  if(_ordShipCache.has(order)) return _ordShipCache.get(order);
+  if(order.status==='cancelled'){ _ordShipCache.set(order, null); return null; }
+  const norm = n=>String(n||'').trim().toLowerCase();
+  const pool = {}, docs = {};
+  realizationsData.forEach(r=>{ if(r.order_num===order.num){ const n=norm(r.name); pool[n]=(pool[n]||0)+(+r.qty||0); (docs[n]=docs[n]||new Set()).add(r.doc_num); } });
+  let all = false;
+  try{ all = (typeof orderClosedReason==='function' && orderClosedReason(order)==='отгружен покупателю'); }catch(e){}
+  const due = ordDueIso(order);
+  const t = new Date(); const today = t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
+  const dmy = iso=>iso?iso.split('-').reverse().join('.'):'';
+  const res = order.items.map(it=>{
+    const qty = +it.qty || 0; const n = norm(it.name);
+    let shipped = Math.min(Math.max(pool[n]||0,0), qty); pool[n] = (pool[n]||0) - shipped;
+    if(all) shipped = qty;
+    const ds = docs[n] ? [...docs[n]].filter(Boolean).join(', ') : '';
+    let state = '', tip = '';
+    if(qty>0 && shipped>=qty){ state='done'; tip='Отгружено'+(ds?' (накладная '+ds+')':''); }
+    else if(due && due < today && !ordIsService(it) && order.status!=='done'){ state='late'; tip='Срок '+dmy(due)+' прошёл, отгружено '+shipped+' из '+qty; }
+    else if(shipped>0){ state='part'; tip='Отгружено '+shipped+' из '+qty+(ds?' (накладная '+ds+')':''); }
+    return {qty, shipped, state, tip};
+  });
+  _ordShipCache.set(order, res);
+  return res;
+}
+function ordShipCss(x){
+  if(!x) return '';
+  if(x.state==='done') return 'color:var(--green)';
+  if(x.state==='late') return 'color:var(--red)';
+  if(x.state==='part') return 'color:var(--amber)';
+  return '';
+}
+function ordShipNote(order, i){
+  const m = ordShipMap(order); const x = m && m[i]; if(!x || !x.state) return '';
+  const icon = x.state==='done' ? '✅' : x.state==='late' ? '⚠' : '🚚';
+  return '<div style="font-size:11px;font-weight:400;margin-top:2px;'+ordShipCss(x)+'">'+icon+' '+String(x.tip).replace(/</g,'&lt;')+'</div>';
+}
+
+// ── Фильтр «Исполнители» учитывает и отметки «👷 Кто делал» ──
+function pwbMakersHas(itemKey, execF){
+  try{
+    if(!_pwbMk.loaded || !_pwbMk.ok) return false;
+    const list = _pwbMk.byKey.get(itemKey) || [];
+    return list.some(m=>{
+      if(('👥 '+(m.brigade_name||'')) === execF) return true;
+      if((m.people||[]).includes(execF)) return true;
+      if(m.whole_brigade){ const b=_pwbMk.brigades.find(x=>String(x.id)===String(m.brigade_id)); if(b && (b.members||[]).includes(execF)) return true; }
+      return false;
+    });
+  }catch(e){ return false; }
+}
+// Список людей для фильтра: сотрудники + исполнители этапов + отмеченные в «Кто делал»
+function pwbExecNames(){
+  const n = new Set();
+  try{ (typeof employeesData!=='undefined'?employeesData:[]).forEach(e=>e&&e.name&&n.add(e.name)); }catch(e){}
+  try{ Object.values(prodProgress||{}).forEach(p=>(p.stages||[]).forEach(s=>(s.assignees||[]).forEach(a=>a&&a.name&&n.add(a.name)))); }catch(e){}
+  try{ if(_pwbMk.loaded) _pwbMk.byKey.forEach(list=>list.forEach(m=>(m.people||[]).forEach(p=>p&&n.add(p)))); }catch(e){}
+  return [...n].map(x=>String(x).trim()).filter(Boolean).sort((a,b)=>a.localeCompare(b,'ru'));
 }
 // ---------- Модалка этапов/материалов ----------
 function openPwbStageEditor(itemKey){
@@ -50794,7 +50877,7 @@ function renderOrderModalInfo(){
     const label = STATUS_LABELS[it.status]||it.status||'—';
     const prog  = it.progress||0;
     return `<tr>
-      <td style="font-weight:500">${posBadge(_ix+1)}${it.name||'—'}${(it.attributes&&it.attributes['Реставрация'])?`<div style="font-size:11px;font-weight:400;color:var(--amber,#f5a623);margin-top:2px">🔧 Реставрация${String(it.attributes['Реставрация']).replace(/^да\s*/i,'')?' '+String(it.attributes['Реставрация']).replace(/^да\s*/i,'').replace(/</g,'&lt;'):''}${it.attributes['Дефект / работы']?' · '+String(it.attributes['Дефект / работы']).replace(/</g,'&lt;'):''}</div>`:((it.attributes&&it.attributes['Услуга'])?'<div style="font-size:11px;font-weight:400;color:var(--accent);margin-top:2px">➕ Доп. услуга</div>':'')}${oixInline(it,_ix,order.num)}</td>
+      <td style="font-weight:500;${(typeof ordShipMap==='function'&&ordShipMap(order))?ordShipCss(ordShipMap(order)[_ix]):''}">${posBadge(_ix+1)}${it.name||'—'}${(typeof ordShipNote==='function')?ordShipNote(order,_ix):''}${(it.attributes&&it.attributes['Реставрация'])?`<div style="font-size:11px;font-weight:400;color:var(--amber,#f5a623);margin-top:2px">🔧 Реставрация${String(it.attributes['Реставрация']).replace(/^да\s*/i,'')?' '+String(it.attributes['Реставрация']).replace(/^да\s*/i,'').replace(/</g,'&lt;'):''}${it.attributes['Дефект / работы']?' · '+String(it.attributes['Дефект / работы']).replace(/</g,'&lt;'):''}</div>`:((it.attributes&&it.attributes['Услуга'])?'<div style="font-size:11px;font-weight:400;color:var(--accent);margin-top:2px">➕ Доп. услуга</div>':'')}${oixInline(it,_ix,order.num)}</td>
       <td style="text-align:right;font-family:monospace">${it.qty||1} ${it.unit||'шт'}</td>
       <td style="text-align:right;font-family:monospace">${fmt(it.price||0)}</td>
       <td style="text-align:right;font-family:monospace;font-weight:600">${fmt(itTotal)}</td>
