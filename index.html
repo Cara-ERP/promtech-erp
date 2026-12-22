@@ -10615,7 +10615,7 @@ style="width:52px;height:52px;font-size:18px;background:rgba(61,214,140,.15);col
 
 <div style="overflow:auto">
 <table class="data-table">
-<thead><tr><th style="width:110px">Заказ</th><th>Наименование</th><th>Характеристики</th><th style="width:60px">Кратко</th><th style="width:70px">Ед.</th><th style="width:80px">Кол-во</th><th style="width:100px">Цена</th><th style="width:110px;text-align:right">Сумма</th><th style="width:30px"></th></tr></thead>
+<thead><tr><th style="width:150px">Заказ</th><th>Наименование</th><th>Характеристики</th><th style="width:60px">Кратко</th><th style="width:70px">Ед.</th><th style="width:80px">Кол-во</th><th style="width:100px">Цена</th><th style="width:110px;text-align:right">Сумма</th><th style="width:30px"></th></tr></thead>
 <tbody id="sw-lines"></tbody>
 <tfoot><tr style="font-weight:700"><td colspan="7" style="text-align:right">Итого:</td><td style="text-align:right" id="sw-total">0</td><td></td></tr></tfoot>
 </table>
@@ -40045,7 +40045,7 @@ function swRenderLines(){
   swCatDatalist();
   const tb=document.getElementById('sw-lines');
   tb.innerHTML=_swEdit.lines.map((l,i)=>`<tr>
-    <td><input value="${swEsc(l.order_num)}" style="width:100%;font-size:12px" placeholder="без заказа" oninput="swLineSet(${i},'order_num',this.value)" onchange="swRenderLines()">
+    <td><input value="${swEsc(l.order_num)}" style="width:100%;min-width:130px;font-size:12px;padding-left:6px;padding-right:6px" title="${swEsc(l.order_num)}" placeholder="без заказа" oninput="swLineSet(${i},'order_num',this.value)" onchange="swRenderLines()">
         ${!(l.order_num||'').trim()?`<select style="width:100%;font-size:11px;margin-top:3px" title="Откуда берётся товар в строке без заказа" onchange="swLineSet(${i},'_mode',this.value);swRenderLines()"><option value="catalog" ${(l._mode||'custom')==='catalog'?'selected':''}>📚 Из каталога</option><option value="custom" ${(l._mode||'custom')!=='catalog'?'selected':''}>✍ Произвольный товар / услуга</option></select>`:''}
         <div style="display:flex;align-items:center;gap:4px;margin-top:3px;font-size:11px;color:var(--text3)">поз. №<input type="number" min="1" step="1" value="${swEsc(l.item_no||'')}" style="width:52px;font-size:12px" title="Порядковый номер товара в заказе" oninput="swLineSet(${i},'item_no',this.value)"></div></td>
     <td>${swCatMode(l)?`<input value="${swEsc(l.item_name)}" list="sw-cat-dl" placeholder="Начните вводить — подскажет из каталога" style="width:100%;font-size:13px" oninput="swLineSet(${i},'item_name',this.value)" onchange="swCatPick(${i},this.value)">`:`<input value="${swEsc(l.item_name)}" style="width:100%;font-size:13px" oninput="swLineSet(${i},'item_name',this.value)">`}
