@@ -3560,6 +3560,7 @@ onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text3
 <div class="section-header">
 <div><div class="section-title">Техподготовка</div><div style="font-size:13px;color:var(--text3)">Карты разработки КТО: детали, размеры, фурнитура, маршрут и исполнители по заказам и проектам</div></div>
 <div style="display:flex;gap:6px;align-items:center">
+<button class="btn btn-ghost btn-sm" onclick="const h=document.getElementById('tp-help');h.style.display=h.style.display==='none'?'':'none'" title="Коротко: как работать с картами разработки КТО">❓ Как пользоваться</button>
 <button class="btn btn-ghost btn-sm" id="tp-v-board" onclick="TP.view='board';tpRender()">Доска</button>
 <button class="btn btn-ghost btn-sm" id="tp-v-table" onclick="TP.view='table';tpRender()">Таблица</button>
 <button class="btn btn-ghost btn-sm" onclick="tplOpenEditor()" title="Шаблоны изделий: комод, шкаф, кровать, стол и др. Формулы деталей и фурнитура">📐 Шаблоны изделий</button>
@@ -3572,6 +3573,7 @@ onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text3
 <label style="font-size:13px"><input type="checkbox" onchange="TP.fLate=this.checked;tpRender()"> Срок прошёл</label>
 <span id="tp-count" style="font-size:12px;color:var(--text3);margin-left:auto"></span>
 </div>
+<div id="tp-help" style="display:none;margin-bottom:12px;padding:10px 14px;background:var(--bg3);border-radius:8px;font-size:12px;line-height:1.55"><b>Как работать в Техподготовке (КТО)</b><ol style="margin:6px 0 0 18px;padding:0"><li><b>Откуда берутся карты:</b> начальник производства отмечает позиции в «Рабочем листе производства» и нажимает «🛠 В КТО», или из карточки заказа «Передать в КТО». Можно и здесь: «+ Новая карта» → номер заказа (или проект) → снимите галочки с того, что разрабатывать не нужно (готовые и покупные товары, услуги) → конструктор и срок разработки.</li><li><b>Доска:</b> колонки — Новая → В разработке → На проверке → Утверждено → В цехе. Кнопки ◀ ▶ на карточке двигают её по колонкам. «Таблица» — тот же список строками. Поиск по номеру, заказу, изделию и заказчику, фильтр по конструктору, «Срок прошёл» — просроченные.</li><li><b>Карта разработки</b> (нажмите на карточку): детали с размерами («+ Деталь», ⧉ — копия строки), фурнитура («+ Позиция»), маршрут — этапы, цеха, исполнители и расценки («+ Этап», «⚙ Из тех. карты»). «📐 Из шаблона» заполняет детали и фурнитуру по шаблону изделия (комод, шкаф, кровать, стол и др.). «☰ Товары заказа» — какие товары заказа входят в карту. Внизу считаются количество деталей, листов и стоимость.</li><li><b>Порядок работы:</b> конструктор нажимает «Взять в работу», заполняет карту и отправляет «На проверку». Проверяющий «✔ Утвердить» или «Вернуть в работу». «💾 Сохранить» — сохранить, не меняя статус. «🖨 Печать» — карта на бумаге для цеха.</li><li><b>🏭 Передать в цех</b> (у утверждённой карты): изделия заказа попадают в «Рабочий лист производства», а этапы маршрута с цехами, исполнителями и расценками становятся этапами позиции (если у позиции этапов ещё не было). После этого Дархан ставит допуск, и цеха начинают работу.</li><li><b>📐 Шаблоны изделий:</b> формулы деталей и фурнитуры для типовых изделий; их правят директор и КТО. «Отменить карту» убирает её из работы, «Вернуть карту» — обратно.</li></ol></div>
 <div id="tp-body"></div>
 </div>
 <!-- ===== MRP ===== -->
@@ -3759,8 +3761,8 @@ ${PL_MONTH_LABELS.map((m,i)=>`<option value="${i+1}">${m}</option>`).join('')}
 <li><b>Добавить работу:</b> «+ Заказы за период…» добавляет позиции всех заказов за 3 дня / неделю / месяц / год; «+ Заказ» — один заказ по номеру.</li>
 <li><b>Технология и участок:</b> значок <b>Т1–Т7</b> у товара показывает технологию (клик — сменить, только Дархан и директор; «Т?» — не определена). <b>📍 Уч.N</b> в колонке «Цех» — участок, где позиция сейчас.</li>
 <li><b>КТО:</b> отметьте позиции одного заказа и нажмите «🛠 В КТО» — откроется карта разработки только с этими позициями. У переданных позиций стоит метка «🛠 КТО: статус» (клик — открыть карту).</li>
-<li><b>Допуск:</b> отметьте позиции галочкой и нажмите «✅ Допустить». Начальники участков берут в работу допущенные (фильтр «Допуск»).</li>
-<li><b>Этапы:</b> «🧭 Этапы по технологии» ставит маршрут отмеченным позициям. ✏️ у строки — окно позиции: исполнители, «▶ Начать работу», «✅ Завершить работу» (начисляет сдельную оплату), материалы.</li>
+<li><b>Допуск:</b> Дархан или директор отмечает позиции галочкой и нажимает «✅ Допустить» (после КТО, если он нужен, и когда есть материалы). Начальникам участков и бригадирам лист сразу показывает только допущенные позиции (фильтр «Допуск: ✅ Допущены», можно переключить на «все»). Если начать работу по недопущенной позиции, программа переспросит.</li>
+<li><b>Задание исполнителям:</b> кнопка «👷 Задание и этапы» в колонке «Этапы» (или ✏️ справа) открывает окно позиции. Там у каждого этапа выбираются цех, исполнители или бригада и расценка, «▶ Начать работу», «✅ Завершить работу» (начисляет сдельную оплату), «🗑 Удалить этап»; «+ Добавить этап» — любой свой этап; ниже материалы. Изменения касаются только этой позиции этого заказа. «🧭 Этапы по технологии» сразу ставит маршрут отмеченным позициям.</li>
 <li><b>Мои / Все позиции:</b> «👤 Мои позиции» — где вы исполнитель, ваша бригада или вы отметили ☆. В «Все позиции» ваши строки подсвечены голубым (начальнику участка — ещё и позиции его участка). «Проводить этапы датой» — дата начислений (например, для прошлого месяца).</li>
 <li><b>Фильтры:</b> основные — в первой строке, остальные — в «⚙ Ещё фильтры». «✕ Сбросить» очищает все фильтры. Начальнику участка фильтр «Участок» ставится сам. Позиции, где все этапы проведены, скрыты — галочка «показать завершённые». Пустой этап без названия не считается. Позиции уже завершённых (отгруженных, отменённых) заказов с непроведёнными этапами тоже не показываются: они собраны в кнопке «⚠ Хвосты завершённых заказов», и у каждой написано, что не проведено. Порядок строк — список «↑ Ближе отправка» (без даты отправки — в конце). В колонке дат: сверху дата заказа, ниже дата доставки, а если её нет — «срок» (срок выполнения из заказа). Под ней: сколько дней осталось или на сколько просрочено. План-график: под датой отправки полоса этапов технологии (зелёный — проведён, жёлтый — сейчас, красный — опаздывает); нажмите — откроется таблица этапов с плановыми датами. Сроки этапов и запас меняют директор, Дархан и К.Т.О.: «⋯ Ещё» → «⚙ Сроки этапов» или кнопка в окне план-графика. Пока сроков этапов нет в справочнике, для корпусной мебели действует правило: шлифовка за 10 дней до отправки, покраска за 7, упаковка за 4; «▶ пора» — пора начинать, «⚠ опаздывает» — этап уже должен был закончиться. «👷 Кто делал» в колонке «Исполнители»: бригадир или начальник цеха отмечает, кто из его бригады делал товар (несколько человек или вся бригада); на этапы и зарплату не влияет, нужно для истории и претензий. Сразу рисуется 50 строк (можно 25 или 100), остальные — кнопкой «Показать ещё».</li>
 <li><b>«поз. 3»</b> у товара — номер позиции внутри заказа, а не номер заказа.</li>
@@ -44918,7 +44920,7 @@ function renderProdWorksheet(){
       <td style="text-align:right;white-space:nowrap;font-size:12px"><b>${itemOrderAmount(r.item).toLocaleString('ru-RU')}</b><div style="font-size:10px;color:var(--text3)">${r.item.qty||1} × ${(+r.item.price||0).toLocaleString('ru-RU')}</div></td>
       <td style="max-width:70px;white-space:normal;font-size:11px;color:var(--text3)">${charText||'—'}</td>
       <td style="max-width:60px;white-space:normal">${ptSiteBadge(r)}${workshopHtml}</td>
-      <td style="max-width:170px;white-space:normal;background:var(--bg3)">${stagesHtml}${pwbTailNote(r)}</td>
+      <td style="max-width:170px;white-space:normal;background:var(--bg3)"><button class="btn btn-primary btn-sm pwb-task-btn" style="font-size:11px;margin-bottom:4px;white-space:nowrap" title="Открыть окно позиции: этапы, цеха, исполнители, расценки, начать и завершить работу" onclick="openPwbStageEditor('${r.itemKey}')">👷 Задание и этапы</button><br>${stagesHtml}${pwbTailNote(r)}</td>
       <td style="max-width:170px;white-space:normal;background:var(--bg3)">${execHtml}${pwbMakersCell(r)}</td>
       <td style="max-width:170px;white-space:normal;background:var(--bg3)">${matsHtml}</td>
       <td>${r.item.techCard&&r.item.techCard.length?`<span title="${r.item.techCard.map(t=>t.name).join(', ')}">📋 ${r.item.techCard.length}</span>`:'<span style="color:var(--text3)">—</span>'}</td>
@@ -45085,6 +45087,8 @@ function ptPopulateFilters(){
     if(my && sSel.dataset.autoFor!==who){ sSel.value = my; sSel.dataset.autoFor = who; }
   }
   if(aSel) aSel.style.display = _pt.cols ? '' : 'none';
+  // Начальникам участков и бригадирам сразу показываем только допущенные позиции (переключить можно)
+  if(aSel && _pt.cols && typeof pwbAdmitDefaultOk==='function' && pwbAdmitDefaultOk()){ const who2=window._currentUser||''; if(aSel.dataset.autoFor!==who2){ aSel.value='ok'; aSel.dataset.autoFor=who2; } }
 }
 function ptPickTech(el, key){
   if(!ptCanAdmit() || !_pt.cols) return;
@@ -45265,6 +45269,7 @@ function pwbResetFilters(){
   const d=document.getElementById('pwb-f-done'); if(d) d.checked=false;
   ['pwb-f-search','pwb-f-order','pwb-f-category','pwb-f-workshop','pwb-f-stage','pwb-f-exec','pwb-f-tech','pwb-f-site','pwb-f-admit','pwb-f-order-from','pwb-f-order-to','pwb-f-ship-from','pwb-f-ship-to']
     .forEach(id=>{ const e=document.getElementById(id); if(e) e.value=''; });
+  const _a=document.getElementById('pwb-f-admit'); if(_a && typeof _pt!=='undefined' && _pt.cols && pwbAdmitDefaultOk()) _a.value='ok';
   renderProdWorksheet();
 }
 function pwbShowCount(shown, all){
@@ -45803,6 +45808,28 @@ function pwbSrokiOpen(techSel){
 // ── Накладная: защита от двойной записи ──
 function swDupSaved(e){ return /409|23505|duplicate key|doc_line_uq/i.test((e&&e.message)||''); }
 async function swDocAlreadySaved(docId,n){ try{ const r=await sbFetch('sales_worksheet',`select=id&doc_id=eq.${docId}`); return Array.isArray(r)&&r.length>=n; }catch(e){ return false; } }
+
+
+// ── Допуск строже: фильтр по умолчанию и предупреждение при начале работы ──
+// Начальники участков и бригадиры видят сначала только допущенные позиции.
+// Директор, Дархан, КТО (страница tekhprep), бухгалтер и кадры видят всё.
+function pwbAdmitDefaultOk(){
+  const me = window._currentUser; if(!me || me==='__pin__') return false;
+  if(['director','darhan','accountant','hr','office'].includes(me)) return false;
+  try{ if(catTechCan()) return false; }catch(e){}
+  return true;
+}
+const _pwbAdmitAsked = new Set();
+function pwbAdmitOkToStart(key){
+  try{
+    if(typeof _pt==='undefined' || !_pt.ok || !_pt.cols || !key) return true;
+    const w = _pt.wb[key]; if(w && w.admittedAt) return true;
+    if(_pwbAdmitAsked.has(key)) return true;
+    const ok = confirm('Эта позиция ещё не допущена в производство начальником производства.\n\nВсё равно начать работу по ней?');
+    if(ok) _pwbAdmitAsked.add(key);
+    return ok;
+  }catch(e){ return true; }
+}
 // ---------- Модалка этапов/материалов ----------
 function openPwbStageEditor(itemKey){
   _pwbCurrentItemKey = itemKey;
@@ -45903,6 +45930,7 @@ function addPwbStage(){
 // Отметка "мастер цеха взялся за работу" — просто фиксирует дату начала,
 // денег не начисляет (это делает только "Завершить работу")
 function startPwbStage(idx){
+  if(typeof pwbAdmitOkToStart==='function' && !pwbAdmitOkToStart(_pwbCurrentItemKey)) return;
   const p = prodProgress[_pwbCurrentItemKey];
   const s = p.stages[idx];
   s.started = true;
@@ -46045,6 +46073,7 @@ async function postPwbStage(idx){
   const p = prodProgress[_pwbCurrentItemKey];
   const s = p.stages[idx];
   if(!s.stage){ alert('Укажите название этапа.'); return; }
+  if(!s.started && typeof pwbAdmitOkToStart==='function' && !pwbAdmitOkToStart(_pwbCurrentItemKey)) return;
   let doneDate = pwbPostDate() || new Date().toISOString().slice(0,10);
   const _manualDate = !!pwbPostDate();
   {
