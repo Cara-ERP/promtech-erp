@@ -3762,7 +3762,7 @@ ${PL_MONTH_LABELS.map((m,i)=>`<option value="${i+1}">${m}</option>`).join('')}
 <li><b>Допуск:</b> отметьте позиции галочкой и нажмите «✅ Допустить». Начальники участков берут в работу допущенные (фильтр «Допуск»).</li>
 <li><b>Этапы:</b> «🧭 Этапы по технологии» ставит маршрут отмеченным позициям. ✏️ у строки — окно позиции: исполнители, «▶ Начать работу», «✅ Завершить работу» (начисляет сдельную оплату), материалы.</li>
 <li><b>Мои / Все позиции:</b> «👤 Мои позиции» — где вы исполнитель, ваша бригада или вы отметили ☆. В «Все позиции» ваши строки подсвечены голубым (начальнику участка — ещё и позиции его участка). «Проводить этапы датой» — дата начислений (например, для прошлого месяца).</li>
-<li><b>Фильтры:</b> основные — в первой строке, остальные — в «⚙ Ещё фильтры». «✕ Сбросить» очищает все фильтры. Начальнику участка фильтр «Участок» ставится сам. Позиции, где все этапы проведены, скрыты — галочка «показать завершённые». Пустой этап без названия не считается. Позиции уже завершённых (отгруженных, отменённых) заказов с непроведёнными этапами тоже не показываются: они собраны в кнопке «⚠ Хвосты завершённых заказов», и у каждой написано, что не проведено. Порядок строк — список «↑ Ближе отправка» (без даты отправки — в конце). Под датой отправки: сколько дней осталось или на сколько просрочено. План-график: под датой отправки полоса этапов технологии (зелёный — проведён, жёлтый — сейчас, красный — опаздывает); нажмите — откроется таблица этапов с плановыми датами. Сроки этапов и запас меняют директор, Дархан и К.Т.О.: «⋯ Ещё» → «⚙ Сроки этапов» или кнопка в окне план-графика. Пока сроков этапов нет в справочнике, для корпусной мебели действует правило: шлифовка за 10 дней до отправки, покраска за 7, упаковка за 4; «▶ пора» — пора начинать, «⚠ опаздывает» — этап уже должен был закончиться. «👷 Кто делал» в колонке «Исполнители»: бригадир или начальник цеха отмечает, кто из его бригады делал товар (несколько человек или вся бригада); на этапы и зарплату не влияет, нужно для истории и претензий. Сразу рисуется 50 строк (можно 25 или 100), остальные — кнопкой «Показать ещё».</li>
+<li><b>Фильтры:</b> основные — в первой строке, остальные — в «⚙ Ещё фильтры». «✕ Сбросить» очищает все фильтры. Начальнику участка фильтр «Участок» ставится сам. Позиции, где все этапы проведены, скрыты — галочка «показать завершённые». Пустой этап без названия не считается. Позиции уже завершённых (отгруженных, отменённых) заказов с непроведёнными этапами тоже не показываются: они собраны в кнопке «⚠ Хвосты завершённых заказов», и у каждой написано, что не проведено. Порядок строк — список «↑ Ближе отправка» (без даты отправки — в конце). В колонке дат: сверху дата заказа, ниже дата доставки, а если её нет — «срок» (срок выполнения из заказа). Под ней: сколько дней осталось или на сколько просрочено. План-график: под датой отправки полоса этапов технологии (зелёный — проведён, жёлтый — сейчас, красный — опаздывает); нажмите — откроется таблица этапов с плановыми датами. Сроки этапов и запас меняют директор, Дархан и К.Т.О.: «⋯ Ещё» → «⚙ Сроки этапов» или кнопка в окне план-графика. Пока сроков этапов нет в справочнике, для корпусной мебели действует правило: шлифовка за 10 дней до отправки, покраска за 7, упаковка за 4; «▶ пора» — пора начинать, «⚠ опаздывает» — этап уже должен был закончиться. «👷 Кто делал» в колонке «Исполнители»: бригадир или начальник цеха отмечает, кто из его бригады делал товар (несколько человек или вся бригада); на этапы и зарплату не влияет, нужно для истории и претензий. Сразу рисуется 50 строк (можно 25 или 100), остальные — кнопкой «Показать ещё».</li>
 <li><b>«поз. 3»</b> у товара — номер позиции внутри заказа, а не номер заказа.</li>
 <li><b>⋯ Ещё:</b> Excel, печать и удаление позиций из листа.</li>
 </ol>
@@ -3812,7 +3812,7 @@ ${PL_MONTH_LABELS.map((m,i)=>`<option value="${i+1}">${m}</option>`).join('')}
 <thead><tr>
 <th><input type="checkbox" onchange="togglePwbSelectAll(this)"></th>
 <th class="pwb-resizable">Заказ / Канал</th>
-<th class="pwb-resizable">Дата заказа / отправки</th>
+<th class="pwb-resizable" title="Сверху — дата заказа. Ниже — дата доставки, а если её нет — срок выполнения">Дата заказа / срок</th>
 <th class="pwb-resizable">Товар</th>
 <th class="pwb-resizable" style="text-align:right" title="Сумма изделия по заказу: количество × цена">Сумма, ₸</th>
 <th class="pwb-resizable">Характеристики</th>
@@ -44851,8 +44851,8 @@ function renderProdWorksheet(){
     if(search && !r.item.name.toLowerCase().includes(search) && search.replace(/^№\s*/,'')!==String(r.itemIdx+1)) return false;
     if(orderF && !r.orderNum.toLowerCase().includes(orderF) && !(/^\d+$/.test(orderF) && (r.orderNum.match(/\d+/g)||[]).some(d=>parseInt(d,10)===parseInt(orderF,10)))) return false;
     if(catF && r.item.category!==catF) return false;
-    const orderIso = parseDMY(r.order.date||'')||'';
-    const shipIso  = parseDMY(r.order.deliveryDate||'')||'';
+    const orderIso = pwbOrderIso(r);
+    const shipIso  = pwbShipIso(r);
     if(ordFrom && orderIso<ordFrom) return false;
     if(ordTo && orderIso && orderIso>ordTo) return false;
     if(shipFrom && shipIso<shipFrom) return false;
@@ -44908,8 +44908,8 @@ function renderProdWorksheet(){
         ${(()=>{ const w=orderClosedReason(r.order); return w?`<div><span class="badge badge-amber" style="font-size:10px" title="Заказ уже ${w}. Проверьте, нужна ли по нему работа.">🚚 ${w}</span></div>`:''; })()}
       </td>
       <td style="font-size:11px">
-        <div>${r.order.date||'—'}</div>
-        <div style="color:var(--text3)">${r.order.deliveryDate||'—'}</div>${pwbShipCell(r)}
+        ${pwbDateCell(r)}
+        ${pwbShipCell(r)}
       </td>
       <td style="white-space:normal;font-weight:500">${posBadge(r.itemIdx+1)}${ptTechBadge(r)}${r.item.name}${r.item.category?`<div style="font-size:10px;font-weight:400;color:var(--text3);margin-top:2px">${String(r.item.category).replace(/</g,'&lt;')}</div>`:''}</td>
       <td style="text-align:right;white-space:nowrap;font-size:12px"><b>${itemOrderAmount(r.item).toLocaleString('ru-RU')}</b><div style="font-size:10px;color:var(--text3)">${r.item.qty||1} × ${(+r.item.price||0).toLocaleString('ru-RU')}</div></td>
@@ -45358,7 +45358,22 @@ function pwbTodayIso(){ const d=new Date(); return d.getFullYear()+'-'+String(d.
 function pwbIsoDays(a,b){ return Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/864e5); } // b − a в днях
 function pwbIsoAdd(iso,n){ const d=new Date(Date.parse(iso+'T00:00:00Z')+n*864e5); return d.toISOString().slice(0,10); }
 function pwbIsoShort(iso){ return iso ? iso.slice(8,10)+'.'+iso.slice(5,7) : ''; }
-function pwbShipIso(r){ try{ return (typeof parseDMY==='function' && parseDMY(r.order?.deliveryDate||'')) || ''; }catch(e){ return ''; } }
+// В заказе три даты: «Дата заказа» (created_date), «Срок выполнения» (date) и «Дата доставки» (delivery_date).
+// У старых заказов срок = дате заказа. Отправка для листа: дата доставки, а если её нет — срок выполнения, когда он позже даты заказа.
+function pwbIsoOf(v){ try{ return (v && typeof parseDMY==='function' && parseDMY(String(v))) || ''; }catch(e){ return ''; } }
+function pwbOrderIso(r){ return pwbIsoOf(r.order?.createdDate) || pwbIsoOf(r.order?.date); }
+function pwbShipInfo(r){
+  const d = pwbIsoOf(r.order?.deliveryDate); if(d) return {iso:d, kind:'delivery'};
+  const s = pwbIsoOf(r.order?.date), c = pwbIsoOf(r.order?.createdDate);
+  if(s && c && s > c) return {iso:s, kind:'deadline'};
+  return null;
+}
+function pwbShipIso(r){ return (pwbShipInfo(r)||{}).iso || ''; }
+function pwbDmy(iso){ return iso ? iso.slice(8,10)+'.'+iso.slice(5,7)+'.'+iso.slice(0,4) : '—'; }
+function pwbDateCell(r){
+  const o = pwbOrderIso(r), sh = pwbShipInfo(r);
+  return `<div title="Дата заказа">${o?pwbDmy(o):(r.order?.date||'—')}</div><div style="color:var(--text3)" title="${!sh?'Нет ни даты доставки, ни срока выполнения':sh.kind==='delivery'?'Дата доставки':'Срок выполнения (даты доставки в заказе нет)'}">${!sh?'—':(sh.kind==='deadline'?'срок ':'')+pwbDmy(sh.iso)}</div>`;
+}
 function pwbDaysLeft(r){ const s=pwbShipIso(r); return s ? pwbIsoDays(pwbTodayIso(), s) : null; }
 
 // План по отправке (слова Ерлана, 21.12.2026): для бригады корпусной мебели — за 10 дней до отправки
@@ -45416,7 +45431,7 @@ function pwbShipCell(r){
 }
 function pwbSortRows(list){
   const mode = pwbSortMode(); if(mode==='added') return list;
-  const key = r => { const s = mode==='order' ? ((typeof parseDMY==='function' && parseDMY(r.order?.date||''))||'') : pwbShipIso(r); return s; };
+  const key = r => mode==='order' ? pwbOrderIso(r) : pwbShipIso(r);
   const rank = {late:0, now:1, soon:2, wait:3, ok:4};
   list.sort((a,b)=>{
     if(mode==='late'){ const pa=pwbPlanState(a), pb=pwbPlanState(b); const ra=pa?rank[pa.level]:5, rb=pb?rank[pb.level]:5; if(ra!==rb) return ra-rb; }
