@@ -40071,7 +40071,8 @@ function swLineSet(i,f,v){
 function swRemoveLine(i){ _swEdit.lines.splice(i,1); swRenderLines(); }
 function swUpdateTotal(){ const t=document.getElementById('sw-total'); if(t) t.textContent=swFmt(_swEdit.lines.reduce((s,l)=>s+l.qty*l.price,0)); }
 
-async function swSaveDoc(){
+async function swSaveDoc(){ if(window._swSaving) return; window._swSaving=true; try{ return await swSaveDoc0(); } finally{ window._swSaving=false; } }
+async function swSaveDoc0(){
   const err=document.getElementById('sw-doc-error'); err.textContent='';
   const num=document.getElementById('sw-doc-num').value.trim();
   const date=document.getElementById('sw-doc-date').value;
@@ -40109,7 +40110,9 @@ async function swSaveDoc(){
     if(_swEdit.docId) await sbDelete('sales_worksheet',`doc_id=eq.${docId}`);
     try{ await sbInsertMany('sales_worksheet',payload); }
     catch(e){
-      // колонки item_no ещё нет в базе (не выполнен item_no.sql) — сохраняем без неё; номер всё равно определится по заказу
+      // повтор того же запроса (сеть/браузер отправили его второй раз): накладная уже записана — не ошибка
+      if(!_swEdit.docId && swDupSaved(e) && await swDocAlreadySaved(docId,payload.length)){}
+      else // колонки item_no ещё нет в базе (не выполнен item_no.sql) — сохраняем без неё; номер всё равно определится по заказу
       if(/item_no/i.test(e.message||'') && payload.some(x=>'item_no' in x)){ payload.forEach(x=>{ delete x.item_no; }); await sbInsertMany('sales_worksheet',payload); }
       else throw e;
     }
@@ -45796,6 +45799,10 @@ function pwbSrokiOpen(techSel){
     }catch(e){ err.style.color=''; err.textContent='Не удалось сохранить: '+(e.message||e); }
   };
 }
+
+// ── Накладная: защита от двойной записи ──
+function swDupSaved(e){ return /409|23505|duplicate key|doc_line_uq/i.test((e&&e.message)||''); }
+async function swDocAlreadySaved(docId,n){ try{ const r=await sbFetch('sales_worksheet',`select=id&doc_id=eq.${docId}`); return Array.isArray(r)&&r.length>=n; }catch(e){ return false; } }
 // ---------- Модалка этапов/материалов ----------
 function openPwbStageEditor(itemKey){
   _pwbCurrentItemKey = itemKey;
