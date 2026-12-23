@@ -81,8 +81,8 @@ tr.sel{background:var(--bg3)}
   <div class="kpis" id="c-kpi"></div>
   <div class="card"><h3>Из чего состоит</h3><div id="c-bd"></div></div>
   <div class="card"><h3>Выплаты</h3><div class="tw"><table><thead><tr><th>Дата</th><th>Комментарий</th><th class="r">Сумма</th></tr></thead><tbody id="c-pay"></tbody></table></div></div>
-  <div class="card" id="c-piece-card"><h3>Выполненные работы <span id="c-piece-total" style="font-weight:400;color:var(--text3);font-size:12px"></span></h3><div class="tw"><table><thead><tr><th>Дата</th><th>Цех</th><th>Заказ</th><th>Изделие</th><th>Работа</th><th class="r">Сумма</th></tr></thead><tbody id="c-piece"></tbody></table></div></div>
-  <div class="card" id="c-tasks-card"><h3>Мои задания</h3><div class="tw"><table><thead><tr><th>Статус</th><th>Заказ</th><th>Изделие</th><th>Работа</th><th>Цех</th><th class="r">Доля</th></tr></thead><tbody id="c-tasks"></tbody></table></div></div>
+  <div class="card" id="c-piece-card"><h3>Мои работы <span id="c-piece-total" style="font-weight:400;color:var(--text3);font-size:12px"></span></h3><div class="tw"><table><thead><tr><th>Дата</th><th>Заказ</th><th>Изделие</th><th>Работа</th><th class="r">Моя сумма</th></tr></thead><tbody id="c-piece"></tbody></table></div></div>
+  <div class="card" id="c-tasks-card"><h3>Мои задания</h3><div class="tw"><table><thead><tr><th>Статус</th><th>Заказ</th><th>Изделие</th><th>Работа</th><th>Цех</th></tr></thead><tbody id="c-tasks"></tbody></table></div></div>
   <div class="card"><h3>По месяцам</h3><div class="tw"><table><thead><tr><th>Месяц</th><th class="r">Начислено</th><th class="r">Удержано</th><th class="r">К выдаче</th><th class="r">Получено</th><th class="r">Остаток</th></tr></thead><tbody id="c-sum"></tbody></table></div></div>
   <div class="foot">Только просмотр. Через 5 минут без действий кабинет закроется сам.</div>
 </div>
@@ -123,16 +123,13 @@ function open(){
   vis=new Set(D.vis||[]); acc=D.acc||[]; pay=D.pay||[];
   // работы и задания
   work=[]; tasks=[];
-  (D.work||[]).forEach(function(w){
-    var s=w.stage||{}, total=(s.payMethod==='percent')?((w.item_qty||1)*(w.item_price||0)*((s.percent||0)/100)):((s.rate||0)*(s.qty||1));
-    var share=total*((+w.my_ktu||1)/(+w.ktu_sum||1));
-    var iname='№'+((+w.item_idx||0)+1)+' · '+(w.item_name||'')+((w.item_qty>1)?(' ×'+w.item_qty):'');
-    var base={orderNum:w.order_num,itemName:iname,stage:s.stage||'(без названия)',workshop:s.workshop||''};
-    if(s.posted&&s.postedDate) work.push(Object.assign({date:s.postedDate,amount:share},base));
-    tasks.push(Object.assign({posted:!!s.posted,postedDate:s.postedDate,started:!!s.started,startedDate:s.startedDate,ktu:+w.my_ktu||1,share:share},base));
+  (D.jobs||[]).forEach(function(j){
+    work.push({month:j.m,date:j.d||j.m,orderNum:j.o||'',itemName:j.i||'',stage:j.s||'(без названия)',brigade:j.b||'',st:j.st,amount:(j.a==null?null:+j.a)});
   });
-  tasks.sort(function(a,b){return (a.posted-b.posted)||String(b.startedDate||'').localeCompare(String(a.startedDate||''))});
-  var set=new Set(); acc.concat(pay).forEach(function(r){ if(r.date) set.add(String(r.date).slice(0,7)); });
+  (D.tasks||[]).forEach(function(t){
+    tasks.push({orderNum:t.o||'',itemName:t.i||'',stage:t.s||'(без названия)',workshop:t.ws||'',started:t.st==='started',startedDate:t.d||''});
+  });
+  var set=new Set(); acc.concat(pay).forEach(function(r){ if(r.date) set.add(String(r.date).slice(0,7)); }); work.forEach(function(w){ if(w.month) set.add(w.month); });
   set.add(D.cur_month); months=Array.from(set).sort().reverse();
   $('c-name').textContent=D.name; $('c-pos').textContent=D.pos||'';
   $('c-month').innerHTML=months.map(function(m){return '<option value="'+m+'">'+mlabel(m)+'</option>'}).join('');
@@ -186,14 +183,16 @@ function render(){
   $('c-bd').innerHTML=!open?'<div class="empty">Расчёт за этот месяц будет доступен после утверждения бухгалтерией</div>':(bd||'<div class="empty">Начислений за этот месяц нет</div>');
   $('c-pay').innerHTML=r.payM.length?r.payM.slice().sort(function(a,b){return String(a.date).localeCompare(String(b.date))}).map(function(p){
     return '<tr><td>'+esc(p.date)+'</td><td>'+esc(p.comment||'Выплата')+'</td><td class="r num" style="color:var(--accent)">'+fmt(p.amount)+'</td></tr>'}).join(''):'<tr><td colspan="3" class="empty">Выплат за месяц нет</td></tr>';
-  var wm=work.filter(function(e){return String(e.date).slice(0,7)===m}).sort(function(a,b){return String(a.date).localeCompare(String(b.date))});
+  var wm=work.filter(function(e){return e.month===m}).sort(function(a,b){return String(a.date).localeCompare(String(b.date))||String(a.orderNum).localeCompare(String(b.orderNum))});
   $('c-piece-card').style.display=(work.length||tasks.length)?'':'none';
   $('c-tasks-card').style.display=tasks.length?'':'none';
-  $('c-piece').innerHTML=wm.length?wm.map(function(e){return '<tr><td>'+esc(e.date)+'</td><td>'+esc(WS[e.workshop]||e.workshop||'—')+'</td><td style="color:var(--accent)">'+esc(e.orderNum)+'</td><td>'+esc(e.itemName)+'</td><td>'+esc(e.stage)+'</td><td class="r num" style="color:var(--green)">'+fmt(e.amount)+'</td></tr>'}).join(''):'<tr><td colspan="6" class="empty">Проведённых работ за месяц нет</td></tr>';
-  $('c-piece-total').textContent=wm.length?('· итого '+fmt(wm.reduce(function(t,e){return t+e.amount},0))):'';
-  var tm=tasks.filter(function(t){return !t.posted||String(t.postedDate||'').slice(0,7)===m});
-  var st=function(t){return t.posted?'<span class="badge" style="color:var(--green)">Завершено '+esc(t.postedDate||'')+'</span>':t.started?'<span class="badge" style="color:var(--accent)">В работе</span>':'<span class="badge" style="color:var(--amber)">Назначено</span>'};
-  $('c-tasks').innerHTML=tm.length?tm.map(function(t){return '<tr><td>'+st(t)+'</td><td style="color:var(--accent)">'+esc(t.orderNum)+'</td><td>'+esc(t.itemName)+'</td><td>'+esc(t.stage)+'</td><td>'+esc(WS[t.workshop]||t.workshop||'—')+'</td><td class="r num">'+(t.share?fmt(t.share):'—')+(t.ktu&&t.ktu!==1?' <span style="color:var(--text3)">КТУ '+t.ktu+'</span>':'')+'</td></tr>'}).join(''):'<tr><td colspan="6" class="empty">Заданий нет</td></tr>';
+  var wsum=function(e){return e.amount==null?'<span style="color:var(--text3);font-size:12px">'+(e.st==='draft'?'ещё не рассчитано':'после утверждения')+'</span>':fmt(e.amount)};
+  $('c-piece').innerHTML=wm.length?wm.map(function(e){return '<tr><td>'+esc(String(e.date).length>7?e.date:mlabel(e.date))+'</td><td style="color:var(--accent)">'+esc(e.orderNum||'—')+'</td><td>'+esc(e.itemName||'—')+'</td><td>'+esc(e.stage)+(e.brigade?'<div style="color:var(--text3);font-size:11px">бригада «'+esc(e.brigade)+'»</div>':'')+'</td><td class="r num" style="color:var(--green)">'+wsum(e)+'</td></tr>'}).join(''):'<tr><td colspan="5" class="empty">Работ за месяц нет</td></tr>';
+  var wpaid=wm.filter(function(e){return e.amount!=null});
+  $('c-piece-total').textContent=wpaid.length?('· итого '+fmt(wpaid.reduce(function(t,e){return t+e.amount},0))):'';
+  var tm=tasks;
+  var st=function(t){return t.started?'<span class="badge" style="color:var(--accent)">В работе</span>':'<span class="badge" style="color:var(--amber)">Назначено</span>'};
+  $('c-tasks').innerHTML=tm.length?tm.map(function(t){return '<tr><td>'+st(t)+'</td><td style="color:var(--accent)">'+esc(t.orderNum)+'</td><td>'+esc(t.itemName)+'</td><td>'+esc(t.stage)+'</td><td>'+esc(WS[t.workshop]||t.workshop||'—')+'</td></tr>'}).join(''):'<tr><td colspan="5" class="empty">Заданий нет</td></tr>';
   $('c-sum').innerHTML=months.map(function(mm){
     if(!vis.has(mm)) return '';
     var x=calc(mm); if(!x.accM.length&&!x.payM.length&&mm!==m) return '';
