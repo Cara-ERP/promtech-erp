@@ -8838,5 +8838,49 @@ function install(){var o=window.tpPeopleList;if(typeof o!=="function"||o._kk)ret
 install();if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install);
 })();
 </script>
+<script>/* ld: «📜 Действия» — лента действий в производстве для начальника производства и директора */
+(function(){
+var LD={rows:[],days:3,who:"",site:"",grp:"",q:"",loading:false,err:""};
+var GRP={zad:{l:"Задания и этапы",k:["assign","unassign","brigade","stage_add","stage_del"]},rab:{l:"Начал / завершил",k:["start","unstart","post","unpost"]},adm:{l:"Допуск",k:["admit"]},mk:{l:"Кто делал",k:["makers"]},kto:{l:"КТО",k:["kto"]},br:{l:"Брак и возвраты",k:["defect","decision"]},ord:{l:"Заказы",k:["order"]}};
+var ORD={queue:"в очереди",progress:"в работе",done:"завершён",cancelled:"отменён",shipped:"отгружен"};
+var KTO={new:"новая",dev:"в разработке",review:"на проверке",approved:"утверждена",shop:"передана в цех",cancel:"отменена"};
+var DEF={brak:"брак",otkaz:"отказ клиента",izmenenie:"изменение заказа",restavraciya:"реставрация",drugoe:"другое"};
+var DEC={ne_uderzhivat:"не удерживать",ne_platit_etap:"не платить за этап",uderzhat:"удержать сумму",rest_bez_oplaty:"реставрация без оплаты тем, кто делал",rest_platit:"реставрация оплачивается",drugoe:"другое"};
+function E(t){return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;")}
+function me(){return String(window._currentUser||"")}
+function can(){return["darhan","director","accountant","hr"].indexOf(me())>=0}
+window.ldCan=can;
+function whoName(l){if(!l)return"—";try{var u=(window._USERS||{})[l];if(u&&u.name)return u.name}catch(e){}return l}
+function siteName(c){try{var s=(_pt.sites||[]).find(function(x){return x.code===c});return s?(s.name||c):c}catch(e){return c}}
+function q(s){return"«"+s+"»"}
+function text(r){var st=r.stage||"",d=r.detail||"";switch(r.kind){
+ case"assign":return"назначил(а) "+d+" на "+q(st);
+ case"unassign":return"снял(а) "+d+" с "+q(st);
+ case"brigade":return"поручил(а) "+q(st)+" бригаде: "+d;
+ case"stage_add":return st?"добавил(а) этап "+q(st)+(d?" ("+d+")":""):"поставил(а) "+d;
+ case"stage_del":return"убрал(а) этап "+q(st);
+ case"start":return"начал(а) "+q(st);
+ case"unstart":return"снял(а) отметку «начато» у "+q(st);
+ case"post":return"завершил(а) "+q(st)+(d?" ("+d.split("-").reverse().join(".")+")":"");
+ case"unpost":return"отменил(а) завершение "+q(st);
+ case"admit":return"допуск в производство"+(d?": "+d:"");
+ case"makers":return"отметил(а) «Кто делал»: "+d;
+ case"kto":return"КТО: "+d.replace(/статус: (\w+)/,function(m,s){return"статус: "+(KTO[s]||s)});
+ case"defect":return"записал(а) "+d.replace(/^(\w+):/,function(m,k){return(DEF[k]||k)+":"})+(st?" (этап "+q(st)+")":"");
+ case"decision":return"решение по браку: "+d.replace(/^(\w+)/,function(m,k){return DEC[k]||k});
+ case"order":return"заказ: "+d.split(" → ").map(function(s){return ORD[s]||s||"—"}).join(" → ");
+ default:return r.kind+(d?": "+d:"")}}
+function groupOf(k){for(var g in GRP)if(GRP[g].k.indexOf(k)>=0)return g;return""}
+async function load(){LD.loading=true;LD.err="";render();var from=new Date(Date.now()-LD.days*864e5).toISOString();try{var rows=await sbFetch("erp_prod_log","select=*&at=gte."+encodeURIComponent(from)+"&order=at.desc&limit=5000");LD.rows=Array.isArray(rows)?rows:[]}catch(e){LD.rows=[];LD.err=/404|PGRST205|erp_prod_log/i.test(String(e&&e.message||e))?"Лента ещё не включена в базе.":String(e&&e.message||e)}LD.loading=false;render()}
+function filtered(){var qq=LD.q.trim().toLowerCase();return LD.rows.filter(function(r){if(LD.who&&r.login!==LD.who)return false;if(LD.site&&r.site!==LD.site)return false;if(LD.grp&&groupOf(r.kind)!==LD.grp)return false;if(qq&&[r.order_num,r.item_name,r.stage,r.detail,whoName(r.login)].join(" ").toLowerCase().indexOf(qq)<0)return false;return true})}
+function local(at){var d=new Date(at);var p=function(n){return String(n).padStart(2,"0")};return{day:p(d.getDate())+"."+p(d.getMonth()+1)+"."+d.getFullYear(),time:p(d.getHours())+":"+p(d.getMinutes())}}
+function opts(list,cur,all){return'<option value="">'+all+'</option>'+list.map(function(x){return'<option value="'+E(x[0])+'"'+(x[0]===cur?" selected":"")+'>'+E(x[1])+'</option>'}).join("")}
+function render(){var box=document.getElementById("ld-body");if(!box)return;var whos=Array.from(new Set(LD.rows.map(function(r){return r.login}).filter(Boolean))).map(function(l){return[l,whoName(l)]}).sort(function(a,b){return a[1].localeCompare(b[1],"ru")});var sites=Array.from(new Set(LD.rows.map(function(r){return r.site}).filter(Boolean))).map(function(c){return[c,siteName(c)]});var head='<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px"><select id="ld-days" style="width:auto">'+[[1,"Сегодня и вчера"],[3,"3 дня"],[7,"7 дней"],[30,"30 дней"]].map(function(x){return'<option value="'+x[0]+'"'+(x[0]===LD.days?" selected":"")+'>'+x[1]+'</option>'}).join("")+'</select><select id="ld-who" style="width:auto">'+opts(whos,LD.who,"Все люди")+'</select><select id="ld-site" style="width:auto">'+opts(sites,LD.site,"Все участки")+'</select><select id="ld-grp" style="width:auto">'+opts(Object.keys(GRP).map(function(g){return[g,GRP[g].l]}),LD.grp,"Все действия")+'</select><input id="ld-q" type="search" placeholder="🔍 Заказ, товар, этап…" value="'+E(LD.q)+'" style="width:200px"><button class="btn btn-ghost btn-sm" id="ld-ref">↻ Обновить</button></div>';var body="";if(LD.loading)body='<div style="padding:20px;color:var(--text3)">Загрузка…</div>';else if(LD.err)body='<div style="padding:20px;color:var(--text2)">'+E(LD.err)+'</div>';else{var f=filtered();if(!f.length)body='<div style="padding:20px;color:var(--text3)">За этот период действий нет.</div>';else{var last="";body='<div style="font-size:12px;color:var(--text3);margin-bottom:6px">Действий: '+f.length+(LD.rows.length>=5000?" (показаны последние 5000)":"")+'</div>';f.forEach(function(r){var t=local(r.at);if(t.day!==last){last=t.day;body+='<div style="font-weight:600;margin:10px 0 4px;font-size:12px;color:var(--text2)">'+t.day+'</div>'}var pos=r.order_num?('<span style="font-family:monospace;color:var(--accent)">'+E(r.order_num)+'</span>'+(r.item_idx!=null?" поз. "+(r.item_idx+1):"")+(r.item_name?" · "+E(r.item_name):"")):"";body+='<div style="display:flex;gap:8px;padding:3px 0;border-bottom:1px solid var(--border);font-size:12px;line-height:1.4"><span style="color:var(--text3);min-width:38px">'+t.time+'</span><span style="min-width:150px;font-weight:600">'+E(whoName(r.login))+'</span><span style="flex:1">'+E(text(r))+(pos?'<div style="color:var(--text3)">'+pos+(r.site?" · "+E(siteName(r.site)):"")+'</div>':"")+'</span></div>'})}}box.innerHTML=head+body;var g=function(id){return document.getElementById(id)};g("ld-days").onchange=function(){LD.days=+this.value;load()};g("ld-who").onchange=function(){LD.who=this.value;render()};g("ld-site").onchange=function(){LD.site=this.value;render()};g("ld-grp").onchange=function(){LD.grp=this.value;render()};g("ld-q").oninput=function(){LD.q=this.value;clearTimeout(LD.t);LD.t=setTimeout(function(){render();var i=document.getElementById("ld-q");if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},300)};g("ld-ref").onclick=function(){load()}}
+window.ldOpen=function(){if(!can())return;var old=document.getElementById("ld-modal");if(old)old.remove();var ov=document.createElement("div");ov.id="ld-modal";ov.style.cssText="position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px";ov.innerHTML='<div style="background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:16px;width:900px;max-width:100%;height:85vh;display:flex;flex-direction:column"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><div style="font-weight:700">📜 Действия в производстве</div><button class="btn btn-ghost btn-sm" onclick="document.getElementById(\'ld-modal\').remove()">✕</button></div><div style="font-size:12px;color:var(--text2);margin-bottom:8px">Кто и когда назначал людей на этапы, начинал и завершал работу, ставил допуск, отмечал «Кто делал», работал с КТО, записывал брак и менял статус заказа. Записи начинаются с даты включения ленты.</div><div id="ld-body" style="flex:1;overflow:auto"></div></div>';ov.addEventListener("click",function(e){if(e.target===ov)ov.remove()});document.body.appendChild(ov);load()};
+function addButton(){if(!can())return;if(document.getElementById("ld-btn"))return;var ref=document.querySelector('button[onclick="ptStagesForSelected()"]');if(!ref)return;var b=document.createElement("button");b.id="ld-btn";b.className="btn btn-ghost btn-sm";b.textContent="📜 Действия";b.title="Кто и когда назначал, начинал и завершал этапы, ставил допуск, работал с КТО и браком";b.onclick=function(){ldOpen()};ref.parentNode.insertBefore(b,ref)}
+function install(){var o=window.renderProdWorksheet;if(typeof o==="function"&&!o._ld){var w=function(){var r=o.apply(this,arguments);try{addButton()}catch(e){}return r};w._ld=1;window.renderProdWorksheet=w}try{addButton()}catch(e){}}
+install();if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install);
+})();
+</script>
 </body>
 </html>
