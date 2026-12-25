@@ -9026,7 +9026,17 @@ install();if(document.readyState==="loading")document.addEventListener("DOMConte
 </script>
 <script>/* sz: «📅 Задание на смену» — сменное задание участку, самоотметка работника, подтверждение начальником участка */
 (function(){
-var SZ={date:"",site:"",rows:[],loading:false,err:"",pick:null,busy:false};
+var SZ={date:"",site:"",rows:[],loading:false,err:"",pick:null,busy:false,view:"tasks",iss:[],issByTask:{},issErr:""};
+var IK={material:"Нет материала",drawing:"Вопрос по чертежу",defect:"Брак на прошлом этапе",people:"Нет людей",equipment:"Сломано оборудование",wait:"Жду другой участок",other:"Другое"};
+var IR={site:"начальнику участка",kto:"в К.Т.О.",snab:"снабжению и начальнику участка"};
+var KTO_LOGINS=["tukeni","nurlanov"];
+function escH(){try{return+(_pt.params&&_pt.params.issue_escalate_hours)||2}catch(e){return 2}}
+function ageMin(ts){return ts?Math.max(0,Math.round((Date.now()-new Date(ts).getTime())/60000)):0}
+function ageTxt(m){return m<60?m+" мин":Math.floor(m/60)+" ч "+(m%60?m%60+" мин":"")}
+function overdue(i){return i.status==="open"&&ageMin(i.opened_at)>=escH()*60}
+function hasPage(p){try{var r=window._currentRole||(typeof getCurrentRole==="function"?getCurrentRole():null);return!!(r&&Array.isArray(r.pages)&&r.pages.indexOf(p)>=0)}catch(e){return false}}
+function canIssue(i){if(["director","darhan","accountant"].indexOf(me())>=0)return true;if(i.route==="kto")return KTO_LOGINS.indexOf(me())>=0;if(i.route==="snab"&&hasPage("purchases")&&mySite()===null&&KTO_LOGINS.indexOf(me())<0)return true;return!!i.site&&mySite()===i.site}
+function mineIssue(i){if(i.status==="resolved")return false;if(me()==="darhan"||me()==="director")return overdue(i)||(i.site===SZ.site);return canIssue(i)}
 var ST={planned:"не начато",started:"в работе",paused:"пауза",finished:"готово, ждёт проверки",confirmed:"принято",cancelled:"отменено"};
 var STC={planned:"var(--text3)",started:"var(--accent)",paused:"var(--amber)",finished:"var(--amber)",confirmed:"var(--green)",cancelled:"var(--text3)"};
 var REASONS=["Нет материала","Вопрос по чертежу","Брак на прошлом этапе","Сломано оборудование","Жду другой участок"];
@@ -9046,7 +9056,7 @@ function canAll(){return["director","darhan","accountant"].indexOf(me())>=0}
 function canEdit(site){return canAll()||(!!site&&mySite()===site)}
 function myBrigIds(){try{return(typeof pwbMyBrigades==="function"?pwbMyBrigades():[]).map(function(b){return String(b.id)})}catch(e){return[]}}
 function canMark(t){if(canEdit(t.site))return true;return!!t.brigade_id&&myBrigIds().indexOf(String(t.brigade_id))>=0}
-window.szCan=function(){return canAll()||!!mySite()||myBrigIds().length>0};
+window.szCan=function(){return canAll()||!!mySite()||myBrigIds().length>0||KTO_LOGINS.indexOf(me())>=0};
 function sameStage(a,b){return String(a||"").trim().toLowerCase()===String(b||"").trim().toLowerCase()}
 function execText(t){return t.brigade_id?"👥 "+(t.brigade_name||"бригада"):"👤 "+(t.person||"")}
 
@@ -9057,9 +9067,33 @@ async function load(){
     var a=await sbFetch("erp_shift_tasks","select=*&task_date=eq."+d+f+"&order=id");
     var b=await sbFetch("erp_shift_tasks","select=*&task_date=lt."+d+"&task_date=gte."+addDays(d,-7)+"&status=in.(planned,started,paused,finished)"+f+"&order=task_date,id");
     SZ.rows=(a||[]).concat((b||[]).map(function(r){r._old=true;return r}));
+    await loadIssues();
   }catch(e){SZ.rows=[];SZ.err=/404|PGRST205|erp_shift_tasks/i.test(String(e&&e.message||e))?"Сменное задание ещё не включено в базе.":String(e&&e.message||e)}
   SZ.loading=false;render();
 }
+async function loadIssues(){
+  SZ.issErr="";
+  try{
+    var open=await sbFetch("erp_shift_issues","select=*&status=in.(open,taken)&order=opened_at");
+    var ids=SZ.rows.map(function(t){return t.id});
+    var byT=ids.length?await sbFetch("erp_shift_issues","select=*&task_id=in.("+ids.join(",")+")&order=id"):[];
+    SZ.iss=open||[];SZ.issByTask={};(byT||[]).forEach(function(i){(SZ.issByTask[i.task_id]=SZ.issByTask[i.task_id]||[]).push(i)});
+  }catch(e){SZ.iss=[];SZ.issByTask={};SZ.issErr=/404|PGRST205|erp_shift_issues/i.test(String(e&&e.message||e))?"Сигналы «Проблема» ещё не включены в базе.":String(e&&e.message||e)}
+  badge();
+}
+function badge(){
+  var b=document.querySelector('[onclick="szOpen()"]');if(!b)return;
+  var n=(SZ.iss||[]).filter(mineIssue).length,od=(SZ.iss||[]).filter(function(i){return overdue(i)&&mineIssue(i)}).length;
+  b.innerHTML="📅 Задание на смену"+(n?' <span style="background:'+(od?"var(--red)":"var(--amber)")+';color:#fff;border-radius:9px;padding:0 6px;font-size:11px">⚠ '+n+"</span>":"");
+}
+var _szBadgeAt=0;
+window.szBadgeRefresh=async function(){
+  if(!window.szCan()||Date.now()-_szBadgeAt<120000)return;_szBadgeAt=Date.now();
+  try{SZ.iss=await sbFetch("erp_shift_issues","select=*&status=in.(open,taken)&order=opened_at")||[]}catch(e){SZ.iss=[]}
+  badge();
+};
+(function(){function hook(){var o=window.renderProdWorksheet;if(typeof o==="function"&&!o._szb){var w=function(){var r=o.apply(this,arguments);try{badge();szBadgeRefresh()}catch(e){}return r};w._szb=1;window.renderProdWorksheet=w}}
+ hook();if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",hook);})();
 function shell(){
   var m=document.getElementById("szModal");if(m)return m;
   m=document.createElement("div");m.className="modal-overlay";m.id="szModal";
@@ -9068,7 +9102,8 @@ function shell(){
 }
 window.szOpen=async function(){
   if(!window.szCan()){alert("Задание на смену ведут начальник производства, начальники участков, бригадиры и директор.");return}
-  shell();SZ.pick=null;if(!SZ.date)SZ.date=today();
+  shell();SZ.pick=null;if(SZ.user!==me()){SZ.user=me();SZ.site="";SZ.view="tasks";SZ.date="";SZ.rows=[];SZ.iss=[]}if(!SZ.date)SZ.date=today();
+  if(KTO_LOGINS.indexOf(me())>=0&&!canAll()&&!mySite())SZ.view="issues";
   if(SZ.site===""&&!canAll())SZ.site=mySite()||"";
   showModal("szModal");render();
   try{if(!_pt.loaded&&typeof ptLoad==="function")await ptLoad()}catch(e){}
@@ -9078,6 +9113,7 @@ window.szOpen=async function(){
   load();
 };
 window.szSet=function(k,v){SZ[k]=v;SZ.pick=null;load()};
+window.szView=function(v){SZ.view=v;SZ.pick=null;render()};
 
 function head(){
   var opt=(canAll()||!mySite()?'<option value="">Все участки (сводка)</option>':"")+sites().map(function(s){return'<option value="'+E(s.code)+'"'+(s.code===SZ.site?" selected":"")+">"+E(siteName(s.code))+"</option>"}).join("");
@@ -9088,6 +9124,8 @@ function head(){
     '<select onchange="szSet(\'site\',this.value)" style="font-size:13px;width:auto">'+opt+"</select>"+
     (SZ.site&&ed?'<button class="btn btn-primary btn-sm" onclick="szPick()">+ Подобрать работу</button>'+(nSel?'<button class="btn btn-ghost btn-sm" onclick="szPick(true)" title="Позиции, отмеченные галочкой в Рабочем листе">+ Из отмеченных ('+nSel+")</button>":"")+'<button class="btn btn-ghost btn-sm" onclick="szAccept()" title="Начальник участка подтверждает, что принял задание на день">✅ Принять задание</button>':"")+
     (SZ.site?'<button class="btn btn-ghost btn-sm" onclick="szPrint()">🖨 Печать</button>':"")+
+    (function(){var n=(SZ.iss||[]).filter(function(i){return SZ.site?i.site===SZ.site||(i.route==="kto"&&KTO_LOGINS.indexOf(me())>=0):true}).length,od=(SZ.iss||[]).filter(overdue).length;
+      return SZ.view==="issues"?'<button class="btn btn-ghost btn-sm" onclick="szView(\'tasks\')">← К заданию</button>':'<button class="btn btn-ghost btn-sm" onclick="szView(\'issues\')" title="Сигналы о проблемах: кто открыл, кому, сколько ждут">⚠ Проблемы'+(n?' <b style="color:'+(od?"var(--red)":"var(--amber)")+'">'+n+"</b>":"")+"</button>"})()+
     '<button class="btn btn-ghost btn-sm" onclick="szReload()">🔄 Обновить</button>'+
     '<button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="var h=document.getElementById(\'sz-help\');h.style.display=h.style.display===\'none\'?\'\':\'none\'">❓ Как это работает</button></div>'+
     '<div id="sz-help" style="display:none;font-size:12px;color:var(--text2);background:var(--bg3);border-radius:8px;padding:10px 12px;margin-bottom:10px;line-height:1.5">'+
@@ -9095,14 +9133,15 @@ function head(){
     "<b>2.</b> «✅ Принять задание» — начальник участка подтверждает, что задание на день принято. Дархан видит это в сводке.<br>"+
     "<b>3.</b> Работник видит задание в Личном кабинете (вход по коду) и сам нажимает «▶ Начал», «⏸ Пауза» (с причиной), «✅ Закончил». У кого нет телефона, за него отмечает бригадир здесь.<br>"+
     "<b>4.</b> Начальник участка проверяет работу и нажимает «✔ Подтвердить»: этап завершается в Рабочем листе как обычно и попадает в журнал выработки или в расчёт бригады. Если работа не принята — «↩ Вернуть» с причиной.<br>"+
+    "<b>⚠ Проблема.</b> Пауза (в кабинете или здесь) сама открывает сигнал: нет материала — начальнику участка и снабжению, вопрос по чертежу — в К.Т.О., остальное — начальнику участка. Тот, кто взялся, нажимает «Взял», потом «Решено». Если за "+escH()+" ч никто не взял — сигнал красный и виден Дархану. «Продолжил» или «Закончил» закрывают сигнал сами. Брак можно сразу записать в «Брак и возвраты».<br>"+
     "Деньги начисляются как раньше: при проведении журнала или закрытии расчёта бригады. Незакрытые задания прошлых дней (за 7 дней) показываются вместе с сегодняшними.</div>";
 }
 function summary(){
   var by={};sites().forEach(function(s){by[s.code]={n:0,planned:0,started:0,paused:0,finished:0,confirmed:0,acc:0,reasons:[]}});
   SZ.rows.forEach(function(t){if(t.status==="cancelled")return;var b=by[t.site]||(by[t.site]={n:0,planned:0,started:0,paused:0,finished:0,confirmed:0,acc:0,reasons:[]});b.n++;b[t.status]=(b[t.status]||0)+1;if(t.accepted_at)b.acc++;if(t.status==="paused"&&t.pause_reason)b.reasons.push(t.pause_reason)});
   var c='style="text-align:center"';
-  return'<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>Участок</th><th '+c+'>Заданий</th><th '+c+'>Принято нач. участка</th><th '+c+'>Не начато</th><th '+c+'>В работе</th><th '+c+'>Пауза</th><th '+c+'>Ждёт проверки</th><th '+c+'>Принято</th></tr></thead><tbody>'+
-    Object.keys(by).sort().map(function(code){var b=by[code];return'<tr style="cursor:pointer" onclick="szSet(\'site\',\''+E(code)+'\')"><td><b>'+E(siteName(code))+"</b></td><td "+c+">"+(b.n||"—")+"</td><td "+c+">"+(b.n?(b.acc===b.n?'<span style="color:var(--green)">✓</span>':b.acc+" из "+b.n):"—")+"</td><td "+c+">"+(b.planned||"")+"</td><td "+c+">"+(b.started||"")+"</td><td "+c+' title="'+E(b.reasons.join("; "))+'">'+(b.paused?'<span style="color:var(--amber)">'+b.paused+"</span>"+(b.reasons.length?' <span style="font-size:11px;color:var(--text3)">'+E(b.reasons.slice(0,2).join("; "))+"</span>":""):"")+"</td><td "+c+">"+(b.finished?'<span style="color:var(--amber)">'+b.finished+"</span>":"")+"</td><td "+c+">"+(b.confirmed?'<span style="color:var(--green)">'+b.confirmed+"</span>":"")+"</td></tr>"}).join("")+
+  return'<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>Участок</th><th '+c+'>Заданий</th><th '+c+'>Принято нач. участка</th><th '+c+'>Не начато</th><th '+c+'>В работе</th><th '+c+'>Пауза</th><th '+c+'>Ждёт проверки</th><th '+c+'>Принято</th><th '+c+'>⚠ Проблемы</th></tr></thead><tbody>'+
+    Object.keys(by).sort().map(function(code){var b=by[code];return'<tr style="cursor:pointer" onclick="szSet(\'site\',\''+E(code)+'\')"><td><b>'+E(siteName(code))+"</b></td><td "+c+">"+(b.n||"—")+"</td><td "+c+">"+(b.n?(b.acc===b.n?'<span style="color:var(--green)">✓</span>':b.acc+" из "+b.n):"—")+"</td><td "+c+">"+(b.planned||"")+"</td><td "+c+">"+(b.started||"")+"</td><td "+c+' title="'+E(b.reasons.join("; "))+'">'+(b.paused?'<span style="color:var(--amber)">'+b.paused+"</span>"+(b.reasons.length?' <span style="font-size:11px;color:var(--text3)">'+E(b.reasons.slice(0,2).join("; "))+"</span>":""):"")+"</td><td "+c+">"+(b.finished?'<span style="color:var(--amber)">'+b.finished+"</span>":"")+"</td><td "+c+">"+(b.confirmed?'<span style="color:var(--green)">'+b.confirmed+"</span>":"")+"</td><td "+c+">"+(function(){var l=(SZ.iss||[]).filter(function(i){return i.site===code}),od=l.filter(overdue).length;return l.length?'<span style="color:'+(od?"var(--red)":"var(--amber)")+'">'+l.length+(od?" ("+od+" без ответа &gt; "+escH()+" ч)":"")+"</span>":""})()+"</td></tr>"}).join("")+
     '</tbody></table><div style="font-size:12px;color:var(--text3);margin-top:8px">Нажмите на участок, чтобы открыть его задание.</div>';
 }
 function statusCell(t){
@@ -9110,6 +9149,8 @@ function statusCell(t){
   if(t.status==="paused"&&t.pause_reason)s+='<div style="font-size:11px;color:var(--amber)">'+E(t.pause_reason)+"</div>";
   var tm=[];if(t.started_at)tm.push("начал "+hm(t.started_at));if(t.finished_at)tm.push("закончил "+hm(t.finished_at));if(t.confirmed_at)tm.push("✔ "+E(t.confirmed_by||"")+" "+hm(t.confirmed_at));
   if(tm.length)s+='<div style="font-size:11px;color:var(--text3)">'+tm.join(" · ")+"</div>";
+  var li=(SZ.issByTask[t.id]||[]).filter(function(i){return i.status!=="resolved"}).pop();
+  if(li)s+='<div style="font-size:11px;color:'+(overdue(li)?"var(--red)":"var(--amber)")+'">⚠ '+(li.status==="taken"?"взял "+E(li.taken_by||""):"сигнал "+E(IR[li.route]||"")+", ждёт "+ageTxt(ageMin(li.opened_at)))+"</div>";
   return s;
 }
 function actions(t){
@@ -9135,10 +9176,48 @@ function render(){
   if(SZ.err)h+='<div style="padding:16px;color:var(--amber)">'+E(SZ.err)+"</div>";
   else if(SZ.loading)h+='<div style="padding:16px;color:var(--text3)">⏳ Загрузка…</div>';
   else if(SZ.pick)h+=pickView();
+  else if(SZ.view==="issues")h+=issuesView();
   else h+=SZ.site?table():summary();
   box.innerHTML=h;
 }
 window.szReload=function(){SZ.pick=null;load()};
+
+/* ---------- ⚠ Проблемы ---------- */
+function issuesView(){
+  if(SZ.issErr)return'<div style="padding:16px;color:var(--amber)">'+E(SZ.issErr)+"</div>";
+  var list=(SZ.iss||[]).filter(function(i){return!SZ.site||i.site===SZ.site||(i.route==="kto"&&KTO_LOGINS.indexOf(me())>=0)});
+  list.sort(function(a,b){var x=overdue(a)?0:a.status==="open"?1:2,y=overdue(b)?0:b.status==="open"?1:2;return x-y||String(a.opened_at).localeCompare(String(b.opened_at))});
+  if(!list.length)return'<div style="padding:18px;text-align:center;color:var(--text3)">Открытых проблем нет.</div>';
+  return'<div style="font-size:12px;color:var(--text3);margin-bottom:6px">Открытые и взятые сигналы'+(SZ.site?" · "+E(siteName(SZ.site)):" · все участки")+'. Красные ждут ответа дольше '+escH()+' ч.</div><table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>Ждёт</th><th>Что</th><th>Заказ · позиция · этап</th><th>Кто открыл</th><th>Кому / статус</th><th></th></tr></thead><tbody>'+
+    list.map(function(i){var od=overdue(i),m=ageMin(i.opened_at),ok=canIssue(i);
+      var act="";
+      if(ok&&i.status==="open")act+='<button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 8px" onclick="szIssue('+i.id+',\'take\')">✋ Взял</button>';
+      if(ok)act+='<button class="btn btn-primary btn-sm" style="font-size:11px;padding:3px 8px" onclick="szIssue('+i.id+',\'resolve\')">✔ Решено</button>';
+      if(ok&&i.kind==="defect"&&!i.defect_id)act+='<button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 8px" title="Создать запись в «Брак и возвраты». Решение по ней принимает начальник производства." onclick="szIssueDefect('+i.id+')">⚠ В «Брак и возвраты»</button>';
+      if(i.defect_id)act+='<span style="font-size:11px;color:var(--text3)">записано в «Брак и возвраты»</span>';
+      return'<tr'+(od?' style="background:rgba(220,38,38,.08)"':"")+'><td style="white-space:nowrap;color:'+(od?"var(--red)":i.status==="open"?"var(--amber)":"var(--text2)")+';font-weight:600">'+ageTxt(m)+'</td><td><b>'+E(IK[i.kind]||i.kind)+"</b>"+(i.note&&i.note!==IK[i.kind]?'<div style="font-size:11px;color:var(--text2)">'+E(i.note)+"</div>":"")+"</td><td>"+E(i.order_num)+" · №"+(i.item_idx+1)+" "+E(i.item_name||"")+'<div style="font-size:11px;color:var(--text3)">'+E(i.stage||"")+" · "+E(siteName(i.site))+"</div></td><td>"+E(i.opened_by||"")+(i.opened_via==="cab"?' <span style="font-size:11px;color:var(--text3)">(кабинет)</span>':"")+'<div style="font-size:11px;color:var(--text3)">'+dm(i.opened_at)+" "+hm(i.opened_at)+"</div></td><td>"+E(IR[i.route]||i.route)+'<div style="font-size:11px">'+(i.status==="taken"?'<span style="color:var(--accent)">взял '+E(i.taken_by||"")+" через "+ageTxt(Math.round((new Date(i.taken_at)-new Date(i.opened_at))/60000))+"</span>":od?'<span style="color:var(--red)">никто не взял · Дархану</span>':'<span style="color:var(--amber)">ждёт</span>')+"</div></td><td>"+'<div style="display:flex;gap:4px;flex-wrap:wrap">'+act+"</div></td></tr>"}).join("")+"</tbody></table>";
+}
+async function patchIssue(id,body){
+  var res=await fetch(SUPABASE_URL+"/rest/v1/erp_shift_issues?id=eq."+id,{method:"PATCH",headers:Object.assign({},sbHeaders,{Prefer:"return=representation"}),body:JSON.stringify(body)});
+  var t=await res.text();if(!res.ok){var m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}
+  var r=JSON.parse(t||"[]");if(Array.isArray(r)&&!r.length)throw new Error("база не приняла изменение (нет права или сеанс истёк)");return r;
+}
+window.szIssue=async function(id,act){
+  if(SZ.busy)return;var body;
+  if(act==="take")body={status:"taken"};
+  else{var r=prompt("Чем решено? (например: привезли материал, К.Т.О. дал размер)");if(!r||!r.trim())return;body={status:"resolved",resolution:r.trim()}}
+  SZ.busy=true;try{await patchIssue(id,body)}catch(e){alert("Не удалось: "+e.message)}SZ.busy=false;load();
+};
+window.szIssueDefect=async function(id){
+  var i=(SZ.iss||[]).find(function(x){return x.id===id});if(!i||SZ.busy)return;
+  var what=prompt("Что случилось? Запись уйдёт в «Брак и возвраты», решение примет начальник производства.",i.note&&i.note!==IK.defect?i.note:"Брак на прошлом этапе");if(!what||!what.trim())return;
+  SZ.busy=true;
+  try{
+    var d=await sbInsert("erp_defects",{order_num:i.order_num,item_idx:i.item_idx,item_key:(typeof itemKeyOf==="function"?itemKeyOf(i.order_num,i.item_idx):i.order_num+"|"+i.item_idx),item_name:i.item_name,kind:"brak",stage:i.stage,what:what.trim()+" (сигнал от "+(i.opened_by||"?")+")",makers:null});
+    if(d&&d.id)await patchIssue(id,{defect_id:d.id});
+  }catch(e){alert("Не удалось записать: "+e.message)}
+  SZ.busy=false;load();
+};
 
 /* ---------- подбор работы ---------- */
 function allRows(){

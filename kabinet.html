@@ -222,7 +222,7 @@ function szRender(){
   var today=new Date(Date.now()+5*3600e3).toISOString().slice(0,10);
   $('c-shift').innerHTML=shift.map(function(t){
     var head='Заказ '+esc(t.o)+' · №'+esc(t.n)+(t.i?' · '+esc(t.i):'');
-    var meta=(t.b?'Бригада: '+esc(t.b)+' · ':'')+'<span class="badge">'+esc(SZ_ST[t.st]||t.st)+'</span>'+(t.st==='paused'&&t.r?' '+esc(t.r):'')+(t.d&&t.d<today?' · задание с '+szDay(t.d):'');
+    var meta=(t.b?'Бригада: '+esc(t.b)+' · ':'')+'<span class="badge">'+esc(SZ_ST[t.st]||t.st)+'</span>'+(t.st==='paused'&&t.r?' '+esc(t.r):'')+(t.st==='paused'&&t.ist?'<br>'+(t.ist==='taken'?'✋ Взял: '+esc(t.itb||''):'⚠ Сигнал отправлен, ждём ответа'):'')+(t.d&&t.d<today?' · задание с '+szDay(t.d):'');
     var b='';
     if(szPause===t.id){
       b='<div class="rs">'+SZ_R.map(function(r){return '<button onclick="szMark('+t.id+',\'pause\',this.textContent)">'+esc(r)+'</button>'}).join('')+'<button onclick="szOther('+t.id+')">Другое…</button><button onclick="szPause=0;szRender()">Отмена</button></div>';
