@@ -9123,9 +9123,10 @@ function head(){
     '<input type="date" value="'+E(SZ.date)+'" onchange="szSet(\'date\',this.value)" style="font-size:13px;width:auto">'+
     '<select onchange="szSet(\'site\',this.value)" style="font-size:13px;width:auto">'+opt+"</select>"+
     (SZ.site&&ed?'<button class="btn btn-primary btn-sm" onclick="szPick()">+ Подобрать работу</button>'+(nSel?'<button class="btn btn-ghost btn-sm" onclick="szPick(true)" title="Позиции, отмеченные галочкой в Рабочем листе">+ Из отмеченных ('+nSel+")</button>":"")+'<button class="btn btn-ghost btn-sm" onclick="szAccept()" title="Начальник участка подтверждает, что принял задание на день">✅ Принять задание</button>':"")+
-    (SZ.site?'<button class="btn btn-ghost btn-sm" onclick="szPrint()">🖨 Печать</button>':"")+
+    (SZ.site?'<button class="btn btn-ghost btn-sm" onclick="szPrint()">🖨 Печать</button><button class="btn btn-ghost btn-sm" onclick="szBoard()" title="Табло участка на весь экран: для телевизора в цеху и 5-минутной планёрки">📺 Табло</button>':"")+
+    (SZ.view==="metrics"?"":'<button class="btn btn-ghost btn-sm" onclick="szMetrics()" title="Выполнение в срок, простои, проблемы, брак по участкам">📊 Метрики</button>')+
     (function(){var n=(SZ.iss||[]).filter(function(i){return SZ.site?i.site===SZ.site||(i.route==="kto"&&KTO_LOGINS.indexOf(me())>=0):true}).length,od=(SZ.iss||[]).filter(overdue).length;
-      return SZ.view==="issues"?'<button class="btn btn-ghost btn-sm" onclick="szView(\'tasks\')">← К заданию</button>':'<button class="btn btn-ghost btn-sm" onclick="szView(\'issues\')" title="Сигналы о проблемах: кто открыл, кому, сколько ждут">⚠ Проблемы'+(n?' <b style="color:'+(od?"var(--red)":"var(--amber)")+'">'+n+"</b>":"")+"</button>"})()+
+      return SZ.view!=="tasks"?'<button class="btn btn-ghost btn-sm" onclick="szView(\'tasks\')">← К заданию</button>':'<button class="btn btn-ghost btn-sm" onclick="szView(\'issues\')" title="Сигналы о проблемах: кто открыл, кому, сколько ждут">⚠ Проблемы'+(n?' <b style="color:'+(od?"var(--red)":"var(--amber)")+'">'+n+"</b>":"")+"</button>"})()+
     '<button class="btn btn-ghost btn-sm" onclick="szReload()">🔄 Обновить</button>'+
     '<button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="var h=document.getElementById(\'sz-help\');h.style.display=h.style.display===\'none\'?\'\':\'none\'">❓ Как это работает</button></div>'+
     '<div id="sz-help" style="display:none;font-size:12px;color:var(--text2);background:var(--bg3);border-radius:8px;padding:10px 12px;margin-bottom:10px;line-height:1.5">'+
@@ -9134,6 +9135,7 @@ function head(){
     "<b>3.</b> Работник видит задание в Личном кабинете (вход по коду) и сам нажимает «▶ Начал», «⏸ Пауза» (с причиной), «✅ Закончил». У кого нет телефона, за него отмечает бригадир здесь.<br>"+
     "<b>4.</b> Начальник участка проверяет работу и нажимает «✔ Подтвердить»: этап завершается в Рабочем листе как обычно и попадает в журнал выработки или в расчёт бригады. Если работа не принята — «↩ Вернуть» с причиной.<br>"+
     "<b>⚠ Проблема.</b> Пауза (в кабинете или здесь) сама открывает сигнал: нет материала — начальнику участка и снабжению, вопрос по чертежу — в К.Т.О., остальное — начальнику участка. Тот, кто взялся, нажимает «Взял», потом «Решено». Если за "+escH()+" ч никто не взял — сигнал красный и виден Дархану. «Продолжил» или «Закончил» закрывают сигнал сами. Брак можно сразу записать в «Брак и возвраты».<br>"+
+    "<b>📺 Табло</b> — задание участка на весь экран (паузы, в работе, не начато, готово, принято и позиции, которые горят по сроку, но не в задании), обновляется каждую минуту. <b>📊 Метрики</b> — по участкам за вчера / 7 / 30 дней: выполнение в срок, часы простоя и причины, проблемы и время ответа, брак, возвраты.<br>"+
     "Деньги начисляются как раньше: при проведении журнала или закрытии расчёта бригады. Незакрытые задания прошлых дней (за 7 дней) показываются вместе с сегодняшними.</div>";
 }
 function summary(){
@@ -9142,7 +9144,7 @@ function summary(){
   var c='style="text-align:center"';
   return'<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>Участок</th><th '+c+'>Заданий</th><th '+c+'>Принято нач. участка</th><th '+c+'>Не начато</th><th '+c+'>В работе</th><th '+c+'>Пауза</th><th '+c+'>Ждёт проверки</th><th '+c+'>Принято</th><th '+c+'>⚠ Проблемы</th></tr></thead><tbody>'+
     Object.keys(by).sort().map(function(code){var b=by[code];return'<tr style="cursor:pointer" onclick="szSet(\'site\',\''+E(code)+'\')"><td><b>'+E(siteName(code))+"</b></td><td "+c+">"+(b.n||"—")+"</td><td "+c+">"+(b.n?(b.acc===b.n?'<span style="color:var(--green)">✓</span>':b.acc+" из "+b.n):"—")+"</td><td "+c+">"+(b.planned||"")+"</td><td "+c+">"+(b.started||"")+"</td><td "+c+' title="'+E(b.reasons.join("; "))+'">'+(b.paused?'<span style="color:var(--amber)">'+b.paused+"</span>"+(b.reasons.length?' <span style="font-size:11px;color:var(--text3)">'+E(b.reasons.slice(0,2).join("; "))+"</span>":""):"")+"</td><td "+c+">"+(b.finished?'<span style="color:var(--amber)">'+b.finished+"</span>":"")+"</td><td "+c+">"+(b.confirmed?'<span style="color:var(--green)">'+b.confirmed+"</span>":"")+"</td><td "+c+">"+(function(){var l=(SZ.iss||[]).filter(function(i){return i.site===code}),od=l.filter(overdue).length;return l.length?'<span style="color:'+(od?"var(--red)":"var(--amber)")+'">'+l.length+(od?" ("+od+" без ответа &gt; "+escH()+" ч)":"")+"</span>":""})()+"</td></tr>"}).join("")+
-    '</tbody></table><div style="font-size:12px;color:var(--text3);margin-top:8px">Нажмите на участок, чтобы открыть его задание.</div>';
+    '</tbody></table><div style="font-size:12px;color:var(--text3);margin-top:8px">Нажмите на участок, чтобы открыть его задание. <a href="#" onclick="szMetrics(1);return false">📊 Утренняя сводка за вчера</a></div>';
 }
 function statusCell(t){
   var s='<span style="color:'+(STC[t.status]||"")+';font-weight:600">'+E(ST[t.status]||t.status)+"</span>";
@@ -9177,10 +9179,106 @@ function render(){
   else if(SZ.loading)h+='<div style="padding:16px;color:var(--text3)">⏳ Загрузка…</div>';
   else if(SZ.pick)h+=pickView();
   else if(SZ.view==="issues")h+=issuesView();
+  else if(SZ.view==="metrics")h+=metricsView();
   else h+=SZ.site?table():summary();
   box.innerHTML=h;
 }
-window.szReload=function(){SZ.pick=null;load()};
+
+/* ---------- 📺 Табло участка и 📊 Метрики (этап 3) ---------- */
+function kindOfReason(p){p=String(p||"");if(/материал|клея|краски|фурнитур/i.test(p))return"material";if(/чертеж|чертёж|размер|к\.т\.о/i.test(p))return"drawing";if(/брак/i.test(p))return"defect";if(/оборудован|станок|сломан/i.test(p))return"equipment";if(/людей|человек|не хватает/i.test(p))return"people";if(/жду|ждем|ждём|участок/i.test(p))return"wait";return"other"}
+function hrs(ms){var h=ms/3600000;return h<0.05?"0":h<10?h.toFixed(1).replace(".",","):String(Math.round(h))}
+var _szBoardT=null;
+function hotRows(code,skip){
+  var out=[];
+  allRows().forEach(function(r){
+    if(typeof pwbIsDone==="function"&&pwbIsDone(r))return;
+    var so=stagesOf(r),here=so.list.filter(function(s){return stageAtSite(s,code)});if(!here.length)return;
+    if(skip[r.orderNum+"|"+r.itemIdx])return;
+    var dl=typeof pwbDaysLeft==="function"?pwbDaysLeft(r):null;if(dl==null||dl>2)return;
+    out.push({r:r,dl:dl,stage:here[0].stage});
+  });
+  return out.sort(function(a,b){return a.dl-b.dl});
+}
+function boardHtml(){
+  var code=SZ.site,list=SZ.rows.filter(function(t){return t.status!=="cancelled"});
+  var col=function(title,color,items,fn){return'<div style="flex:1;min-width:220px;background:var(--bg2);border:2px solid '+color+';border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px"><div style="font-size:22px;font-weight:700;color:'+color+'">'+title+" · "+items.length+"</div>"+items.map(fn).join("")+"</div>"};
+  var card=function(t,extra){return'<div style="background:var(--bg3);border-radius:8px;padding:8px 10px"><div style="font-size:18px;font-weight:700">'+E(t.order_num)+" · №"+(t.item_idx+1)+" "+E(t.item_name||"")+'</div><div style="font-size:16px">'+E(t.stage)+'</div><div style="font-size:15px;color:var(--text2)">'+E(execText(t))+"</div>"+(extra||"")+"</div>"};
+  var by=function(st){return list.filter(function(t){return st.indexOf(t.status)>=0})};
+  var skip={};list.forEach(function(t){skip[t.order_num+"|"+t.item_idx]=1});
+  var hot=hotRows(code,skip).slice(0,8);
+  var iss=(SZ.iss||[]).filter(function(i){return i.site===code});
+  var now=new Date();
+  return'<div style="display:flex;align-items:center;gap:16px;margin-bottom:12px"><div style="font-size:28px;font-weight:800">📺 '+E(siteName(code))+'</div><div style="font-size:22px;color:var(--text2)">'+dm(SZ.date)+" · "+String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).padStart(2,"0")+"</div>"+(iss.length?'<div style="font-size:22px;font-weight:700;color:'+(iss.some(overdue)?"var(--red)":"var(--amber)")+'">⚠ Проблем: '+iss.length+"</div>":"")+'<button class="btn btn-ghost" style="margin-left:auto;font-size:16px" onclick="szBoardClose()">✕ Закрыть</button></div>'+
+    '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">'+
+    col("⏸ Пауза","var(--red)",by(["paused"]),function(t){var li=(SZ.issByTask[t.id]||[]).filter(function(i){return i.status!=="resolved"}).pop();var since=li?li.opened_at:t.updated_at;return card(t,'<div style="font-size:16px;color:var(--red);font-weight:600">'+E(t.pause_reason||"")+(since?" · "+ageTxt(ageMin(since)):"")+(li&&li.status==="taken"?" · взял "+E(li.taken_by||""):"")+"</div>")})+
+    col("▶ В работе","var(--accent)",by(["started"]),function(t){return card(t,t.started_at?'<div style="font-size:14px;color:var(--text3)">с '+hm(t.started_at)+"</div>":"")})+
+    col("⏳ Не начато","var(--text3)",by(["planned"]),function(t){return card(t,t._old?'<div style="font-size:14px;color:var(--amber)">с '+dm(t.task_date)+"</div>":"")})+
+    col("✅ Готово, ждёт проверки","var(--amber)",by(["finished"]),function(t){return card(t)})+
+    col("✔ Принято","var(--green)",by(["confirmed"]),function(t){return card(t)})+
+    "</div>"+
+    (hot.length?'<div style="margin-top:14px;background:var(--bg2);border:2px solid var(--red);border-radius:12px;padding:10px"><div style="font-size:20px;font-weight:700;color:var(--red)">🔥 Горят по сроку, а в задании их нет</div>'+hot.map(function(h){return'<div style="font-size:16px;padding:3px 0">'+E(h.r.orderNum)+" · №"+(h.r.itemIdx+1)+" "+E(h.r.item.name)+" — "+E(h.stage)+' · <b style="color:var(--red)">'+(h.dl<0?"опоздание "+(-h.dl)+" дн.":h.dl===0?"отгрузка сегодня":"до отгрузки "+h.dl+" дн.")+"</b></div>"}).join("")+"</div>":"")+
+    '<div style="font-size:13px;color:var(--text3);margin-top:10px">Обновляется каждую минуту. Разбирайте на планёрке только паузы, «горит» и проблемы.</div>';
+}
+window.szBoard=function(){
+  if(!SZ.site){alert("Выберите участок.");return}
+  SZ.date=today();
+  var b=document.getElementById("szBoard");
+  if(!b){b=document.createElement("div");b.id="szBoard";b.style.cssText="position:fixed;inset:0;z-index:10050;background:var(--bg);color:var(--text);overflow:auto;padding:16px";document.body.appendChild(b);document.addEventListener("keydown",function(e){if(e.key==="Escape"&&document.getElementById("szBoard"))szBoardClose()})}
+  b.innerHTML='<div style="font-size:20px;padding:20px">⏳ Загрузка…</div>';
+  load().then(function(){var x=document.getElementById("szBoard");if(x)x.innerHTML=boardHtml()});
+  clearInterval(_szBoardT);_szBoardT=setInterval(function(){if(!document.getElementById("szBoard")){clearInterval(_szBoardT);return}SZ.date=today();load().then(function(){var x=document.getElementById("szBoard");if(x)x.innerHTML=boardHtml()})},60000);
+};
+window.szBoardClose=function(){clearInterval(_szBoardT);var b=document.getElementById("szBoard");if(b)b.remove();render()};
+
+/* метрики */
+SZ.mDays=SZ.mDays||7;SZ.m=null;
+async function loadMetrics(){
+  var to=today(),from=SZ.mDays===1?addDays(to,-1):addDays(to,-(SZ.mDays-1)),till=SZ.mDays===1?addDays(to,-1):to;
+  SZ.m={loading:true,from:from,till:till};render();
+  try{
+    var tasks=await sbFetch("erp_shift_tasks","select=*&task_date=gte."+from+"&task_date=lte."+till+"&order=id")||[];
+    var ids=tasks.map(function(t){return t.id}),marks=[];
+    for(var i=0;i<ids.length;i+=150){var part=await sbFetch("erp_shift_marks","select=task_id,kind,reason,at&task_id=in.("+ids.slice(i,i+150).join(",")+")&order=at")||[];marks=marks.concat(part)}
+    var iss=await sbFetch("erp_shift_issues","select=*&opened_at=gte."+from+"T00:00:00%2B05:00&order=opened_at")||[];
+    SZ.m={loading:false,from:from,till:till,tasks:tasks,marks:marks,iss:iss};
+  }catch(e){SZ.m={loading:false,err:/404|PGRST205/i.test(String(e&&e.message||e))?"Задание на смену ещё не включено в базе.":String(e&&e.message||e)}}
+  render();
+}
+window.szMetrics=function(days){if(days)SZ.mDays=days;SZ.view="metrics";SZ.pick=null;loadMetrics()};
+function calcMetrics(){
+  var M=SZ.m,td=today(),S={},R={},tot={pause:0};
+  var site=function(c){return S[c]||(S[c]={n:0,done:0,due:0,ontime:0,pause:0,ret:0,iss:0,od:0,resp:[],defect:0,reasons:{}})};
+  sites().forEach(function(s){site(s.code)});
+  var byT={};(M.marks||[]).forEach(function(m){(byT[m.task_id]=byT[m.task_id]||[]).push(m)});
+  (M.tasks||[]).forEach(function(t){if(t.status==="cancelled")return;var s=site(t.site);s.n++;
+    var done=t.status==="finished"||t.status==="confirmed",fd=locIso(t.finished_at||t.confirmed_at);
+    if(done)s.done++;
+    if(t.task_date<td||done){s.due++;if(done&&fd&&fd<=t.task_date)s.ontime++}
+    var ms=byT[t.id]||[],ps=null,pr="";
+    ms.forEach(function(m){if(m.kind==="pause"){ps=new Date(m.at).getTime();pr=m.reason}else if(ps&&["resume","finish","confirm","cancel"].indexOf(m.kind)>=0){var d=new Date(m.at).getTime()-ps;s.pause+=d;var k=kindOfReason(pr);s.reasons[k]=(s.reasons[k]||0)+d;R[k]=(R[k]||0)+d;tot.pause+=d;ps=null}if(m.kind==="return")s.ret++});
+    if(ps){var d2=Math.max(0,Date.now()-ps);s.pause+=d2;var k2=kindOfReason(pr);s.reasons[k2]=(s.reasons[k2]||0)+d2;R[k2]=(R[k2]||0)+d2;tot.pause+=d2}
+  });
+  (M.iss||[]).forEach(function(i){var s=site(i.site);s.iss++;if(i.kind==="defect")s.defect++;var end=i.taken_at||i.resolved_at;if(end)s.resp.push((new Date(end)-new Date(i.opened_at))/60000);if((end?(new Date(end)-new Date(i.opened_at))/60000:ageMin(i.opened_at))>=escH()*60)s.od++});
+  return{S:S,R:R,tot:tot};
+}
+function median(a){if(!a.length)return null;a=a.slice().sort(function(x,y){return x-y});var m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2}
+function metricsView(){
+  var M=SZ.m;if(!M||M.loading)return'<div style="padding:16px;color:var(--text3)">⏳ Считаю…</div>';
+  if(M.err)return'<div style="padding:16px;color:var(--amber)">'+E(M.err)+"</div>";
+  var r=calcMetrics(),c='style="text-align:center"';
+  var btn=function(d,l){return'<button class="btn btn-'+(SZ.mDays===d?"primary":"ghost")+' btn-sm" onclick="szMetrics('+d+')">'+l+"</button>"};
+  var pct=function(a,b){return b?Math.round(a*100/b)+"%":"—"};
+  var h='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b>📊 Метрики участков</b> '+btn(1,"Вчера")+btn(7,"7 дней")+btn(30,"30 дней")+'<span style="font-size:12px;color:var(--text3);margin-left:8px">'+dm(M.from)+(M.till!==M.from?" – "+dm(M.till):"")+"</span></div>";
+  h+='<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>Участок</th><th '+c+'>Заданий</th><th '+c+'>Сделано</th><th '+c+' title="Закончено в тот же день, на который было задание (из заданий, срок которых прошёл или уже сделанных)">В срок</th><th '+c+'>Простой, ч</th><th>Главная причина простоя</th><th '+c+'>Проблем</th><th '+c+' title="Сколько в среднем ждали, пока кто-то возьмёт проблему">Ответ, мин</th><th '+c+'>Без ответа &gt; '+escH()+' ч</th><th '+c+'>Брак</th><th '+c+'>Возвраты</th></tr></thead><tbody>'+
+    Object.keys(r.S).sort().map(function(code){var s=r.S[code],top=Object.keys(s.reasons).sort(function(a,b){return s.reasons[b]-s.reasons[a]})[0],md=median(s.resp);
+      return'<tr><td><b>'+E(siteName(code))+"</b></td><td "+c+">"+(s.n||"—")+"</td><td "+c+">"+(s.done||"")+"</td><td "+c+">"+(s.due?'<b style="color:'+(s.ontime/s.due>=0.8?"var(--green)":s.ontime/s.due>=0.5?"var(--amber)":"var(--red)")+'">'+pct(s.ontime,s.due)+"</b>":"—")+"</td><td "+c+">"+(s.pause?hrs(s.pause):"")+"</td><td>"+(top?E(IK[top]||top)+" ("+hrs(s.reasons[top])+" ч)":"")+"</td><td "+c+">"+(s.iss||"")+"</td><td "+c+">"+(md!=null?Math.round(md):"")+"</td><td "+c+">"+(s.od?'<span style="color:var(--red)">'+s.od+"</span>":"")+"</td><td "+c+">"+(s.defect||"")+"</td><td "+c+">"+(s.ret||"")+"</td></tr>"}).join("")+"</tbody></table>";
+  var ks=Object.keys(r.R).sort(function(a,b){return r.R[b]-r.R[a]});
+  if(ks.length)h+='<div style="margin-top:12px"><b>Причины простоев, все участки</b> · всего '+hrs(r.tot.pause)+' ч'+ks.map(function(k){var w=Math.round(r.R[k]*100/r.tot.pause);return'<div style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:4px"><span style="width:190px">'+E(IK[k]||k)+'</span><span style="flex:0 0 '+Math.max(2,w*3)+'px;height:12px;background:var(--amber);border-radius:3px"></span><span>'+hrs(r.R[k])+" ч · "+w+"%</span></div>"}).join("")+"</div>";
+  h+='<div style="font-size:12px;color:var(--text3);margin-top:10px">Считается по отметкам в задании на смену: простой — время от «Пауза» до «Продолжил» или «Закончил». Пока отметок мало, цифры будут неполными.</div>';
+  return h;
+}
+
+window.szReload=function(){SZ.pick=null;if(SZ.view==="metrics"){loadMetrics();return}load()};
 
 /* ---------- ⚠ Проблемы ---------- */
 function issuesView(){
