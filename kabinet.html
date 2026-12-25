@@ -51,6 +51,16 @@ td{padding:7px 6px;border-bottom:1px solid var(--border);vertical-align:top}
 .badge{display:inline-block;padding:2px 7px;border-radius:8px;font-size:11px;background:var(--bg3)}
 .empty{text-align:center;color:var(--text3);padding:14px}
 tr.sel{background:var(--bg3)}
+.sz{border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px}
+.sz.done{opacity:.65}
+.sz .t{font-size:15px;font-weight:600;margin:2px 0}
+.sz .m{font-size:12px;color:var(--text3)}
+.sz .b{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.sz button{flex:1;min-width:120px;border:1px solid var(--border);border-radius:10px;padding:12px 8px;font-size:15px;font-family:inherit;background:var(--bg3);color:var(--text)}
+.sz button.go{background:var(--accent);border-color:var(--accent);color:#fff}
+.sz button.ok{background:var(--green);border-color:var(--green);color:#fff}
+.sz .rs{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.sz .rs button{text-align:left}
 .foot{text-align:center;font-size:11px;color:var(--text3);margin-top:16px}
 </style>
 </head>
@@ -77,6 +87,7 @@ tr.sel{background:var(--bg3)}
     <div><div class="who" id="c-name"></div><div class="pos" id="c-pos"></div></div>
     <button class="out" onclick="logout()">Выйти</button>
   </div>
+  <div class="card" id="c-shift-card" style="display:none"><h3>📅 Моё задание на сегодня</h3><div id="c-shift"></div><div class="err" id="c-shift-err" style="margin-top:4px"></div></div>
   <select id="c-month" onchange="render()"></select>
   <div class="kpis" id="c-kpi"></div>
   <div class="card"><h3>Из чего состоит</h3><div id="c-bd"></div></div>
@@ -93,6 +104,7 @@ var SUPABASE_URL='https://awktiqyzriwrgpyrczmc.supabase.co';
 var SUPABASE_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF3a3RpcXl6cml3cmdweXJjem1jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM5MzEyOTgsImV4cCI6MjA5OTUwNzI5OH0.lwvlnRsdeTTzf0zEZdAlv2l-azX8UOpg16oPqo7j49k';
 var MN=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 var WS={paint:'🎨 Малярка',cut:'✂️ Столярка/Раскройный',grind:'🔧 Шлифовка',assemble:'🔩 Сборка',upholstery:'🧵 Обивочный цех',veneer:'🪵 Шпонирование',pack:'📦 Упаковка'};
+var cpin='', shift=[], szBusy=false, szPause=0;
 var pin='', busy=false, D=null, acc=[], pay=[], work=[], tasks=[], vis=new Set(), months=[];
 var $=function(i){return document.getElementById(i)};
 var esc=function(v){return String(v==null?'':v).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
@@ -113,14 +125,14 @@ async function enter(){
     if(!r.ok) throw new Error(j&&j.message||('Ошибка '+r.status));
     if(j.locked){ fail('Слишком много неверных попыток. Попробуйте через 15 минут.'); }
     else if(!j.ok){ fail('Неверный код'); }
-    else { D=j; open(); }
+    else { D=j; cpin=code; open(); }
   }catch(e){ fail('Не удалось войти: '+e.message); }
   busy=false;
 }
 function fail(m){ $('err').style.color='var(--red)'; $('err').textContent=m; }
 
 function open(){
-  vis=new Set(D.vis||[]); acc=D.acc||[]; pay=D.pay||[];
+  vis=new Set(D.vis||[]); acc=D.acc||[]; pay=D.pay||[]; shift=D.shift||[]; szPause=0; szRender();
   // работы и задания
   work=[]; tasks=[];
   (D.jobs||[]).forEach(function(j){
@@ -200,13 +212,47 @@ function render(){
   }).join('')||'<tr><td colspan="6" class="empty">Расчёты будут доступны после утверждения бухгалтерией</td></tr>';
 }
 
+// Сменное задание: работник сам отмечает свою работу. Подтверждает и завершает этап начальник участка в ERP.
+var SZ_ST={planned:'Не начато',started:'В работе',paused:'Пауза',finished:'Готово, ждёт проверки начальника',confirmed:'Принято начальником'};
+var SZ_R=['Нет материала','Вопрос по чертежу','Брак на прошлом этапе','Сломано оборудование','Жду другой участок'];
+function szDay(d){var p=String(d||'').split('-');return p.length===3?p[2]+'.'+p[1]:''}
+function szRender(){
+  var card=$('c-shift-card'); if(!card) return;
+  card.style.display=shift.length?'':'none';
+  var today=new Date(Date.now()+5*3600e3).toISOString().slice(0,10);
+  $('c-shift').innerHTML=shift.map(function(t){
+    var head='Заказ '+esc(t.o)+' · №'+esc(t.n)+(t.i?' · '+esc(t.i):'');
+    var meta=(t.b?'Бригада: '+esc(t.b)+' · ':'')+'<span class="badge">'+esc(SZ_ST[t.st]||t.st)+'</span>'+(t.st==='paused'&&t.r?' '+esc(t.r):'')+(t.d&&t.d<today?' · задание с '+szDay(t.d):'');
+    var b='';
+    if(szPause===t.id){
+      b='<div class="rs">'+SZ_R.map(function(r){return '<button onclick="szMark('+t.id+',\'pause\',this.textContent)">'+esc(r)+'</button>'}).join('')+'<button onclick="szOther('+t.id+')">Другое…</button><button onclick="szPause=0;szRender()">Отмена</button></div>';
+    } else if(t.st==='planned') b='<div class="b"><button class="go" onclick="szMark('+t.id+',\'start\')">▶ Начал</button></div>';
+    else if(t.st==='started') b='<div class="b"><button onclick="szPause='+t.id+';szRender()">⏸ Пауза</button><button class="ok" onclick="szMark('+t.id+',\'finish\')">✅ Закончил</button></div>';
+    else if(t.st==='paused') b='<div class="b"><button class="go" onclick="szMark('+t.id+',\'resume\')">▶ Продолжил</button><button class="ok" onclick="szMark('+t.id+',\'finish\')">✅ Закончил</button></div>';
+    return '<div class="sz'+(t.st==='finished'||t.st==='confirmed'?' done':'')+'"><div class="m">'+head+'</div><div class="t">'+esc(t.s)+'</div>'+(t.note?'<div class="m">'+esc(t.note)+'</div>':'')+'<div class="m">'+meta+'</div>'+b+'</div>';
+  }).join('');
+}
+function szOther(id){var r=prompt('Почему пауза?');if(r&&r.trim())szMark(id,'pause',r.trim());}
+async function szMark(id,kind,reason){
+  if(szBusy||!cpin) return; szBusy=true; $('c-shift-err').style.color='var(--text3)'; $('c-shift-err').textContent='Сохраняю...';
+  try{
+    var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/cab_shift_mark',{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_pin:cpin,p_task:id,p_kind:kind,p_reason:reason||null})});
+    var j=await r.json();
+    if(!r.ok) throw new Error(j&&j.message||('Ошибка '+r.status));
+    if(j.locked) throw new Error('Слишком много неверных попыток. Попробуйте через 15 минут.');
+    if(!j.ok) throw new Error(j.error==='bad'?'Код больше не действует. Выйдите и войдите заново.':j.error||'Не удалось сохранить');
+    shift=j.tasks||[]; szPause=0; $('c-shift-err').textContent=''; szRender();
+  }catch(e){ $('c-shift-err').style.color='var(--red)'; $('c-shift-err').textContent=e.message; }
+  szBusy=false;
+}
+
 // Автовыход через 5 минут без действий
 var IDLE=5*60*1000, last=Date.now(), tm=null;
 function act(){last=Date.now()}
 ['mousemove','mousedown','keydown','touchstart','scroll','click'].forEach(function(e){document.addEventListener(e,act,{passive:true,capture:true})});
 function idleStart(){ last=Date.now(); clearInterval(tm); tm=setInterval(function(){ if(Date.now()-last>=IDLE){ logout('Сеанс завершён: 5 минут без действий. Введите код заново.'); } },10000); }
 function logout(msg){
-  clearInterval(tm); D=null; acc=[]; pay=[]; work=[]; tasks=[]; vis=new Set(); months=[]; pin='';
+  clearInterval(tm); cpin=''; shift=[]; szPause=0; $('c-shift').innerHTML=''; $('c-shift-err').textContent=''; $('c-shift-card').style.display='none'; D=null; acc=[]; pay=[]; work=[]; tasks=[]; vis=new Set(); months=[]; pin='';
   $('c-kpi').innerHTML=''; $('c-bd').innerHTML=''; $('c-pay').innerHTML=''; $('c-piece').innerHTML=''; $('c-tasks').innerHTML=''; $('c-sum').innerHTML='';
   $('cab').style.display='none'; $('login').style.display='block'; disp();
   $('err').style.color='var(--text3)'; $('err').textContent=(typeof msg==='string')?msg:'';
