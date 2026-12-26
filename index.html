@@ -969,6 +969,9 @@ onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text3
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
 <span id="md-count" class="ch-badge ch-badge-top" style="display:none">0</span>
 </div>
+<div class="notif-btn" id="nt-bell" style="display:none" onclick="ntOpen()" title="Уведомления"><span style="font-size:16px;line-height:1">📬</span>
+<span id="nt-count" class="ch-badge ch-badge-top" style="display:none">0</span>
+</div>
 <button id="topbar-marked-btn" class="btn btn-ghost btn-sm" onclick="openMarkedModal()" title="Помеченные на удаление" style="font-size:16px;padding:4px 8px">🗑</button>
 <button class="btn btn-ghost btn-sm" onclick="clearCache()" title="Обновить данные из базы" style="font-size:16px;padding:4px 8px">🔄</button>
 </div>
@@ -9051,7 +9054,7 @@ install();if(document.readyState==="loading")document.addEventListener("DOMConte
 var SZ={date:"",site:"",rows:[],loading:false,err:"",pick:null,busy:false,view:"tasks",iss:[],issByTask:{},issErr:""};
 var IK={material:"Нет материала",drawing:"Вопрос по чертежу",defect:"Брак на прошлом этапе",people:"Нет людей",equipment:"Сломано оборудование",wait:"Жду другой участок",other:"Другое"};
 var IR={site:"начальнику участка",kto:"в К.Т.О.",snab:"снабжению и начальнику участка"};
-var KTO_LOGINS=["tukeni","nurlanov"];
+var KTO_LOGINS=["tukeni","nurlanov"];window._SZ=SZ;window._szExec=function(c,v,s){return execOptions(c,v,s)};
 function escH(){try{return+(_pt.params&&_pt.params.issue_escalate_hours)||2}catch(e){return 2}}
 function ageMin(ts){return ts?Math.max(0,Math.round((Date.now()-new Date(ts).getTime())/60000)):0}
 function ageTxt(m){return m<60?m+" мин":Math.floor(m/60)+" ч "+(m%60?m%60+" мин":"")}
@@ -10212,5 +10215,156 @@ window.zsCatAlias=async function(i){var r=C.out&&C.out[i];var s=document.getElem
 window.zsCatNewFrom=function(i){var r=C.out&&C.out[i];if(r)zsCatEdit(null,{name:r.name})};
 })();
 </script>
+<script>/* nt: «📬 Уведомления» — журнал уведомлений (начальники участков, снабжение, К.Т.О., Дархан) и ответ в одно нажатие */
+(function(){
+var NT={user:"",rows:[],late:[],log:[],view:"open",scope:"me",at:0,busy:false,err:"",first:true};
+var ADM=["director","darhan","accountant"];
+var KI={confirm:"✅",issue:"⚠",arrive:"📥",defect:"🧩"};
+function me(){return String(window._currentUser||"").toLowerCase()}
+function adm(){return ADM.indexOf(me())>=0}
+function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function p2(n){return(n<10?"0":"")+n}
+function tm(ts){var d=new Date(ts);if(isNaN(d))return"";var t=new Date,s=p2(d.getHours())+":"+p2(d.getMinutes());return d.toDateString()===t.toDateString()?s:p2(d.getDate())+"."+p2(d.getMonth()+1)+" "+s}
+function ago(ts){var m=Math.max(0,Math.round((Date.now()-new Date(ts).getTime())/60000));return m<60?m+" мин":Math.floor(m/60)+" ч"}
+function uname(l){try{var u=(window._USERS||{})[l];return u&&u.name?u.name:l}catch(e){return l}}
+async function q(path){var r=await fetch(SUPABASE_URL+"/rest/v1/"+path,{headers:sbHeaders});var t=await r.text();if(!r.ok){var m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}return JSON.parse(t||"[]")}
+async function rpc(fn,body){var r=await fetch(SUPABASE_URL+"/rest/v1/rpc/"+fn,{method:"POST",headers:Object.assign({},sbHeaders,{"Content-Type":"application/json"}),body:JSON.stringify(body||{})});if(!r.ok){var t=await r.text(),m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}}
+function find(id){return NT.rows.concat(NT.late,NT.log).find(function(n){return n.id===id})}
+function seenKey(){return"ntSeen_"+me()}
+async function refresh(){
+  if(!me()||NT.busy)return;NT.at=Date.now();
+  try{
+    NT.rows=await q("erp_notify?select=*&to_login=eq."+encodeURIComponent(me())+"&done_at=is.null&order=at.desc&limit=100");
+    NT.late=me()==="darhan"?await q("erp_notify?select=*&done_at=is.null&to_login=neq.darhan&at=lt."+new Date(Date.now()-2*3600e3).toISOString()+"&order=at&limit=100"):[];
+    NT.err="";
+  }catch(e){NT.rows=[];NT.late=[];NT.err=/404|PGRST205|erp_notify/i.test(String(e.message))?"Уведомления ещё не включены в базе.":String(e.message)}
+  var seen=+(localStorage.getItem(seenKey())||0),mx=NT.rows.reduce(function(a,n){return Math.max(a,n.id)},0),fresh=NT.rows.filter(function(n){return n.id>seen});
+  if(fresh.length&&!NT.first)say(fresh);
+  if(mx>seen)try{localStorage.setItem(seenKey(),String(mx))}catch(e){}
+  NT.first=false;badge();if(document.getElementById("ntModal")&&document.getElementById("ntModal").classList.contains("open"))render();
+}
+function say(list){
+  var n=list[0],txt=(list.length>1?list.length+" новых. ":"")+n.title+": "+(n.body||"");
+  try{if(typeof prjToast==="function")prjToast("📬 "+txt)}catch(e){}
+  try{if(window.Notification&&Notification.permission==="granted"&&document.visibilityState!=="visible"){var x=new Notification("ERP · "+n.title,{body:(n.body||"")+(n.order_num?" · "+n.order_num+" №"+(n.item_idx+1):""),tag:"erp-nt"});x.onclick=function(){window.focus();ntOpen();x.close()}}}catch(e){}
+}
+function badge(){
+  var b=document.getElementById("nt-bell"),c=document.getElementById("nt-count");if(!b)return;
+  var show=!!me()&&(NT.rows.length||NT.late.length||adm()||(typeof szCan==="function"&&szCan()));
+  b.style.display=show?"":"none";var n=NT.rows.length+NT.late.length;
+  if(c){c.textContent=n>99?"99+":String(n);c.style.display=n?"":"none";c.style.background=NT.late.length?"var(--red)":"var(--accent)"}
+  b.title="Уведомления"+(n?": ждут ответа "+n:"");
+}
+function shell(){
+  var m=document.getElementById("ntModal");if(m)return m;
+  m=document.createElement("div");m.className="modal-overlay";m.id="ntModal";
+  m.innerHTML='<div class="modal" style="max-width:760px;width:96vw"><div class="modal-header"><div class="modal-title">📬 Уведомления</div><button class="modal-close" onclick="closeModal(\'ntModal\')">✕</button></div><div class="modal-body" id="nt-body" style="max-height:calc(100vh - 140px);overflow:auto"></div></div>';
+  document.body.appendChild(m);return m;
+}
+function btn(lbl,js,pri){return'<button class="btn '+(pri?"btn-primary":"btn-ghost")+' btn-sm" onclick="'+js+'">'+lbl+"</button>"}
+function card(n,done,who){
+  var where=(n.order_num?"<b>"+E(n.order_num)+"</b> · №"+(n.item_idx+1)+" "+E(n.item_name||""):"")+(n.stage?" · «"+E(n.stage)+"»":"")+(n.site?" · "+E(n.site):"");
+  var a="";
+  if(!done){
+    if(n.kind==="confirm")a=btn("✔ Подтвердить","ntAct("+n.id+",'confirm')",1)+btn("↩ Вернуть","ntAct("+n.id+",'return')");
+    else if(n.kind==="issue")a=btn("✋ Беру","ntAct("+n.id+",'take')",1)+btn("✔ Решено","ntAct("+n.id+",'resolve')");
+    else if(n.kind==="arrive")a=btn("👤 Дать задание","ntAct("+n.id+",'assign')",1);
+    a+=(n.order_num?btn("Открыть","ntAct("+n.id+",'open')"):"")+btn("Скрыть","ntAct("+n.id+",'hide')");
+  }
+  var st=done?'<div style="font-size:12px;color:var(--green);margin-top:4px">✔ '+E(n.answer||"")+(n.done_by?" · "+E(n.done_by):"")+" · "+tm(n.done_at)+"</div>":"";
+  return'<div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:8px'+(n.read_at||done?"":";border-left:4px solid var(--accent)")+'"><div style="display:flex;justify-content:space-between;gap:8px"><div><b>'+(KI[n.kind]||"•")+" "+E(n.title)+'</b></div><div style="font-size:12px;color:var(--text3);white-space:nowrap">'+(who?E(uname(n.to_login))+" · ":"")+tm(n.at)+'</div></div><div style="font-size:13px;margin-top:3px">'+E(n.body||"")+'</div><div style="font-size:12px;color:var(--text2);margin-top:2px">'+where+"</div>"+(a?'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+a+"</div>":"")+st+"</div>";
+}
+function render(){
+  var box=document.getElementById("nt-body");if(!box)return;
+  var tab=function(v,l){return'<button class="btn btn-sm '+(NT.view===v?"btn-primary":"btn-ghost")+'" onclick="ntView(\''+v+'\')">'+l+"</button>"};
+  var h='<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">'+tab("open","Ждут ответа ("+NT.rows.length+")")+tab("log","Журнал за 7 дней");
+  if(adm()&&NT.view==="log")h+='<select style="font-size:12px" onchange="ntScope(this.value)"><option value="me"'+(NT.scope==="me"?" selected":"")+'>мои</option><option value="all"'+(NT.scope==="all"?" selected":"")+">все</option></select>";
+  if(window.Notification&&Notification.permission==="default")h+=btn("🔔 Сигнал на компьютер","ntAllow()");
+  h+="</div>";
+  if(NT.err)h+='<div style="color:var(--amber);padding:10px">'+E(NT.err)+"</div>";
+  else if(NT.view==="open"){
+    if(NT.late.length)h+='<div style="color:var(--red);font-weight:600;margin:4px 0 6px">⏰ Без ответа больше 2 часов ('+NT.late.length+")</div>"+NT.late.map(function(n){return card(n,false,true)}).join("");
+    h+=NT.rows.length?NT.rows.map(function(n){return card(n,false,false)}).join(""):'<div style="padding:16px;color:var(--text3);text-align:center">Новых уведомлений нет.</div>';
+  }else h+=NT.log.length?NT.log.map(function(n){return card(n,!!n.done_at,NT.scope==="all")}).join(""):'<div style="padding:16px;color:var(--text3);text-align:center">За 7 дней уведомлений нет.</div>';
+  box.innerHTML=h;
+}
+async function loadLog(){
+  var f=NT.scope==="all"&&adm()?"":"&to_login=eq."+encodeURIComponent(me());
+  try{NT.log=await q("erp_notify?select=*"+f+"&at=gte."+new Date(Date.now()-7*864e5).toISOString()+"&order=at.desc&limit=300")}catch(e){NT.log=[]}
+}
+window.ntOpen=async function(){shell();showModal("ntModal");render();await refresh();if(NT.view==="log")await loadLog();render();try{await rpc("erp_nt_read")}catch(e){}};
+window.ntView=async function(v){NT.view=v;if(v==="log")await loadLog();render()};
+window.ntScope=async function(v){NT.scope=v;await loadLog();render()};
+window.ntAllow=function(){try{Notification.requestPermission().then(render)}catch(e){}};
+async function rows(){if((typeof prodWbRows==="undefined"||!prodWbRows.length)&&typeof pwbLoadSheet==="function")await pwbLoadSheet()}
+async function prep(){
+  try{if(!_pt.loaded&&typeof ptLoad==="function")await ptLoad()}catch(e){}
+  try{if(typeof pwbMakersLoad==="function")await pwbMakersLoad()}catch(e){}
+  try{if(typeof _wsLoaded!=="undefined"&&!_wsLoaded&&typeof wsLoadWorkshops==="function")await wsLoadWorkshops()}catch(e){}
+}
+function goItem(n){
+  var k=typeof itemKeyOf==="function"?itemKeyOf(n.order_num,n.item_idx):n.order_num+"|"+n.item_idx;
+  closeModal("ntModal");window._pwbKeyFilter={id:"nt",label:"Уведомление: "+n.order_num+" №"+(n.item_idx+1),keys:new Set([k])};
+  try{showPage("mrp",document.querySelector(".nav-item[onclick*=\"'mrp'\"]"))}catch(e){}
+  var tab=[].slice.call(document.querySelectorAll("#page-mrp .tab")).find(function(t){return/showMrpTab\('worksheet'/.test(t.getAttribute("onclick")||"")});
+  try{if(tab)showMrpTab("worksheet",tab)}catch(e){}try{renderProdWorksheet()}catch(e){}
+}
+async function openShift(n){
+  if(!window._SZ){alert("Задание на смену не найдено на странице.");return false}
+  await rows();var S=window._SZ;S.user=String(window._currentUser||"");S.date=(n.extra&&n.extra.task_date)||S.date;S.site=n.site||S.site;S.view="tasks";S.pick=null;
+  closeModal("ntModal");await szOpen();
+  for(var i=0;i<60;i++){if(!S.loading&&S.rows.some(function(t){return t.id===n.ref_id}))return true;await new Promise(function(r){setTimeout(r,250)})}
+  alert("Задание не найдено: возможно, его уже подтвердили или отменили.");return false;
+}
+window.ntAct=async function(id,act){
+  var n=find(id);if(!n||NT.busy&&act!=="open")return;
+  try{
+    if(act==="hide"){await rpc("erp_nt_answer",{p_id:id,p_answer:"скрыто"})}
+    else if(act==="open"){goItem(n);return}
+    else if(act==="confirm"||act==="return"){if(await openShift(n)){if(act==="confirm")await szConfirm(n.ref_id);else await szMark(n.ref_id,"return")}}
+    else if(act==="take"||act==="resolve"){
+      var body={status:"taken"};
+      if(act==="resolve"){var r=prompt("Чем решено? (например: привезли материал, К.Т.О. дал размер)");if(!r||!r.trim())return;body={status:"resolved",resolution:r.trim()}}
+      var res=await fetch(SUPABASE_URL+"/rest/v1/erp_shift_issues?id=eq."+n.ref_id,{method:"PATCH",headers:Object.assign({},sbHeaders,{Prefer:"return=representation"}),body:JSON.stringify(body)});
+      var t=await res.text();if(!res.ok){var m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}
+      if(!JSON.parse(t||"[]").length)throw new Error("база не приняла (нет права или сеанс истёк)");
+    }
+    else if(act==="assign"){await assignDlg(n);return}
+  }catch(e){alert("Не удалось: "+e.message)}
+  await refresh();if(NT.view==="log")await loadLog();render();
+};
+async function assignDlg(n){
+  await prep();var opts=typeof window._szExec==="function"?window._szExec(n.site,"",n.stage):"";
+  var d=new Date,iso=d.getFullYear()+"-"+p2(d.getMonth()+1)+"-"+p2(d.getDate());
+  var box=document.getElementById("nt-body");if(!box)return;
+  box.innerHTML='<div style="margin-bottom:10px"><b>👤 Дать задание</b><div style="font-size:13px;margin-top:4px"><b>'+E(n.order_num)+"</b> · №"+(n.item_idx+1)+" "+E(n.item_name||"")+" · «"+E(n.stage)+'»</div></div><label style="font-size:12px">Кто делает</label><br><select id="nt-ex" style="width:100%;max-width:420px;margin:4px 0 10px">'+opts+'</select><br><label style="font-size:12px">День</label><br><input id="nt-d" type="date" value="'+iso+'" style="margin:4px 0 10px"><br><label style="font-size:12px">Заметка (необязательно)</label><br><input id="nt-note" style="width:100%;max-width:420px;margin:4px 0 12px"><div style="display:flex;gap:6px">'+btn("✅ Дать задание","ntAssignSave("+n.id+")",1)+btn("Назад","ntView('open')")+"</div>";
+}
+window.ntAssignSave=async function(id){
+  var n=find(id),ex=(document.getElementById("nt-ex")||{}).value||"",day=(document.getElementById("nt-d")||{}).value,note=(document.getElementById("nt-note")||{}).value||"";
+  if(!n)return;if(!ex){alert("Выберите, кто делает.");return}if(NT.busy)return;NT.busy=true;
+  try{
+    await rows();var k=typeof itemKeyOf==="function"?itemKeyOf(n.order_num,n.item_idx):n.order_num+"|"+n.item_idx;
+    var r=(prodWbRows||[]).find(function(x){return x.itemKey===k});if(!r)throw new Error("позиции нет в Рабочем листе");
+    var p=await ensureProgressForItem(k);
+    if(!(p.stages||[]).length&&typeof ptBuildStages==="function"){var t=ptRowTech(r);if(t)p.stages=ptBuildStages(r.item,t.code).stages}
+    var same=function(a,b){return String(a||"").trim().toLowerCase()===String(b||"").trim().toLowerCase()};
+    var s=(p.stages||[]).find(function(x){return!x.posted&&same(x.stage,n.stage)});if(!s)throw new Error("у позиции нет незавершённого этапа «"+n.stage+"»");
+    var isB=ex.slice(0,2)==="b:",val=ex.slice(2),brg=isB?(((typeof _pwbMk!=="undefined"&&_pwbMk||{}).brigades||[]).find(function(x){return String(x.id)===val})||{}):null;
+    var row={task_date:day,site:n.site,order_num:n.order_num,item_idx:n.item_idx,item_key:k,item_name:r.item.name,stage:s.stage,plan_note:note||null};
+    if(isB){row.brigade_id=+val;row.brigade_name=brg.name||""}else row.person=val;
+    await sbInsert("erp_shift_tasks",row);
+    if(!s.brigade&&!(s.assignees||[]).length){if(isB){s.brigade=isNaN(+val)?val:+val;s.brigadeName=brg.name||""}else s.assignees=[{name:val,ktu:1}];await saveProdProgress(k)}
+    try{if(typeof prjToast==="function")prjToast("✅ Задание дано: "+(isB?brg.name:val))}catch(e){}
+  }catch(e){alert("Не удалось дать задание: "+(/409|duplicate/i.test(e.message)?"такое задание на этот день уже есть":e.message))}
+  NT.busy=false;try{renderProdWorksheet()}catch(e){}await refresh();NT.view="open";render();
+};
+setInterval(function(){
+  var u=me();if(u!==NT.user){NT.user=u;NT.rows=[];NT.late=[];NT.log=[];NT.first=true;badge();if(u)refresh();return}
+  if(u&&Date.now()-NT.at>(document.visibilityState==="visible"?60e3:180e3))refresh();
+},3000);
+document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible"&&me()&&Date.now()-NT.at>20e3)refresh()});
+})();
+</script>
+
 </body>
 </html>
