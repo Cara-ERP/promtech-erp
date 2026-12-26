@@ -1275,7 +1275,7 @@ ${PL_MONTH_LABELS.map((m,i)=>`<option value="${i+1}">${m}</option>`).join('')}
 <button class="btn btn-ghost btn-sm" onclick="ptAdmitSelected(true)" title="Снять отметку «допущено»">↩ Снять допуск</button>
 <span style="border-left:1px solid var(--border);height:22px"></span>
 <button class="btn btn-ghost btn-sm" onclick="szOpen()" title="Задание участку на день: кто что делает; работник отмечает начал / пауза / закончил в Личном кабинете, начальник участка подтверждает">📅 Задание на смену</button>
-<button class="btn btn-ghost btn-sm" onclick="zrOpen()" title="Все задания, которые вы выдали работнику за выбранный день, с данными по товарам. Можно посмотреть и распечатать лист А4 для работника">🖨 Задания работника</button>
+<button class="btn btn-ghost btn-sm" onclick="zrOpen()" title="Все задания работника за выбранный день, с данными по товарам. Можно посмотреть и распечатать лист А4 для работника">🖨 Задания работника</button>
 <span style="margin-left:auto;display:inline-flex;gap:8px;align-items:center;flex-wrap:nowrap">
 <button class="btn btn-ghost btn-sm" id="pwb-cols-btn" onclick="pwbColsMenu()" title="Выбрать, какие колонки показывать (запоминается для вашего входа)">⚙ Колонки</button>
 <button class="btn btn-ghost btn-sm" onclick="const h=document.getElementById('pwb-help');h.style.display=h.style.display==='none'?'':'none'" title="Коротко: что делает каждая кнопка и фильтр">❓ Как пользоваться</button>
@@ -1302,7 +1302,7 @@ ${PL_MONTH_LABELS.map((m,i)=>`<option value="${i+1}">${m}</option>`).join('')}
 <li><b>⚙ Колонки:</b> лишние колонки можно скрыть, выбор запоминается для вашего входа.</li>
 <li><b>Допуск (взял в работу):</b> когда бригадир или начальник цеха нажимает «▶ Начать работу» по позиции, у неё сама появляется отметка «▶ взял: имя, дата». Отдельно ничего нажимать не нужно. Дархан или директор могут допустить заранее: отметить позиции и «✅ Допустить» (после КТО, если он нужен). Фильтр «Допуск»: «⏳ Не взяты в работу» — что ещё никто не начал, «✅ Взяты / допущены» — что уже в работе или допущено.</li>
 <li><b>📅 Задание на смену:</b> начальник участка набирает задание на день («+ Подобрать работу» — позиции, где на его участке есть незавершённый этап, сначала срочные) и нажимает «✅ Принять задание». Работник сам отмечает «▶ Начал / ⏸ Пауза / ✅ Закончил» в Личном кабинете (по коду), за кого нет телефона — бригадир. «✔ Подтвердить» завершает этап как «✅ Завершить работу» (журнал выработки или расчёт бригады). Дархан видит сводку по всем участкам.</li>
-<li><b>🖨 Задания работника:</b> выберите день и работника: откроется лист со всеми заданиями, которые вы ему выдали в этот день (отметка «👷 Кто делал», исполнитель на этапе в «👷 Задание и этапы», «📅 Задание на смену»). В листе: заказ и срок отгрузки, товар, количество, характеристики (цвет, блеск, патина и др., без цен), материалы, карта К.Т.О., что сделать и до какого числа по план-графику. «🖨 Печать» — лист А4 этому работнику, «🖨 Всем» — каждому свой лист. Директор, Дархан и бухгалтер могут смотреть задания от всех.</li>
+<li><b>🖨 Задания работника:</b> выберите день и работника: откроется лист со всеми его заданиями за этот день (отметка «👷 Кто делал», исполнитель на этапе в «👷 Задание и этапы», «📅 Задание на смену»). В листе: заказ и срок отгрузки, товар, количество, характеристики (цвет, блеск, патина и др., без цен), материалы, карта К.Т.О., что сделать и до какого числа по план-графику. «🖨 Печать» — лист А4 этому работнику, «🖨 Всем» — каждому свой лист. Бригадир видит задания людей своих бригад, начальник участка — ещё и работников своего участка, кто бы ни выдал; остальным видны те, кому выдали они сами. Директор, Дархан и бухгалтер видят всех (или только выданные ими).</li>
 <li><b>Задание исполнителям:</b> кнопка «👷 Задание и этапы» в колонке «Этапы» (или ✏️ справа) открывает окно позиции. Там у каждого этапа выбираются цех, исполнители или бригада и расценка, «▶ Начать работу», «✅ Завершить работу» (начисляет сдельную оплату), «🗑 Удалить этап»; «+ Добавить этап» — любой свой этап; ниже материалы. Изменения касаются только этой позиции этого заказа. «🧭 Этапы по технологии» сразу ставит маршрут отмеченным позициям.</li>
 <li><b>Мои / Все позиции:</b> «👤 Мои позиции» — где вы исполнитель, ваша бригада или вы отметили ☆. В «Все позиции» ваши строки подсвечены голубым (начальнику участка — ещё и позиции его участка). «Проводить этапы датой» — дата начислений (например, для прошлого месяца).</li>
 <li><b>Фильтры:</b> основные — в первой строке, остальные — в «⚙ Ещё фильтры». «✕ Сбросить» очищает все фильтры. Начальнику участка фильтр «Участок» ставится сам. Позиции, где все этапы проведены, скрыты — галочка «показать завершённые». Пустой этап без названия не считается. Позиции уже завершённых (отгруженных, отменённых) заказов с непроведёнными этапами тоже не показываются: они собраны в кнопке «⚠ Хвосты завершённых заказов», и у каждой написано, что не проведено. Порядок строк — список «↑ Ближе отправка» (без даты отправки — в конце). В колонке дат: сверху дата заказа, ниже дата доставки, а если её нет — «срок» (срок выполнения из заказа). Под ней: сколько дней осталось или на сколько просрочено. План-график: под датой отправки полоса этапов технологии (зелёный — проведён, жёлтый — сейчас, красный — опаздывает); нажмите — откроется таблица этапов с плановыми датами. Сроки этапов и запас меняют директор, Дархан и К.Т.О.: «⋯ Ещё» → «⚙ Сроки этапов» или кнопка в окне план-графика. Пока сроков этапов нет в справочнике, для корпусной мебели действует правило: шлифовка за 10 дней до отправки, покраска за 7, упаковка за 4; «▶ пора» — пора начинать, «⚠ опаздывает» — этап уже должен был закончиться. «👷 Кто делал» в колонке «Исполнители»: бригадир или начальник цеха отмечает, кто из его бригады делал товар (несколько человек или вся бригада); на этапы и зарплату не влияет, нужно для истории и претензий. Сразу рисуется 50 строк (можно 25 или 100), остальные — кнопкой «Показать ещё».</li>
@@ -9687,7 +9687,7 @@ window.szPrint=function(){
 
 <script>/* zr: «🖨 Задания работника» — все задания, выданные работнику за день, с данными по товарам, и печать листа А4 */
 (function(){
-var Z={date:"",all:false,loading:false,err:"",tasks:[],people:[],sel:"",q:""};
+var Z={date:"",all:true,loading:false,err:"",tasks:[],people:[],sel:"",q:""};
 var ADMINS=["director","darhan","accountant"];
 function E(t){return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
 function me(){return String(window._currentUser||"")}
@@ -9738,20 +9738,32 @@ async function load(){
     var r=rowOf(k);
     pairs.forEach(function(p){p[1].forEach(function(n){
       var i=stageIdx(r,p[0]);if(i<0)return;var s=r.progress.stages[i];if(!hasPerson(s,key(n)))return;
-      T.push({src:"st",person:n,k:k,stage:s.stage,by:l.login||"",at:l.at})})});
+      T.push({src:"st",person:n,k:k,stage:s.stage,site:s.techSite||"",by:l.login||"",at:l.at})})});
   });
   /* 3) «📅 Задание на смену» */
   (res[2]||[]).forEach(function(t){
     var k=t.order_num+"|"+t.item_idx;
-    if(t.person)T.push({src:"sz",person:t.person,k:k,stage:t.stage,by:t.created_by||"",at:t.created_at,note:t.plan_note||"",status:t.status});
-    else if(t.brigade_id){var br=brigade(t.brigade_id);((br&&br.members)||[]).forEach(function(n){T.push({src:"sz",person:n,k:k,stage:t.stage,by:t.created_by||"",at:t.created_at,note:t.plan_note||"",status:t.status,brigade:t.brigade_name||""})})}
+    if(t.person)T.push({src:"sz",person:t.person,k:k,stage:t.stage,site:t.site||"",by:t.created_by||"",at:t.created_at,note:t.plan_note||"",status:t.status});
+    else if(t.brigade_id){var br=brigade(t.brigade_id);((br&&br.members)||[]).forEach(function(n){T.push({src:"sz",person:n,k:k,stage:t.stage,site:t.site||"",by:t.created_by||"",at:t.created_at,note:t.plan_note||"",status:t.status,brigade:t.brigade_name||""})})}
   });
   /* одна запись на человека+позицию+этап, остаётся последняя */
   var seen={};T.sort(function(x,y){return String(y.at).localeCompare(String(x.at))});
   T=T.filter(function(t){var u=key(t.person)+"#"+t.k+"#"+t.src+"#"+norm(t.stage||"");if(seen[u])return false;seen[u]=1;return true});
   Z.tasks=T;Z.err=errs.join("; ");Z.loading=false;rebuild();render();
 }
-function visible(){var m=me();return Z.tasks.filter(function(t){return(isAdmin()&&Z.all)||t.by===m})}
+/* свои люди: члены моих бригад и работники цехов моего участка */
+function mySite(){try{return typeof ptMySite==="function"?ptMySite():null}catch(e){return null}}
+function scope(){
+  var ks={},site=mySite();
+  try{(typeof pwbMyBrigades==="function"?pwbMyBrigades():[]).forEach(function(b){(b.members||[]).forEach(function(n){if(n)ks[key(n)]=1})})}catch(e){}
+  if(site){try{var s=(_pt.sites||[]).find(function(x){return x.code===site}),ws=(s&&s.erp_workshops)||[];
+    (typeof PIECE_WORKSHOPS!=="undefined"?PIECE_WORKSHOPS:[]).forEach(function(w){if(ws.indexOf(w.id)>=0)(w.members||[]).forEach(function(x){var v=typeof x==="string"?x:x&&x.name;if(v)ks[key(v)]=1})})}catch(e){}}
+  return{ks:ks,site:site};
+}
+function visible(){
+  var m=me();if(isAdmin())return Z.tasks.filter(function(t){return Z.all||t.by===m});
+  var sc=scope();return Z.tasks.filter(function(t){return t.by===m||sc.ks[key(t.person)]||(sc.site&&t.site===sc.site)});
+}
 function rebuild(){
   var map={};visible().forEach(function(t){var k=key(t.person);if(!map[k])map[k]={k:k,name:t.person,keys:{}};if(String(t.person).length>map[k].name.length)map[k].name=t.person;map[k].keys[t.k]=1});
   Z.people=Object.keys(map).map(function(k){var p=map[k];p.n=Object.keys(p.keys).length;return p}).sort(function(a,b){return a.name.localeCompare(b.name,"ru")});
@@ -9827,7 +9839,7 @@ function render(){
   var sel=Z.people.find(function(p){return p.k===Z.sel});
   var bar='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">'+
     '<label style="font-size:12px">День <input type="date" id="zr-date" value="'+E(Z.date)+'" style="font-size:13px;width:auto"></label>'+
-    (isAdmin()?'<label style="font-size:12px">Кто выдал <select id="zr-all" style="font-size:12px;width:auto"><option value="0"'+(Z.all?"":" selected")+'>только я</option><option value="1"'+(Z.all?" selected":"")+">все</option></select></label>":'<span style="font-size:11px;color:var(--text3)">видны задания, которые выдали вы</span>')+
+    (isAdmin()?'<label style="font-size:12px">Кто выдал <select id="zr-all" style="font-size:12px;width:auto"><option value="0"'+(Z.all?"":" selected")+'>выдал я</option><option value="1"'+(Z.all?" selected":"")+">все</option></select></label>":'<span style="font-size:11px;color:var(--text3)">видны люди ваших бригад и участка, кто бы ни выдал, и те, кому выдали вы</span>')+
     '<button class="btn btn-ghost btn-sm" id="zr-reload" title="Перечитать из базы">⟳</button>'+
     '<span style="margin-left:auto;display:inline-flex;gap:6px"><button class="btn btn-ghost btn-sm" id="zr-print-all"'+(Z.people.length?"":" disabled")+' title="Каждый работник на своём листе">🖨 Всем ('+Z.people.length+')</button>'+
     '<button class="btn btn-sm" style="background:var(--accent);color:#fff" id="zr-print"'+(sel?"":" disabled")+">🖨 Печать</button>"+
