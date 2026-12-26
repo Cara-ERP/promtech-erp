@@ -9143,6 +9143,7 @@ function head(){
     (SZ.site&&ed?'<button class="btn btn-primary btn-sm" onclick="szPick()">+ Подобрать работу</button>'+(nSel?'<button class="btn btn-ghost btn-sm" onclick="szPick(true)" title="Позиции, отмеченные галочкой в Рабочем листе">+ Из отмеченных ('+nSel+")</button>":"")+'<button class="btn btn-ghost btn-sm" onclick="szAccept()" title="Начальник участка подтверждает, что принял задание на день">✅ Принять задание</button>':"")+
     (SZ.site?'<button class="btn btn-ghost btn-sm" onclick="szPrint()">🖨 Печать</button><button class="btn btn-ghost btn-sm" onclick="szBoard()" title="Табло участка на весь экран: для телевизора в цеху и 5-минутной планёрки">📺 Табло</button>':"")+
     (SZ.view==="metrics"?"":'<button class="btn btn-ghost btn-sm" onclick="szMetrics()" title="Выполнение в срок, простои, проблемы, брак по участкам">📊 Метрики</button>')+
+    (SZ.site&&SZ.view!=="skills"?'<button class="btn btn-ghost btn-sm" onclick="szSkills()" title="Кто какие операции участка умеет; узкие места">🎓 Навыки</button>':"")+
     (function(){var n=(SZ.iss||[]).filter(function(i){return SZ.site?i.site===SZ.site||(i.route==="kto"&&KTO_LOGINS.indexOf(me())>=0):true}).length,od=(SZ.iss||[]).filter(overdue).length;
       return SZ.view!=="tasks"?'<button class="btn btn-ghost btn-sm" onclick="szView(\'tasks\')">← К заданию</button>':'<button class="btn btn-ghost btn-sm" onclick="szView(\'issues\')" title="Сигналы о проблемах: кто открыл, кому, сколько ждут">⚠ Проблемы'+(n?' <b style="color:'+(od?"var(--red)":"var(--amber)")+'">'+n+"</b>":"")+"</button>"})()+
     '<button class="btn btn-ghost btn-sm" onclick="szReload()">🔄 Обновить</button>'+
@@ -9154,6 +9155,7 @@ function head(){
     "<b>4.</b> Начальник участка проверяет работу и нажимает «✔ Подтвердить»: этап завершается в Рабочем листе как обычно и попадает в журнал выработки или в расчёт бригады. Если работа не принята — «↩ Вернуть» с причиной.<br>"+
     "<b>⚠ Проблема.</b> Пауза (в кабинете или здесь) сама открывает сигнал: нет материала — начальнику участка и снабжению, вопрос по чертежу — в К.Т.О., остальное — начальнику участка. Тот, кто взялся, нажимает «Взял», потом «Решено». Если за "+escH()+" ч никто не взял — сигнал красный и виден Дархану. «Продолжил» или «Закончил» закрывают сигнал сами. Брак можно сразу записать в «Брак и возвраты».<br>"+
     "<b>📺 Табло</b> — задание участка на весь экран (паузы, в работе, не начато, готово, принято и позиции, которые горят по сроку, но не в задании), обновляется каждую минуту. <b>📊 Метрики</b> — по участкам за вчера / 7 / 30 дней: выполнение в срок, часы простоя и причины, проблемы и время ответа, брак, возвраты.<br>"+
+    "<b>🎓 Навыки</b> — кто какие операции участка умеет (🟡 учится, 🟢 умеет, ⭐ может учить). Ставит начальник участка, утверждает Дархан. Красный столбец — узкое место: операцию умеет один человек или никто. При подборе работы умеющие стоят первыми.<br>"+
     "Деньги начисляются как раньше: при проведении журнала или закрытии расчёта бригады. Незакрытые задания прошлых дней (за 7 дней) показываются вместе с сегодняшними.</div>";
 }
 function summary(){
@@ -9198,6 +9200,7 @@ function render(){
   else if(SZ.pick)h+=pickView();
   else if(SZ.view==="issues")h+=issuesView();
   else if(SZ.view==="metrics")h+=metricsView();
+  else if(SZ.view==="skills")h+=skillsView();
   else h+=SZ.site?table():summary();
   box.innerHTML=h;
 }
@@ -9296,7 +9299,70 @@ function metricsView(){
   return h;
 }
 
-window.szReload=function(){SZ.pick=null;if(SZ.view==="metrics"){loadMetrics();return}load()};
+
+/* ---------- 🎓 Матрица навыков (этап 4) ---------- */
+var LV=["—","учится","умеет","может учить"],LVI=["·","🟡","🟢","⭐"];
+SZ.skills=SZ.skills||[];SZ.skErr="";
+function opKey(o){return String(o||"").trim().toLowerCase()}
+function skillOf(person,op){var k=key(person),o=opKey(op);return(SZ.skills||[]).find(function(s){return s.person_key===k&&opKey(s.operation)===o})||null}
+async function loadSkills(){SZ.skErr="";try{SZ.skills=await sbFetch("erp_skills","select=*&order=person")||[]}catch(e){SZ.skills=[];SZ.skErr=/404|PGRST205|erp_skills/i.test(String(e&&e.message||e))?"Матрица навыков ещё не включена в базе.":String(e&&e.message||e)}}
+function siteOps(code){var out=[];try{(_pt.stages||[]).forEach(function(s){if(s.site!==code)return;if(typeof ptStageIsWork==="function"&&!ptStageIsWork(s))return;var op=s.erp_operation||s.name;if(op&&out.indexOf(op)<0)out.push(op)})}catch(e){}return out}
+function historyCounts(){
+  var H={},bm={};((_pwbMk&&_pwbMk.brigades)||[]).forEach(function(b){bm[String(b.id)]=b.members||[]});
+  Object.keys(prodProgress||{}).forEach(function(k){((prodProgress[k]||{}).stages||[]).forEach(function(s){if(!s.posted||!s.stage)return;var o=opKey(s.stage);
+    var names=(s.assignees||[]).map(function(a){return a.name});if(s.brigade&&bm[String(s.brigade)])names=names.concat(bm[String(s.brigade)]);
+    names.forEach(function(n){var kk=key(n)+"|"+o;H[kk]=(H[kk]||0)+1})})});
+  return H;
+}
+function skillPeople(code){var out=peopleOfSite(code).slice();siteBrigades(code).forEach(function(b){(b.members||[]).forEach(function(m){if(!out.some(function(x){return key(x)===key(m)}))out.push(m)})});
+  (SZ.skills||[]).filter(function(s){return s.site===code}).forEach(function(s){if(!out.some(function(x){return key(x)===s.person_key}))out.push(s.person)});
+  return out.sort(function(a,b){return a.localeCompare(b,"ru")})}
+function canApprove(){return["darhan","director"].indexOf(me())>=0}
+function skillsView(){
+  if(SZ.skErr)return'<div style="padding:16px;color:var(--amber)">'+E(SZ.skErr)+"</div>";
+  var code=SZ.site;if(!code)return'<div style="padding:16px;color:var(--text3)">Выберите участок.</div>';
+  var ops=siteOps(code),ppl=skillPeople(code),H=historyCounts(),ed=canEdit(code);
+  if(!ops.length)return'<div style="padding:16px;color:var(--text3)">У участка нет операций в справочнике технологий.</div>';
+  var unap=(SZ.skills||[]).filter(function(s){return s.site===code&&!s.approved_at}).length;
+  var hist=0;ppl.forEach(function(p){ops.forEach(function(o){if(!skillOf(p,o)&&(H[key(p)+"|"+opKey(o)]||0)>=3)hist++})});
+  var h='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><b>🎓 Навыки · '+E(siteName(code))+'</b>'+
+    (ed&&hist?'<button class="btn btn-ghost btn-sm" onclick="szSkillHistory()" title="Поставить «умеет» тем, кто делал эту операцию 3 раза и больше, если у них ещё нет отметки">📜 Заполнить по истории ('+hist+")</button>":"")+
+    (canApprove()&&unap?'<button class="btn btn-primary btn-sm" onclick="szSkillApproveAll()">✔ Утвердить все ('+unap+")</button>":"")+
+    '<span style="font-size:12px;color:var(--text3)">Нажмите на клетку, чтобы поменять: — → 🟡 учится → 🟢 умеет → ⭐ может учить. Пунктир — ещё не утверждено начальником производства. Мелкая цифра — сколько раз делал по Рабочему листу.</span></div>';
+  h+='<div style="overflow:auto"><table class="tbl" style="font-size:12px;border-collapse:collapse"><thead><tr><th style="position:sticky;left:0;background:var(--bg2)">Работник</th>'+
+    ops.map(function(o){var n=ppl.filter(function(p){var s=skillOf(p,o);return s&&s.level>=2}).length;var bn=n<=1;
+      return'<th style="text-align:center;min-width:86px;'+(bn?"color:var(--red)":"")+'" title="'+E(bn?"Узкое место: умеет не больше одного человека":"Умеют: "+n)+'">'+E(o)+'<div style="font-weight:400;font-size:11px">'+(bn?"⚠ умеет "+n:"умеют "+n)+"</div></th>"}).join("")+"</tr></thead><tbody>"+
+    ppl.map(function(p){return'<tr><td style="position:sticky;left:0;background:var(--bg2);white-space:nowrap">'+E(p)+"</td>"+ops.map(function(o,oi){var s=skillOf(p,o),c=H[key(p)+"|"+opKey(o)]||0,lv=s?s.level:0;
+      return'<td style="text-align:center;'+(ed?"cursor:pointer;":"")+(s&&!s.approved_at?"outline:1px dashed var(--amber);outline-offset:-3px;":"")+'" title="'+E(LV[lv]+(s?" · поставил "+(s.set_by||"")+(s.approved_at?" · утвердил "+(s.approved_by||""):" · не утверждено"):"")+(c?" · делал "+c+" раз":""))+'"'+(ed?' onclick="szSkillCycle(\''+E(p).replace(/'/g,"\\'")+'\','+oi+')"':"")+'><span style="font-size:15px">'+LVI[lv]+"</span>"+(c?'<div style="font-size:10px;color:var(--text3)">'+c+"</div>":"")+"</td>"}).join("")+"</tr>"}).join("")+
+    "</tbody></table></div>";
+  if(!ppl.length)h+='<div style="padding:12px;color:var(--text3)">На участке нет людей: добавьте их в цех в разделе «Цеха и участники» или в бригаду участка.</div>';
+  return h;
+}
+async function saveSkill(person,op,level,source){
+  var s=skillOf(person,op),body;
+  if(s){var r=await fetch(SUPABASE_URL+"/rest/v1/erp_skills?id=eq."+s.id,{method:"PATCH",headers:Object.assign({},sbHeaders,{Prefer:"return=representation"}),body:JSON.stringify({level:level})});var t=await r.text();if(!r.ok){var m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}var rr=JSON.parse(t||"[]");if(Array.isArray(rr)&&!rr.length)throw new Error("база не приняла изменение");Object.assign(s,rr[0]||{level:level});return}
+  var row=await sbInsert("erp_skills",{person:person,operation:op,site:SZ.site,level:level,source:source||"manual"});if(row)SZ.skills.push(row);
+}
+window.szSkillCycle=async function(person,oi){
+  if(SZ.busy)return;var op=siteOps(SZ.site)[oi];if(!op)return;var s=skillOf(person,op),lv=s?(s.level+1)%4:1;
+  SZ.busy=true;try{await saveSkill(person,op,lv)}catch(e){alert("Не удалось сохранить: "+e.message)}SZ.busy=false;render();
+};
+window.szSkillHistory=async function(){
+  var code=SZ.site,ops=siteOps(code),H=historyCounts(),todo=[];
+  skillPeople(code).forEach(function(p){ops.forEach(function(o){if(!skillOf(p,o)&&(H[key(p)+"|"+opKey(o)]||0)>=3)todo.push([p,o])})});
+  if(!todo.length||!confirm("Поставить «умеет» по истории: "+todo.length+" отметок. "+(canApprove()?"Они сразу будут утверждены.":"Их потом утвердит начальник производства.")+" Продолжить?"))return;
+  SZ.busy=true;var fail=0;for(var i=0;i<todo.length;i++){try{await saveSkill(todo[i][0],todo[i][1],2,"history")}catch(e){fail++}}SZ.busy=false;
+  if(fail)alert("Не сохранилось: "+fail);render();
+};
+window.szSkillApproveAll=async function(){
+  var list=(SZ.skills||[]).filter(function(s){return s.site===SZ.site&&!s.approved_at});if(!list.length)return;
+  if(!confirm("Утвердить навыки участка: "+list.length+"?"))return;
+  SZ.busy=true;try{var r=await fetch(SUPABASE_URL+"/rest/v1/erp_skills?id=in.("+list.map(function(s){return s.id}).join(",")+")",{method:"PATCH",headers:Object.assign({},sbHeaders,{Prefer:"return=representation"}),body:JSON.stringify({approved_at:new Date().toISOString()})});var t=await r.text();if(!r.ok){var m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}JSON.parse(t||"[]").forEach(function(x){var s=SZ.skills.find(function(y){return y.id===x.id});if(s)Object.assign(s,x)})}catch(e){alert("Не удалось: "+e.message)}SZ.busy=false;render();
+};
+window.szSkills=async function(){SZ.view="skills";SZ.pick=null;await loadSkills();render()};
+function skillTag(person,stage){if(!stage)return"";var s=skillOf(person,stage);return s&&s.level?" · "+(s.level===3?"⭐":s.level===2?"умеет":"учится"):""}
+
+window.szReload=function(){SZ.pick=null;if(SZ.view==="metrics"){loadMetrics();return}if(SZ.view==="skills"){loadSkills().then(render);return}load()};
 
 /* ---------- ⚠ Проблемы ---------- */
 function issuesView(){
@@ -9349,22 +9415,24 @@ function stagesOf(r){
 function siteWs(code){var s=sites().find(function(x){return x.code===code});return s&&Array.isArray(s.erp_workshops)?s.erp_workshops:[]}
 function stageAtSite(s,code){if(s.posted)return false;if(s.techSite)return s.techSite===code;return!!s.workshop&&siteWs(code).indexOf(s.workshop)>=0}
 function siteBrigades(code){var br=(_pwbMk&&_pwbMk.brigades)||[];var ppl={};peopleOfSite(code).forEach(function(n){ppl[key(n)]=1});var s=sites().find(function(x){return x.code===code});var ck=s&&s.chief?key(s.chief):"";
-  return br.filter(function(b){if(b.active===false)return false;return(b.members||[]).some(function(m){return ppl[key(m)]||key(m)===ck})})}
+  var chiefLogin=function(l){try{var u=(window._USERS||{})[l];return!!(u&&u.name&&ck&&key(u.name)===ck)}catch(e){return false}};
+  return br.filter(function(b){if(b.active===false)return false;if(b.login&&chiefLogin(b.login))return true;return(b.members||[]).some(function(m){return ppl[key(m)]||key(m)===ck})})}
 function peopleOfSite(code){var out=[];var meta=typeof _wsMeta!=="undefined"&&_wsMeta?_wsMeta:{};siteWs(code).forEach(function(w){((meta[w]||{}).members||[]).forEach(function(m){if(out.indexOf(m)<0)out.push(m)})});return out}
 function execDefault(s){if(s.brigade)return"b:"+s.brigade;if(s.assignees&&s.assignees.length)return"p:"+s.assignees[0].name;return""}
-function execOptions(code,cur){
+function execOptions(code,cur,stage){
   var br=siteBrigades(code),all=(_pwbMk&&_pwbMk.brigades||[]).filter(function(b){return b.active!==false}),ppl=peopleOfSite(code),pool=typeof pwbPeoplePool==="function"?pwbPeoplePool():[];
   var o=function(v,l){return'<option value="'+E(v)+'"'+(v===cur?" selected":"")+">"+E(l)+"</option>"};
   var h='<option value="">— исполнитель —</option>';
   if(br.length)h+='<optgroup label="Бригады участка">'+br.map(function(b){return o("b:"+b.id,"👥 "+b.name)}).join("")+"</optgroup>";
-  if(ppl.length)h+='<optgroup label="Люди участка">'+ppl.map(function(n){return o("p:"+n,"👤 "+n)}).join("")+"</optgroup>";
+  if(stage&&SZ.skills&&SZ.skills.length){ppl=ppl.slice().sort(function(a,b){var x=(skillOf(a,stage)||{}).level||0,y=(skillOf(b,stage)||{}).level||0;return y-x});var sk=pool.filter(function(n){var v=skillOf(n,stage);return v&&v.level>=2&&ppl.indexOf(n)<0});if(sk.length)h+='<optgroup label="Умеют этот этап (другие участки)">'+sk.map(function(n){return o("p:"+n,"👤 "+n+skillTag(n,stage))}).join("")+"</optgroup>"}
+  if(ppl.length)h+='<optgroup label="Люди участка">'+ppl.map(function(n){return o("p:"+n,"👤 "+n+skillTag(n,stage))}).join("")+"</optgroup>";
   h+='<optgroup label="Все бригады">'+all.filter(function(b){return br.indexOf(b)<0}).map(function(b){return o("b:"+b.id,"👥 "+b.name)}).join("")+"</optgroup>";
   h+='<optgroup label="Все люди">'+pool.filter(function(n){return ppl.indexOf(n)<0}).map(function(n){return o("p:"+n,"👤 "+n)}).join("")+"</optgroup>";
   if(cur&&h.indexOf('value="'+E(cur)+'"')<0)h+=o(cur,cur.slice(2));
   return h;
 }
-window.szPick=function(fromSel){
-  var code=SZ.site;if(!code)return;
+window.szPick=async function(fromSel){
+  var code=SZ.site;if(!code)return;if(!SZ.skills||!SZ.skills.length)await loadSkills();
   var keys=fromSel&&typeof pwbSelected!=="undefined"?new Set(pwbSelected):null;
   var have={};SZ.rows.forEach(function(t){if(t.status!=="cancelled"&&t.task_date===SZ.date)have[t.order_num+"|"+t.item_idx+"|"+String(t.stage).toLowerCase()]=1});
   var out=[];
@@ -9389,10 +9457,10 @@ function pickRows(){
   return list.slice(0,lim).map(function(c,i){var r=c.r,gi=SZ.pick.list.indexOf(c);
     var dl=c.dl==null?'<span style="color:var(--text3)">—</span>':c.dl<0?'<span style="color:var(--red)">'+c.dl+" дн.</span>":c.dl<=3?'<span style="color:var(--amber)">'+c.dl+" дн.</span>":c.dl+" дн.";
     var stOpt=c.stages.map(function(s,j){return'<option value="'+j+'">'+E(s.stage+(s.techName&&s.techName!==s.stage?" ("+s.techName+")":""))+"</option>"}).join("");
-    return'<tr><td><input type="checkbox" class="sz-pk" data-i="'+gi+'"></td><td><b>'+E(r.orderNum)+"</b> · №"+(r.itemIdx+1)+" "+E(r.item.name)+(c.other?'<div style="font-size:11px;color:var(--amber)">этап другого участка</div>':"")+"</td><td>"+dl+"</td><td>"+(c.adm?'<span style="color:var(--green)">✓</span>':'<span style="color:var(--text3)" title="Позиция ещё не допущена / не взята в работу">⏳</span>')+'</td><td><select class="sz-pk-st" data-i="'+gi+'" style="font-size:12px;max-width:260px" onchange="szPickStage('+gi+',this.value)">'+stOpt+'</select></td><td><select class="sz-pk-ex" data-i="'+gi+'" style="font-size:12px;max-width:240px">'+execOptions(SZ.site,execDefault(c.stages[0]))+"</select></td></tr>"}).join("")+
+    return'<tr><td><input type="checkbox" class="sz-pk" data-i="'+gi+'"></td><td><b>'+E(r.orderNum)+"</b> · №"+(r.itemIdx+1)+" "+E(r.item.name)+(c.other?'<div style="font-size:11px;color:var(--amber)">этап другого участка</div>':"")+"</td><td>"+dl+"</td><td>"+(c.adm?'<span style="color:var(--green)">✓</span>':'<span style="color:var(--text3)" title="Позиция ещё не допущена / не взята в работу">⏳</span>')+'</td><td><select class="sz-pk-st" data-i="'+gi+'" style="font-size:12px;max-width:260px" onchange="szPickStage('+gi+',this.value)">'+stOpt+'</select></td><td><select class="sz-pk-ex" data-i="'+gi+'" style="font-size:12px;max-width:240px">'+execOptions(SZ.site,execDefault(c.stages[0]),c.stages[0].stage)+"</select></td></tr>"}).join("")+
     (list.length>lim?'<tr><td colspan="6" style="text-align:center"><button class="btn btn-ghost btn-sm" onclick="szPickMore()">Показать ещё ('+(list.length-lim)+")</button></td></tr>":"");
 }
-window.szPickStage=function(gi,j){var c=SZ.pick.list[gi],s=c&&c.stages[+j];var sel=document.querySelector('.sz-pk-ex[data-i="'+gi+'"]');if(sel&&s&&!sel.value)sel.innerHTML=execOptions(SZ.site,execDefault(s))};
+window.szPickStage=function(gi,j){var c=SZ.pick.list[gi],s=c&&c.stages[+j];var sel=document.querySelector('.sz-pk-ex[data-i="'+gi+'"]');if(sel&&s&&!sel.value)sel.innerHTML=execOptions(SZ.site,execDefault(s),s.stage)};
 function pickView(){
   return'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><b>'+E(siteName(SZ.site))+"</b> · "+E(dm(SZ.date))+' · найдено позиций: '+SZ.pick.list.length+
     '<input type="text" placeholder="Поиск: заказ или изделие" oninput="szPickQ(this.value)" style="font-size:12px;width:220px;margin-left:auto">'+
