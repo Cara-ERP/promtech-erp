@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Цех PromTech">
+<title>Рабочий лист · PromTech</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--text:#0f172a;--text2:#475569;--text3:#94a3b8;--line:#e2e8f0;--acc:#4f46e5;--acc2:#6366f1;--ok:#16a34a;--warn:#d97706;--red:#e11d48;--chip:#eef2ff;--shadow:0 1px 2px rgba(15,23,42,.06),0 6px 20px rgba(15,23,42,.06);--r:18px}
+[data-theme=dark]{--bg:#0b1020;--card:#151b2e;--text:#e5e9f5;--text2:#a5b0c8;--text3:#64708a;--line:#263049;--acc:#818cf8;--acc2:#a5b4fc;--chip:#1e2742;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+input{font:inherit;color:var(--text)}
+.wrap{max-width:720px;margin:0 auto;padding:0 14px calc(40px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:calc(10px + env(safe-area-inset-top)) 0 8px}
+.top{display:flex;align-items:center;gap:8px}
+.hi{flex:1;min-width:0}.hi b{display:block;font-size:19px;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hi span{font-size:13px;color:var(--text2)}
+.ib{width:40px;height:40px;border-radius:12px;background:var(--card);box-shadow:var(--shadow);display:grid;place-items:center;font-size:18px;flex:none}
+.scope{display:flex;gap:6px;overflow-x:auto;margin-top:10px;padding-bottom:2px;scrollbar-width:none}.scope::-webkit-scrollbar{display:none}
+.scope button{flex:none;padding:7px 12px;border-radius:999px;background:var(--card);box-shadow:var(--shadow);font-size:14px;color:var(--text2);white-space:nowrap}
+.scope button.on{background:var(--acc);color:#fff}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+.kpi{background:var(--card);border-radius:14px;padding:8px 10px;box-shadow:var(--shadow);text-align:left;border:2px solid transparent}.kpi b{font-size:20px;display:block;font-variant-numeric:tabular-nums}.kpi span{font-size:12px;color:var(--text2)}
+.kpi.on{border-color:var(--acc)}.kpi.hot b{color:var(--red)}
+.search{margin-top:10px;position:relative}.search input{width:100%;padding:12px 40px 12px 40px;border-radius:14px;border:1px solid var(--line);background:var(--card);outline:none}.search input:focus{border-color:var(--acc)}.search i{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--text3)}
+.search .cl{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:32px;height:32px;border-radius:10px;color:var(--text3)}
+.sec{font-size:13px;color:var(--text2);margin:14px 4px 8px}
+.card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);margin-bottom:10px;padding:12px 14px;display:block;width:100%;text-align:left;border-left:5px solid transparent;transition:transform .15s}
+.card:active{transform:scale(.99)}
+.card.late{border-left-color:var(--red)}.card.soon{border-left-color:var(--warn)}
+.l1{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text2)}.l1 .o{font-weight:700;color:var(--text)}.l1 .sp{flex:1}
+.nm{font-weight:600;margin:4px 0 6px;word-break:break-word}
+.l3{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pill{font-size:12px;padding:3px 9px;border-radius:999px;background:var(--chip);color:var(--acc);white-space:nowrap;font-weight:600}
+.pill.red{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}.pill.ok{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}.pill.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}.pill.gray{background:var(--bg);color:var(--text2)}
+.cur{font-size:14px;margin-top:6px;color:var(--text)}.cur span{color:var(--text2)}
+.who{font-size:13px;color:var(--text2);margin-top:3px}
+.bar{height:5px;border-radius:9px;background:var(--line);margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok);border-radius:9px}
+.empty{text-align:center;color:var(--text3);padding:40px 10px}.empty b{display:block;font-size:40px;margin-bottom:6px}
+.more{display:block;width:100%;padding:13px;border-radius:14px;background:var(--chip);color:var(--acc);font-weight:600;margin:6px 0 14px}
+.sheet-bg{position:fixed;inset:0;background:rgba(2,6,23,.45);z-index:9;opacity:0;pointer-events:none;transition:opacity .2s}
+.sheet-bg.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-radius:22px 22px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s cubic-bezier(.2,.8,.2,1);max-width:720px;margin:0 auto;max-height:88vh;overflow-y:auto}
+.sheet.on{transform:none}
+.sheet .grab{width:40px;height:5px;border-radius:9px;background:var(--line);margin:0 auto 12px}
+.sheet h3{margin:0 0 2px;font-size:18px}.sheet .sub{margin:0 0 10px;color:var(--text2);font-size:14px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin:8px 0 12px}.kv span{color:var(--text2)}
+.st{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.st:first-child{border-top:0}
+.st .ic{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:14px;background:var(--bg);color:var(--text3);font-weight:700}
+.st.done .ic{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}.st.work .ic{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc)}
+.st .tx{flex:1;min-width:0}.st .tx b{font-weight:500;display:block}.st .tx span{font-size:13px;color:var(--text2)}
+.note{font-size:13px;color:var(--text2);background:var(--bg);border-radius:12px;padding:10px 12px;margin:12px 0 4px}
+.btn{display:block;width:100%;padding:13px 14px;border-radius:14px;font-weight:600;background:var(--chip);color:var(--acc);text-align:center;margin-top:10px}
+.btn.pri{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff}
+.toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translate(-50%,-150%);background:var(--text);color:var(--bg);padding:11px 16px;border-radius:14px;z-index:20;font-weight:600;transition:transform .25s,opacity .25s;max-width:90%;text-align:center;opacity:0;visibility:hidden}
+.toast.on{transform:translate(-50%,0);opacity:1;visibility:visible}
+.login{min-height:100vh;display:grid;place-items:center;padding:20px}
+.login .box{width:100%;max-width:380px;background:var(--card);border-radius:24px;padding:26px 22px;box-shadow:var(--shadow)}
+.login h1{margin:0 0 4px;font-size:24px}.login p{margin:0 0 18px;color:var(--text2)}
+.fld{display:block;margin-bottom:10px}.fld span{font-size:13px;color:var(--text2)}.fld input{width:100%;padding:13px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);margin-top:4px;outline:none}.fld input:focus{border-color:var(--acc)}
+.err{color:var(--red);font-size:14px;min-height:20px;margin:4px 0 6px}
+.skel{height:96px;border-radius:var(--r);background:linear-gradient(90deg,var(--card),var(--chip),var(--card));background-size:200% 100%;animation:sk 1.2s infinite;margin-bottom:10px}
+@keyframes sk{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="sheet-bg" id="sbg" onclick="rlSheet(false)"></div>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+<script>
+/* Рабочий лист производства для телефона, этап 1: только просмотр. В базу ничего не пишет (кроме входа и выхода, как в ERP). */
+const SUPABASE_URL="https://awktiqyzriwrgpyrczmc.supabase.co";
+const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF3a3RpcXl6cml3cmdweXJjem1jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM5MzEyOTgsImV4cCI6MjA5OTUwNzI5OH0.lwvlnRsdeTTzf0zEZdAlv2l-azX8UOpg16oPqo7j49k";
+const LS="rl_phone_v1";
+/* Кто видит все участки (его правило 23.12 о бригадах: Дархан, Турдиева, Атамкулов, директор, Алтыбасова, Болысбеков) */
+const ALL_VIEW=["director","darhan","accountant","manager","turdieva","atamkulov","hr"];
+const CAT_EXTRA={"стул":"T1","стол":"T3","кровать":"T4","мягкая мебель":"T5","корпусная мебель с установкой":"T6"};
+const PAGE=40;
+const S={tok:null,login:"",name:"",loaded:false,err:"",rows:[],sites:[],stages:[],techs:[],brig:[],scope:"",flt:"all",q:"",lim:PAGE,sheet:null,at:null};
+function E(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function nk(n){const m={"ё":"е","ң":"н","ғ":"г","ү":"у","ұ":"у","қ":"к","ә":"а","ө":"о","і":"и","һ":"х"};return String(n||"").toLowerCase().replace(/[ёңғүұқәөіһ]/g,c=>m[c])}
+function nameKey(n){return nk(n).replace(/[^a-zа-я\s]/g," ").trim().split(/\s+/).slice(0,2).join(" ")}
+function prNorm(s){return String(s||"").toLowerCase().replace(/ё/g,"е").replace(/[^a-z0-9а-я]+/g,"")}
+function iso(v){if(!v)return"";v=String(v);if(/^\d{4}-\d{2}-\d{2}/.test(v))return v.slice(0,10);const p=v.split(".");if(p.length!==3)return"";let[d,m,y]=p;if(y.length===2)y="20"+y;return y+"-"+m.padStart(2,"0")+"-"+d.padStart(2,"0")}
+function dmy(i){return i?i.slice(8,10)+"."+i.slice(5,7):"—"}
+function today(){return new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Almaty"})}
+function days(a,b){return Math.round((Date.parse(b)-Date.parse(a))/864e5)}
+function short(n){const p=String(n||"").trim().split(/\s+/);return p.length>1?p[0]+" "+p[1].charAt(0)+".":p[0]||""}
+function hdr(){const h={apikey:SUPABASE_KEY,Authorization:"Bearer "+SUPABASE_KEY,"Content-Type":"application/json"};if(S.tok)h["x-erp-session"]=S.tok;return h}
+async function api(path,body){const r=await fetch(SUPABASE_URL+"/rest/v1/"+path,body===undefined?{headers:hdr()}:{method:"POST",headers:hdr(),body:JSON.stringify(body)});const t=await r.text();let j=null;try{j=t?JSON.parse(t):null}catch(e){}if(!r.ok)throw new Error(j&&j.message||("Ошибка "+r.status));return j}
+async function all(path){const out=[];for(let off=0;off<20000;off+=1000){const p=await api(path+(path.includes("?")?"&":"?")+"limit=1000&offset="+off);out.push(...(p||[]));if(!p||p.length<1000)break}return out}
+async function byNums(table,sel,nums,extra,col){const out=[];for(let i=0;i<nums.length;i+=40){const part=nums.slice(i,i+40).map(n=>'"'+String(n).replace(/"/g,"")+'"').join(",");out.push(...await all(table+"?select="+sel+"&"+(col||"order_num")+"=in.("+encodeURIComponent(part)+")"+(extra||"")))}return out}
+function toast(m){const t=document.getElementById("toast");t.textContent=m;t.classList.add("on");clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove("on"),2200)}
+function theme(t){if(t)localStorage.setItem(LS+"_theme",t);const v=localStorage.getItem(LS+"_theme")||(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=v;return v}
+function save(){localStorage.setItem(LS,JSON.stringify({tok:S.tok,login:S.login,name:S.name,scope:S.scope}))}
+/* ---------- вход ---------- */
+function loginView(){document.getElementById("app").innerHTML='<div class="login"><div class="box"><h1>📋 Рабочий лист</h1><p>PromTech · производство на телефоне</p><label class="fld"><span>Логин</span><input id="lg-u" autocomplete="username" autocapitalize="off" value="'+E(S.login||"")+'"></label><label class="fld"><span>Пароль</span><input id="lg-p" type="password" autocomplete="current-password" onkeydown="if(event.key===\'Enter\')rlLogin()"></label><div class="err" id="lg-e"></div><button class="btn pri" onclick="rlLogin()">Войти</button></div></div>'}
+async function rlLogin(){const u=(document.getElementById("lg-u").value||"").trim().toLowerCase(),p=document.getElementById("lg-p").value||"",e=document.getElementById("lg-e");if(!u||!p){e.textContent="Введите логин и пароль";return}e.textContent="Проверяю…";
+ try{const j=await api("rpc/erp_login",{p_login:u,p_password:p});if(!j||!j.ok){e.textContent=j&&j.error==="locked"?"Много неверных попыток. Повторите через "+(j.minutes||15)+" мин.":j&&j.error==="disabled"?"Вход заблокирован":"Неверный логин или пароль";return}
+  S.tok=j.token;S.login=String(j.login||u).toLowerCase();S.name=(j.user&&j.user.name)||S.login;S.scope="";save();await start()}catch(x){e.textContent="Нет связи с базой: "+x.message}}
+function rlLogout(){if(!confirm("Выйти?"))return;try{api("rpc/erp_logout",{p_token:S.tok})}catch(e){}S.tok=null;save();loginView()}
+/* ---------- данные ---------- */
+function stageWork(s){if(s.site==="KTO"||s.site==="PF"||s.pf_point)return false;if(["salary","inside_pct","fixed_inside_pct","per_m2","none"].includes(s.pay_kind))return false;if(/металл/i.test(s.name))return false;return true}
+function stEmpty(s){return!!s&&!s.posted&&!s.started&&!String(s.stage||"").trim()}
+async function load(){try{
+  const[wb,sites,stages,techs,vpt,cats,brig]=await Promise.all([all("production_worksheet?select=order_num,item_idx,tech,admitted_at,admitted_by"),api("erp_sites?select=code,name,chief&order=sort"),all("erp_tech_stages?select=tech,seq,name,site,pay_kind,pf_point,erp_operation&order=tech,seq"),api("erp_technologies?select=code,name&order=sort"),all("v_product_tech?select=name,tech,source"),api("erp_category_tech?select=category,tech").catch(()=>[]),api("brigades?select=id,name,members,solo,login,active")]);
+  const nums=[...new Set((wb||[]).map(r=>r.order_num))];
+  const[ords,items,prog,mk]=await Promise.all([byNums("orders","num,customer,end_client,status,date,delivery_date,created_date,archived,deletion_mark",nums,"","num"),byNums("order_items","id,order_num,name,category,qty,attributes",nums,"&order=id.asc"),byNums("production_progress","order_num,item_idx,stages,completed",nums),byNums("erp_item_makers","order_num,item_idx,brigade_id,brigade_name,whole_brigade,people,set_at",nums,"&order=set_at")]);
+  S.sites=(sites||[]).filter(s=>s.code!=="KTO"&&s.code!=="PF");S.stages=stages||[];S.techs=techs||[];S.brig=(brig||[]).filter(b=>b.active!==false);
+  const prodTech=new Map;(vpt||[]).forEach(p=>{if(p.tech)prodTech.set(prNorm(p.name),p.tech)});
+  const catTech=new Map(Object.entries(CAT_EXTRA));(cats||[]).forEach(c=>{if(c.tech)catTech.set(String(c.category||"").trim().toLowerCase(),c.tech)});
+  const O=new Map;(ords||[]).forEach(o=>O.set(o.num,o));const I=new Map;(items||[]).forEach(i=>{if(!I.has(i.order_num))I.set(i.order_num,[]);I.get(i.order_num).push(i)});
+  const P=new Map;(prog||[]).forEach(p=>P.set(p.order_num+"|"+p.item_idx,p));const M=new Map;(mk||[]).forEach(m=>{const k=m.order_num+"|"+m.item_idx;if(!M.has(k))M.set(k,[]);M.get(k).push(m)});
+  const t0=today();S.rows=[];
+  (wb||[]).forEach(w=>{const o=O.get(w.order_num),it=(I.get(w.order_num)||[])[w.item_idx];if(!o||!it)return;if(o.archived||o.deletion_mark)return;if(it.attributes&&it.attributes._strike)return;if(o.status==="done"||o.status==="cancelled")return;
+   const k=w.order_num+"|"+w.item_idx,p=P.get(k)||{stages:[],completed:false};const st=(p.stages||[]).filter(s=>!stEmpty(s));if(p.completed||(st.length&&st.every(s=>s.posted)))return;
+   const tech=w.tech||prodTech.get(prNorm(it.name))||catTech.get(String(it.category||"").trim().toLowerCase())||"";
+   const route=tech?S.stages.filter(s=>s.tech===tech&&stageWork(s)):[];
+   const withSite=st.filter(s=>s.techSite);let sites;if(withSite.length)sites=[...new Set(withSite.filter(s=>!s.posted).map(s=>s.techSite))];else if(st.length)sites=[];else sites=[...new Set(route.map(s=>s.site))];
+   let cur=st.find(s=>!s.posted)||null;const curSite=cur&&cur.techSite||(st.length?null:sites[0]||null);
+   const del=iso(o.delivery_date),dl=iso(o.date),cr=iso(o.created_date);const ship=del||(dl&&cr&&dl>cr?dl:"");const left=ship?days(t0,ship):null;
+   const started=st.some(s=>s.started||s.posted);const adm=!!w.admitted_at;
+   S.rows.push({k,num:w.order_num,idx:w.item_idx,o,it,st,tech,route,sites,cur,curSite,ship,shipKind:del?"доставка":"срок",created:cr,left,started,adm,admBy:w.admitted_by||"",admAt:w.admitted_at,makers:M.get(k)||[],posted:st.filter(s=>s.posted).length});
+  });
+  S.rows.sort((a,b)=>(a.ship||"9999")<(b.ship||"9999")?-1:(a.ship||"9999")>(b.ship||"9999")?1:a.num<b.num?-1:a.num>b.num?1:a.idx-b.idx);
+  S.loaded=true;S.err="";S.at=new Date();return true}catch(e){S.err=e.message;S.loaded=true;return false}}
+/* ---------- кто что видит ---------- */
+function me(){return nameKey(S.name)}
+function mySite(){const m=me();const s=S.sites.find(x=>x.chief&&nameKey(x.chief)===m);return s?s.code:null}
+function myBrig(){return S.brig.filter(b=>String(b.login||"").toLowerCase()===S.login)}
+function scopes(){const out=[];const ms=mySite();if(ms)out.push({id:"site:"+ms,t:"📍 Мой участок"});if(myBrig().length)out.push({id:"brig",t:"👥 Мои бригады"});const canAll=ALL_VIEW.includes(S.login)||!out.length;if(canAll){out.push({id:"all",t:"Все участки"});S.sites.forEach(s=>{if(!ms||s.code!==ms)out.push({id:"site:"+s.code,t:s.name.replace("Участок ","Уч. ")+(s.chief?" · "+short(s.chief).split(" ")[0]:"")})})}return out}
+function curScope(){const sc=scopes();if(!S.rows.length&&!S.sites.length)return sc[0].id;if(!sc.find(x=>x.id===S.scope))S.scope=sc[0].id;return S.scope}
+function brigPeople(b){return[...(b.members||[]),...(b.solo||[])].map(x=>nameKey(typeof x==="string"?x:x&&(x.name||x.emp_name)||""))}
+function inScope(r,sc){if(sc==="all")return true;if(sc.startsWith("site:"))return r.sites.includes(sc.slice(5));if(sc==="brig"){const bs=myBrig();const ids=bs.map(b=>String(b.id));const ppl=new Set(bs.flatMap(brigPeople));if(r.st.some(s=>s.brigade&&ids.includes(String(s.brigade))))return true;if(r.makers.some(m=>ids.includes(String(m.brigade_id))))return true;if(r.st.some(s=>(s.assignees||[]).some(a=>ppl.has(nameKey(a.name)))))return true;if(r.makers.some(m=>(m.people||[]).some(p=>ppl.has(nameKey(p)))))return true;return false}return true}
+function kind(r){if(r.left!=null&&r.left<0)return"late";if(r.left!=null&&r.left<=3)return"soon";return""}
+function fpass(r,f){if(f==="hot")return!!kind(r);if(f==="new")return!r.started&&!r.adm;if(f==="work")return r.started;return true}
+function qpass(r){if(!S.q)return true;const Q=nk(S.q).split(/\s+/).filter(Boolean);if(!r._h)r._h=nk([r.num,r.it.name,r.o.customer,r.o.end_client,r.it.category,r.tech].join(" "));return Q.every(q=>{if(/^\d+$/.test(q)){const ds=(r.num.match(/\d+/g)||[]).map(d=>parseInt(d,10));if(ds.includes(parseInt(q,10)))return true}return r._h.includes(q)})}
+/* ---------- вид ---------- */
+function siteName(c){const s=S.sites.find(x=>x.code===c);return s?s.name:c}
+function whoTxt(r){const n=[];r.makers.forEach(m=>{if(m.brigade_name&&(m.whole_brigade||!(m.people||[]).length))n.push("👥 "+m.brigade_name);(m.people||[]).forEach(p=>n.push(short(p)))});if(!n.length)r.st.forEach(s=>{if(s.brigade&&s.brigadeName)n.push("👥 "+s.brigadeName);(s.assignees||[]).forEach(a=>n.push(short(a.name)))});return[...new Set(n)].slice(0,4).join(", ")}
+function leftPill(r){if(r.left==null)return'<span class="pill gray">без срока</span>';if(r.left<0)return'<span class="pill red">опоздание '+(-r.left)+' дн.</span>';if(r.left===0)return'<span class="pill red">сегодня</span>';if(r.left<=3)return'<span class="pill warn">'+r.left+' дн.</span>';return'<span class="pill gray">'+r.left+' дн.</span>'}
+function card(r){const i=S.rows.indexOf(r);const tot=r.st.length||r.route.length;const pct=tot?Math.round(r.posted/tot*100):0;
+ let cur="";if(r.cur)cur='<div class="cur">'+(r.cur.started?"▶ ":"⏳ ")+E(r.cur.stage||"этап")+' <span>'+(r.cur.started?"в работе"+(r.cur.startedDate?" с "+dmy(r.cur.startedDate):""):"ждёт")+(r.cur.techSite?" · "+E(siteName(r.cur.techSite)):"")+'</span></div>';else if(!r.st.length)cur='<div class="cur"><span>Этапы ещё не поставлены'+(r.curSite?" · начнёт "+E(siteName(r.curSite)):"")+'</span></div>';
+ const w=whoTxt(r);
+ return'<button class="card '+kind(r)+'" onclick="rlOpen('+i+')"><div class="l1"><span class="o">'+E(r.num)+'</span><span>поз. '+(r.idx+1)+'</span><span class="sp"></span>'+(r.ship?'<span>'+(r.shipKind==="срок"?"срок ":"")+dmy(r.ship)+'</span>':"")+leftPill(r)+'</div><div class="nm">'+E(r.it.name)+(r.it.qty>1?' <span class="pill">× '+r.it.qty+'</span>':"")+'</div><div class="l3">'+(r.tech?'<span class="pill">'+E(r.tech.replace("T","Т"))+'</span>':'<span class="pill warn">Т?</span>')+(r.adm?(/^взял:/.test(r.admBy)?'<span class="pill">▶ взял '+E(short(r.admBy.replace(/^взял:\s*/,"")))+'</span>':'<span class="pill ok">✅ допущен</span>'):'<span class="pill gray">не взят</span>')+'<span style="font-size:13px;color:var(--text2)">'+E(r.o.customer||"")+'</span></div>'+cur+(w?'<div class="who">👷 '+E(w)+'</div>':"")+(tot?'<div class="bar"><i style="width:'+pct+'%"></i></div>':"")+'</button>'}
+function render(){const app=document.getElementById("app");if(!S.tok){loginView();return}
+ const sc=curScope();const base=S.rows.filter(r=>inScope(r,sc)&&qpass(r));const cnt={all:base.length,hot:base.filter(r=>fpass(r,"hot")).length,new:base.filter(r=>fpass(r,"new")).length,work:base.filter(r=>fpass(r,"work")).length};const list=base.filter(r=>fpass(r,S.flt));
+ const first=S.name.split(/\s+/)[1]||S.name;
+ let h='<div class="wrap"><header><div class="top"><div class="hi"><b>📋 Рабочий лист</b><span>'+E(first)+(S.at?" · обновлено "+S.at.toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Almaty"}):"")+'</span></div><button class="ib" onclick="rlReload()" title="Обновить">⟳</button><button class="ib" onclick="theme(theme()===\'dark\'?\'light\':\'dark\');render()" title="Тема">◐</button><button class="ib" onclick="rlLogout()" title="Выйти">⎋</button></div>';
+ const scs=scopes();if(scs.length===1)h+='<div class="scope"><button class="on">'+E(scs[0].t)+'</button></div>';if(scs.length>1)h+='<div class="scope">'+scs.map(x=>'<button class="'+(x.id===sc?"on":"")+'" onclick="rlScope(\''+x.id+'\')">'+E(x.t)+'</button>').join("")+'</div>';
+ h+='<div class="kpis">'+[["all","всего"],["hot","горят"],["new","не взяты"],["work","в работе"]].map(([f,t])=>'<button class="kpi'+(f==="hot"&&cnt.hot?" hot":"")+(S.flt===f?" on":"")+'" onclick="rlFlt(\''+f+'\')"><b>'+cnt[f]+'</b><span>'+t+'</span></button>').join("")+'</div>';
+ h+='<div class="search"><i>🔍</i><input id="q" type="search" inputmode="search" placeholder="Заказ, товар или клиент" value="'+E(S.q)+'" oninput="rlQ(this.value)">'+(S.q?'<button class="cl" onclick="rlQ(\'\');document.getElementById(\'q\').value=\'\'">✕</button>':"")+'</div></header>';
+ if(!S.loaded)h+='<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+ else if(S.err&&!S.rows.length)h+='<div class="empty"><b>⚠️</b>Не удалось загрузить: '+E(S.err)+'<button class="more" onclick="rlReload()">Повторить</button></div>';
+ else if(!list.length)h+='<div class="empty"><b>✅</b>'+(S.q?"Ничего не найдено":S.flt==="hot"?"Горящих позиций нет":S.flt==="new"?"Все позиции взяты в работу":S.flt==="work"?"В работе сейчас ничего нет":"Позиций нет")+'</div>';
+ else{h+='<div class="sec">'+(S.flt==="all"?"Позиции":S.flt==="hot"?"Горят: срок прошёл или до него 3 дня и меньше":S.flt==="new"?"Не взяты в работу":"В работе")+' · сначала ближайший срок</div>'+list.slice(0,S.lim).map(card).join("");if(list.length>S.lim)h+='<button class="more" onclick="rlMore()">Показать ещё ('+(list.length-S.lim)+')</button>'}
+ h+='</div>';const y=window.scrollY;const qa=document.activeElement&&document.activeElement.id==="q";const ss=qa?document.activeElement.selectionStart:null;app.innerHTML=h;window.scrollTo(0,y);if(qa){const q=document.getElementById("q");q.focus();try{q.setSelectionRange(ss,ss)}catch(e){}}}
+function rlScope(id){S.scope=id;S.lim=PAGE;save();render();window.scrollTo(0,0)}
+function rlFlt(f){S.flt=S.flt===f&&f!=="all"?"all":f;S.lim=PAGE;render()}
+let _qt;function rlQ(v){S.q=v;S.lim=PAGE;clearTimeout(_qt);_qt=setTimeout(render,180)}
+function rlMore(){S.lim+=PAGE;render()}
+async function rlReload(){toast("Обновляю…");if(await load())toast("Обновлено");render()}
+/* ---------- карточка позиции ---------- */
+function rlSheet(on,html){const sh=document.getElementById("sheet"),bg=document.getElementById("sbg");if(on){sh.innerHTML='<div class="grab"></div>'+html;sh.scrollTop=0;sh.classList.add("on");bg.classList.add("on");S.sheet=true}else{sh.classList.remove("on");bg.classList.remove("on");S.sheet=null}}
+function rlOpen(i){const r=S.rows[i];if(!r)return;const o=r.o;const tn=(S.techs.find(t=>t.code===r.tech)||{}).name||"";
+ let h='<h3>'+E(r.it.name)+'</h3><div class="sub">'+E(r.num)+' · поз. '+(r.idx+1)+(r.it.qty>1?" · "+r.it.qty+" шт.":"")+'</div><div class="kv">';
+ h+='<span>Клиент</span><b>'+E(o.customer||"—")+(o.end_client?" · "+E(o.end_client):"")+'</b>';
+ h+='<span>Дата заказа</span><b>'+(r.created?dmy(r.created)+"."+r.created.slice(0,4):"—")+'</b>';
+ h+='<span>'+(r.shipKind==="срок"?"Срок":"Доставка")+'</span><b>'+(r.ship?dmy(r.ship)+"."+r.ship.slice(0,4)+" · "+(r.left<0?"опоздание "+(-r.left)+" дн.":r.left===0?"сегодня":"осталось "+r.left+" дн."):"не указан")+'</b>';
+ h+='<span>Технология</span><b>'+(r.tech?E(r.tech.replace("T","Т")+(tn?" · "+tn:"")):"не указана")+'</b>';
+ h+='<span>В работе</span><b>'+(r.adm?E(/^взял:/.test(r.admBy)?r.admBy.replace(/^взял:\s*/,"взял ")+(r.admAt?" "+dmy(String(r.admAt).slice(0,10)):""):"допущен"+(r.admAt?" "+dmy(String(r.admAt).slice(0,10)):"")):"не взят")+'</b>';
+ if(r.makers.length)h+='<span>Кто делал</span><b>'+r.makers.map(m=>E([m.brigade_name&&(m.whole_brigade||!(m.people||[]).length)?"👥 "+m.brigade_name:"",(m.people||[]).join(", ")].filter(Boolean).join(": "))).join("<br>")+'</b>';
+ h+='</div>';
+ if(r.st.length){h+='<div class="sec" style="margin-top:4px">Этапы · проведено '+r.posted+' из '+r.st.length+'</div><div>';r.st.forEach((s,n)=>{const cls=s.posted?"done":s.started?"work":"";const ex=s.brigade?"👥 "+(s.brigadeName||"бригада"):(s.assignees||[]).map(a=>short(a.name)).join(", ");h+='<div class="st '+cls+'"><div class="ic">'+(s.posted?"✓":s.started?"▶":n+1)+'</div><div class="tx"><b>'+E(s.stage||"без названия")+'</b><span>'+[s.posted?"проведён "+dmy(s.postedDate):s.started?"в работе с "+dmy(s.startedDate):"ждёт",s.techSite?siteName(s.techSite):"",ex].filter(Boolean).map(E).join(" · ")+'</span></div></div>'});h+='</div>'}
+ else if(r.route.length){h+='<div class="sec" style="margin-top:4px">Этапы по технологии (ещё не поставлены)</div><div>';r.route.forEach((s,n)=>{h+='<div class="st"><div class="ic">'+(n+1)+'</div><div class="tx"><b>'+E(s.erp_operation||s.name)+'</b><span>'+E(siteName(s.site))+'</span></div></div>'});h+='</div>'}
+ else h+='<div class="note">Этапов нет и технология не указана.</div>';
+ h+='<div class="note">Сейчас здесь только просмотр. Отметить этап можно в ERP на компьютере.</div><button class="btn" onclick="rlSheet(false)">Закрыть</button>';
+ rlSheet(true,h)}
+/* ---------- старт ---------- */
+async function start(){theme();S.loaded=false;render();try{const t=await api("rpc/erp_session_touch",{p_token:S.tok});if(t&&t.ok===false){S.tok=null;save();loginView();return}}catch(e){}await load();render()}
+(function(){theme();try{const s=JSON.parse(localStorage.getItem(LS)||"{}");S.tok=s.tok||null;S.login=s.login||"";S.name=s.name||"";S.scope=s.scope||""}catch(e){}if(S.tok)start();else loginView();
+ document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.tok&&S.loaded&&!S.sheet)load().then(()=>render())});
+ setInterval(()=>{if(S.tok&&S.loaded&&document.visibilityState==="visible"&&!S.sheet&&!(document.activeElement&&document.activeElement.id==="q"))load().then(()=>render())},120000)})();
+</script>
+</body>
+</html>
