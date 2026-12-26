@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Склад PromTech">
+<title>Склад · PromTech</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--text:#0f172a;--text2:#475569;--text3:#94a3b8;--line:#e2e8f0;--acc:#4f46e5;--acc2:#6366f1;--ok:#16a34a;--warn:#f59e0b;--red:#e11d48;--chip:#eef2ff;--shadow:0 1px 2px rgba(15,23,42,.06),0 6px 20px rgba(15,23,42,.06);--r:18px}
+[data-theme=dark]{--bg:#0b1020;--card:#151b2e;--text:#e5e9f5;--text2:#a5b0c8;--text3:#64708a;--line:#263049;--acc:#818cf8;--acc2:#a5b4fc;--chip:#1e2742;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+input,textarea{font:inherit;color:var(--text)}
+.wrap{max-width:720px;margin:0 auto;padding:0 14px calc(96px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:calc(10px + env(safe-area-inset-top)) 0 10px}
+.top{display:flex;align-items:center;gap:10px}
+.hi{flex:1;min-width:0}.hi b{display:block;font-size:20px;letter-spacing:-.2px}.hi span{font-size:13px;color:var(--text2)}
+.ib{width:40px;height:40px;border-radius:12px;background:var(--card);box-shadow:var(--shadow);display:grid;place-items:center;font-size:18px}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.kpi{background:var(--card);border-radius:14px;padding:10px 12px;box-shadow:var(--shadow)}.kpi b{font-size:22px;display:block;font-variant-numeric:tabular-nums}.kpi span{font-size:12px;color:var(--text2)}
+.kpi.hot b{color:var(--red)}
+.search{margin-top:10px;position:relative}.search input{width:100%;padding:12px 14px 12px 40px;border-radius:14px;border:1px solid var(--line);background:var(--card);outline:none}.search input:focus{border-color:var(--acc)}.search i{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-style:normal;color:var(--text3)}
+.sec{font-size:13px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.4px;margin:18px 4px 8px}
+.card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);margin-bottom:10px;overflow:hidden;transition:transform .15s}
+.card:active{transform:scale(.995)}
+.ch{display:flex;align-items:center;gap:10px;padding:14px 14px 4px}
+.ch .t{flex:1;min-width:0;font-weight:600}.ch .t small{display:block;font-weight:400;color:var(--text2);font-size:13px}
+.pill{font-size:12px;padding:3px 9px;border-radius:999px;background:var(--chip);color:var(--acc);white-space:nowrap;font-weight:600}
+.pill.red{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}.pill.ok{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}
+.it{display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid var(--line)}
+.it:first-of-type{border-top:0}
+.it .nm{flex:1;min-width:0}.it .nm b{font-weight:500;display:block;word-break:break-word}.it .nm span{font-size:13px;color:var(--text2)}
+.qty{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.cb{width:26px;height:26px;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;flex:none;transition:all .15s}
+.cb.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.cb.on::after{content:"✓";font-size:15px;font-weight:700}
+.acts{display:flex;gap:8px;padding:10px 14px 14px}
+.btn{flex:1;padding:13px 14px;border-radius:14px;font-weight:600;background:var(--chip);color:var(--acc);text-align:center}
+.btn.pri{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;box-shadow:0 6px 16px color-mix(in srgb,var(--acc) 35%,transparent)}
+.btn:disabled{opacity:.45}
+.empty{text-align:center;color:var(--text3);padding:40px 10px}.empty b{display:block;font-size:40px;margin-bottom:6px}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));display:flex;justify-content:center}
+nav .in{display:flex;gap:4px;max-width:720px;width:100%}
+nav button{flex:1;padding:8px 4px;border-radius:12px;font-size:12px;color:var(--text2);display:flex;flex-direction:column;align-items:center;gap:2px;position:relative}
+nav button em{font-style:normal;font-size:22px}
+nav button.on{color:var(--acc);background:var(--chip)}
+nav sup{position:absolute;top:2px;right:calc(50% - 26px);background:var(--red);color:#fff;font-size:11px;border-radius:999px;padding:1px 6px;font-weight:700}
+.bar{position:fixed;left:0;right:0;bottom:calc(66px + env(safe-area-inset-bottom));z-index:6;display:flex;justify-content:center;padding:0 14px;pointer-events:none}
+.bar .btn{max-width:692px;pointer-events:auto;padding:15px}
+.sheet-bg{position:fixed;inset:0;background:rgba(2,6,23,.45);z-index:9;opacity:0;pointer-events:none;transition:opacity .2s}
+.sheet-bg.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--card);border-radius:22px 22px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s cubic-bezier(.2,.8,.2,1);max-width:720px;margin:0 auto}
+.sheet.on{transform:none}
+.sheet .grab{width:40px;height:5px;border-radius:9px;background:var(--line);margin:0 auto 12px}
+.sheet h3{margin:0 0 4px;font-size:18px}.sheet p{margin:0 0 12px;color:var(--text2);font-size:14px}
+.fld{display:block;margin-bottom:10px}.fld span{font-size:13px;color:var(--text2)}.fld input{width:100%;padding:13px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);margin-top:4px;outline:none}.fld input:focus{border-color:var(--acc)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:-2px 0 12px}.chips button{padding:7px 12px;border-radius:999px;background:var(--chip);color:var(--acc);font-size:14px}
+.toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translate(-50%,-150%);background:var(--text);color:var(--bg);padding:11px 16px;border-radius:14px;z-index:20;font-weight:600;transition:transform .25s;max-width:90%;text-align:center}
+.toast.on{transform:translate(-50%,0)}
+.login{min-height:100vh;display:grid;place-items:center;padding:20px}
+.login .box{width:100%;max-width:380px;background:var(--card);border-radius:24px;padding:26px 22px;box-shadow:var(--shadow)}
+.login h1{margin:0 0 4px;font-size:24px}.login p{margin:0 0 18px;color:var(--text2)}
+.err{color:var(--red);font-size:14px;min-height:20px;margin:4px 0 6px}
+.day{font-size:13px;color:var(--text2);margin:16px 4px 6px}
+.skel{height:84px;border-radius:var(--r);background:linear-gradient(90deg,var(--card),var(--chip),var(--card));background-size:200% 100%;animation:sk 1.2s infinite;margin-bottom:10px}
+@keyframes sk{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="sheet-bg" id="sbg" onclick="skSheet(false)"></div>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+<script>
+/* Склад PromTech: страница кладовщика (приход и выдача по заявкам на материал). Данные и права — те же, что в ERP. */
+const SUPABASE_URL="https://awktiqyzriwrgpyrczmc.supabase.co";
+const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF3a3RpcXl6cml3cmdweXJjem1jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM5MzEyOTgsImV4cCI6MjA5OTUwNzI5OH0.lwvlnRsdeTTzf0zEZdAlv2l-azX8UOpg16oPqo7j49k";
+const LS="sklad_v1";
+const S={tok:null,login:"",name:"",can:false,tab:"in",reqs:[],orders:[],sel:{},q:"",loaded:false,busy:false,err:"",sheet:null};
+function E(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function F(n){return(+n||0).toLocaleString("ru-RU",{maximumFractionDigits:3})}
+function dm(s){if(!s)return"";const d=new Date(s);return isNaN(d)?String(s).slice(8,10)+"."+String(s).slice(5,7):d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",timeZone:"Asia/Almaty"})}
+function dayKey(s){return s?new Date(s).toLocaleDateString("ru-RU",{day:"numeric",month:"long",weekday:"short",timeZone:"Asia/Almaty"}):""}
+function hdr(){const h={apikey:SUPABASE_KEY,Authorization:"Bearer "+SUPABASE_KEY,"Content-Type":"application/json"};if(S.tok)h["x-erp-session"]=S.tok;return h}
+async function api(path,body){const r=await fetch(SUPABASE_URL+"/rest/v1/"+path,body===undefined?{headers:hdr()}:{method:"POST",headers:hdr(),body:JSON.stringify(body)});const t=await r.text();let j=null;try{j=t?JSON.parse(t):null}catch(e){}if(!r.ok)throw new Error(j&&j.message||("Ошибка "+r.status));return j}
+function toast(m){const t=document.getElementById("toast");t.textContent=m;t.classList.add("on");clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove("on"),2200);try{navigator.vibrate&&navigator.vibrate(25)}catch(e){}}
+function theme(t){if(t)localStorage.setItem(LS+"_theme",t);const v=localStorage.getItem(LS+"_theme")||(matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=v;return v}
+function save(){localStorage.setItem(LS,JSON.stringify({tok:S.tok,login:S.login,name:S.name}))}
+/* ---------- вход ---------- */
+function loginView(){document.getElementById("app").innerHTML='<div class="login"><div class="box"><h1>📦 Склад</h1><p>PromTech · вход для кладовщика</p><label class="fld"><span>Логин</span><input id="lg-u" autocomplete="username" autocapitalize="off" value="'+E(S.login||"sklad")+'"></label><label class="fld"><span>Пароль</span><input id="lg-p" type="password" autocomplete="current-password" onkeydown="if(event.key===\'Enter\')skLogin()"></label><div class="err" id="lg-e"></div><button class="btn pri" style="width:100%" onclick="skLogin()">Войти</button></div></div>'}
+async function skLogin(){const u=(document.getElementById("lg-u").value||"").trim().toLowerCase(),p=document.getElementById("lg-p").value||"",e=document.getElementById("lg-e");if(!u||!p){e.textContent="Введите логин и пароль";return}e.textContent="Проверяю…";
+  try{const j=await api("rpc/erp_login",{p_login:u,p_password:p});if(!j||!j.ok){e.textContent=j&&j.error==="locked"?"Много неверных попыток. Повторите через "+(j.minutes||15)+" мин.":j&&j.error==="disabled"?"Вход заблокирован":"Неверный логин или пароль";return}
+   S.tok=j.token;S.login=String(j.login||u).toLowerCase();S.name=(j.user&&j.user.name)||S.login;save();await start()}catch(x){e.textContent="Нет связи с базой: "+x.message}}
+function skLogout(){if(!confirm("Выйти со склада?"))return;try{api("rpc/erp_logout",{p_token:S.tok})}catch(e){}S.tok=null;save();loginView()}
+/* ---------- данные ---------- */
+async function load(){try{const r=await Promise.all([api("material_requests?select=id,created_at,material_name,qty,unit,status,urgent,need_by,note,order_num,requested_by,supplier,po_id,received_at,issued_at,issued_to,store_note,site&status=in.(in_purchase,ordered,received,issued)&order=created_at.desc&limit=1500"),api("purch_orders?select=id,num,supplier,date,status&limit=1000")]);S.reqs=r[0]||[];S.orders=r[1]||[];S.loaded=true;S.err=""}catch(e){S.err=String(e.message);if(/истёк|вход не выполнен/i.test(S.err)){S.tok=null;save();loginView();return false}}return true}
+async function start(){theme();S.loaded=false;render();try{const t=await api("rpc/erp_session_touch",{p_token:S.tok});if(t&&t.ok===false){S.tok=null;save();loginView();return}}catch(e){}try{S.can=!!(await api("rpc/erp_mr_store",{p_login:S.login}))}catch(e){S.can=false}if(await load()!==false)render()}
+/* ---------- вид ---------- */
+function m(r){if(!S.q)return true;const q=S.q.toLowerCase();return[r.material_name,r.order_num,r.requested_by,r.supplier,r.note,r.issued_to,po(r)].join(" ").toLowerCase().indexOf(q)>=0}
+function po(r){const o=r.po_id&&S.orders.find(x=>x.id===r.po_id);return o?o.num:""}
+function wait(){return S.reqs.filter(r=>(r.status==="ordered"||r.status==="in_purchase")&&m(r))}
+function here(){return S.reqs.filter(r=>r.status==="received"&&m(r)).sort((a,b)=>(b.urgent?1:0)-(a.urgent?1:0)||String(a.need_by||"9").localeCompare(String(b.need_by||"9")))}
+function done(){const from=Date.now()-14*864e5;return S.reqs.filter(r=>r.status==="issued"&&m(r)&&(!r.issued_at||new Date(r.issued_at).getTime()>=from)).sort((a,b)=>String(b.issued_at).localeCompare(String(a.issued_at)))}
+function late(r){return r.need_by&&r.need_by<new Date().toISOString().slice(0,10)}
+function item(r,sel){const on=!!S.sel[r.id];return'<div class="it"'+(sel&&S.can?' onclick="skSel('+r.id+')"':"")+'>'+(sel&&S.can?'<div class="cb'+(on?" on":"")+'"></div>':"")+'<div class="nm"><b>'+(r.urgent?"🔥 ":"")+E(r.material_name)+'</b><span>'+[r.requested_by,r.order_num,r.need_by?(late(r)?"⚠ срок "+dm(r.need_by):"к "+dm(r.need_by)):"",r.note].filter(Boolean).map(E).join(" · ")+'</span></div><div class="qty">'+(+r.qty?F(r.qty)+" "+E(r.unit||""):"—")+"</div></div>"}
+function inView(){const L=wait();if(!L.length)return empty("🚚","Сейчас ничего не ждём","Заказанные снабжением материалы появятся здесь");const g={};L.forEach(r=>{const k=r.po_id||"x"+(r.supplier||"");(g[k]=g[k]||[]).push(r)});
+  return Object.keys(g).map(k=>{const L2=g[k],o=S.orders.find(x=>x.id===k),sup=(o&&o.supplier)||L2[0].supplier||"Поставщик не указан",ids=L2.map(r=>r.id).join(",");return'<div class="card"><div class="ch"><div class="t">'+E(sup)+"<small>"+(o?"Заказ "+E(o.num)+" от "+dm(o.date):"Без заказа поставщику")+" · строк "+L2.length+'</small></div><span class="pill">'+(L2.some(r=>r.status==="ordered")?"заказано":"в закупке")+"</span></div>"+L2.map(r=>item(r,true)).join("")+(S.can?'<div class="acts"><button class="btn pri" onclick="skRecv(['+ids+'])">✅ Пришло всё</button></div>':"")+"</div>"}).join("")}
+function hereView(){const L=here();if(!L.length)return empty("📦","Склад пуст по заявкам","Когда материал придёт, он появится здесь, и его можно выдать");const g={};L.forEach(r=>{const k=r.requested_by||"—";(g[k]=g[k]||[]).push(r)});
+  return Object.keys(g).map(k=>{const L2=g[k],ids=L2.map(r=>r.id).join(",");return'<div class="card"><div class="ch"><div class="t">'+E(k)+"<small>"+[...new Set(L2.map(r=>r.order_num).filter(Boolean))].map(E).join(", ")+'</small></div>'+(L2.some(r=>r.urgent||late(r))?'<span class="pill red">срочно</span>':'<span class="pill ok">на складе</span>')+"</div>"+L2.map(r=>item(r,true)).join("")+(S.can?'<div class="acts"><button class="btn pri" onclick="skIssueAsk(['+ids+'])">📤 Выдать '+(L2.length>1?"всё ("+L2.length+")":"")+"</button></div>":"")+"</div>"}).join("")}
+function doneView(){const L=done();if(!L.length)return empty("🗂","За 2 недели выдач нет","");let h="",last="";L.forEach(r=>{const d=dayKey(r.issued_at);if(d!==last){if(last)h+="</div>";h+='<div class="day">'+E(d)+'</div><div class="card">';last=d}h+='<div class="it"><div class="nm"><b>'+E(r.material_name)+"</b><span>кому: "+E(r.issued_to||"—")+(r.order_num?" · "+E(r.order_num):"")+(r.store_note?" · "+E(r.store_note):"")+'</span></div><div class="qty">'+(+r.qty?F(r.qty)+" "+E(r.unit||""):"—")+"</div></div>"});return h+"</div>"}
+function empty(i,t,s){return'<div class="empty"><b>'+i+"</b>"+E(t)+(s?'<div style="font-size:14px;margin-top:4px">'+E(s)+"</div>":"")+"</div>"}
+function render(){
+  if(!S.tok)return loginView();
+  const w=wait(),h=here(),hot=h.filter(r=>r.urgent||late(r)).length,ns=Object.keys(S.sel).filter(k=>S.sel[k]).length,first=String(S.name).split(" ")[1]||S.name;
+  let body=!S.loaded&&!S.err?'<div class="skel"></div><div class="skel"></div><div class="skel"></div>':S.err?'<div class="empty"><b>⚠️</b>'+E(S.err)+"</div>":S.tab==="in"?inView():S.tab==="out"?hereView():doneView();
+  const tab=(k,i,l,n)=>'<button class="'+(S.tab===k?"on":"")+'" onclick="skTab(\''+k+'\')"><em>'+i+"</em>"+l+(n?"<sup>"+n+"</sup>":"")+"</button>";
+  document.getElementById("app").innerHTML='<div class="wrap"><header><div class="top"><div class="hi"><b>Склад</b><span>'+E(first?"Здравствуйте, "+first:"")+(S.can?"":" · только просмотр")+'</span></div><button class="ib" title="Обновить" onclick="skRefresh()">⟳</button><button class="ib" title="Тема" onclick="skTheme()">'+(document.documentElement.dataset.theme==="dark"?"☀️":"🌙")+'</button><button class="ib" title="Выйти" onclick="skLogout()">⎋</button></div>'
+   +'<div class="kpis"><div class="kpi"><b>'+w.length+'</b><span>ждём</span></div><div class="kpi"><b>'+h.length+'</b><span>выдать</span></div><div class="kpi'+(hot?" hot":"")+'"><b>'+hot+'</b><span>срочно</span></div></div>'
+   +'<div class="search"><i>🔍</i><input id="sk-q" placeholder="Материал, заказ, кто заявил" value="'+E(S.q)+'" oninput="skQ(this.value)"></div></header>'
+   +'<div class="sec">'+(S.tab==="in"?"Ждём на склад":S.tab==="out"?"На складе — выдать":"Выдано за 2 недели")+"</div>"+body+"</div>"
+   +(ns&&S.can&&S.tab!=="done"?'<div class="bar"><button class="btn pri" onclick="'+(S.tab==="in"?"skRecvSel()":"skIssueSel()")+'">'+(S.tab==="in"?"✅ Пришло: отмечено ":"📤 Выдать отмеченные: ")+ns+"</button></div>":"")
+   +'<nav><div class="in">'+tab("in","🚚","Приходит",w.length)+tab("out","📦","Выдать",h.length)+tab("done","🗂","Выдано",0)+"</div></nav>";
+  if(S._focus){const q=document.getElementById("sk-q");if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}S._focus=false}
+}
+/* ---------- действия ---------- */
+function skTab(t){S.tab=t;S.sel={};render();window.scrollTo&&window.scrollTo(0,0)}
+function skQ(v){S.q=String(v||"").trim();S._focus=true;render()}
+function skSel(id){S.sel[id]=!S.sel[id];render()}
+function skTheme(){theme(document.documentElement.dataset.theme==="dark"?"light":"dark");render()}
+async function skRefresh(){await load();render();toast("Обновлено")}
+function selIds(st){return S.reqs.filter(r=>S.sel[r.id]&&st.indexOf(r.status)>=0).map(r=>r.id)}
+async function act(ids,action,to,note){if(S.busy)return;S.busy=true;try{const r=await api("rpc/erp_mr_store_act",{p_ids:ids,p_action:action,p_to:to||null,p_note:note||null});S.sel={};await load();skSheet(false);toast((action==="issued"?"📤 Выдано: ":"✅ На складе: ")+(r&&r.count||0))}catch(e){alert("Не получилось: "+e.message)}S.busy=false;render()}
+function skRecv(ids){skSheetOpen("recv",ids)}
+function skRecvSel(){const ids=selIds(["ordered","in_purchase"]);if(ids.length)skSheetOpen("recv",ids)}
+function skIssueAsk(ids){skSheetOpen("issue",ids)}
+function skIssueSel(){const ids=selIds(["received"]);if(ids.length)skSheetOpen("issue",ids)}
+function skSheetOpen(kind,ids){S.sheet={kind,ids};const L=S.reqs.filter(r=>ids.indexOf(r.id)>=0),who=[...new Set(L.map(r=>r.requested_by).filter(Boolean))];
+  const list='<p>'+L.slice(0,4).map(r=>E(r.material_name)+" — "+(+r.qty?F(r.qty)+" "+E(r.unit||""):"")).join("<br>")+(L.length>4?"<br>и ещё "+(L.length-4):"")+"</p>";
+  document.getElementById("sheet").innerHTML='<div class="grab"></div>'+(kind==="recv"?'<h3>Пришло на склад: '+L.length+"</h3>"+list+'<label class="fld"><span>Комментарий (номер накладной, необязательно)</span><input id="sh-n" placeholder="например, накладная № 125"></label><div class="acts" style="padding:4px 0 0"><button class="btn" onclick="skSheet(false)">Отмена</button><button class="btn pri" onclick="skDoRecv()">✅ Подтвердить</button></div>'
+   :'<h3>Выдать: '+L.length+"</h3>"+list+'<label class="fld"><span>Кому выдали</span><input id="sh-to" value="'+E(who.length===1?who[0]:"")+'" placeholder="ФИО или участок"></label>'+(who.length>1?'<div class="chips">'+who.map(w=>'<button onclick="document.getElementById(\'sh-to\').value=this.textContent">'+E(w)+"</button>").join("")+"</div>":"")+'<label class="fld"><span>Комментарий (необязательно)</span><input id="sh-n"></label><div class="acts" style="padding:4px 0 0"><button class="btn" onclick="skSheet(false)">Отмена</button><button class="btn pri" onclick="skDoIssue()">📤 Выдать</button></div>');
+  skSheet(true)}
+function skSheet(on){document.getElementById("sheet").classList.toggle("on",!!on);document.getElementById("sbg").classList.toggle("on",!!on);if(!on)S.sheet=null}
+function skDoRecv(){const s=S.sheet;if(!s)return;act(s.ids,"received",null,document.getElementById("sh-n").value.trim())}
+function skDoIssue(){const s=S.sheet;if(!s)return;const to=document.getElementById("sh-to").value.trim();if(!to){alert("Укажите, кому выдали.");return}act(s.ids,"issued",to,document.getElementById("sh-n").value.trim())}
+/* ---------- запуск ---------- */
+(function(){theme();try{const j=JSON.parse(localStorage.getItem(LS)||"{}");S.tok=j.tok||null;S.login=j.login||"";S.name=j.name||""}catch(e){}if(S.tok)start();else loginView();
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.tok&&S.loaded)load().then(r=>{if(r!==false)render()})});
+  setInterval(()=>{if(S.tok&&S.loaded&&document.visibilityState==="visible"&&!S.sheet)load().then(r=>{if(r!==false)render()})},60000)})();
+</script>
+</body>
+</html>
