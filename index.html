@@ -9001,7 +9001,7 @@ install();if(document.readyState==="loading")document.addEventListener("DOMConte
 <script>/* ld: «📜 Действия» — лента действий в производстве для начальника производства и директора */
 (function(){
 var LD={rows:[],days:3,who:"",site:"",grp:"",q:"",loading:false,err:""};
-var GRP={zad:{l:"Задания и этапы",k:["assign","unassign","brigade","stage_add","stage_del"]},rab:{l:"Начал / завершил",k:["start","unstart","post","unpost"]},adm:{l:"Допуск",k:["admit"]},mk:{l:"Кто делал",k:["makers"]},kto:{l:"КТО",k:["kto"]},br:{l:"Брак и возвраты",k:["defect","decision"]},ord:{l:"Заказы",k:["order"]},sm:{l:"Задание на смену",k:["shift"]}};
+var GRP={zad:{l:"Задания и этапы",k:["assign","unassign","brigade","stage_add","stage_del"]},rab:{l:"Начал / завершил",k:["start","unstart","post","unpost"]},adm:{l:"Допуск",k:["admit"]},mk:{l:"Кто делал",k:["makers"]},kto:{l:"КТО",k:["kto"]},br:{l:"Брак и возвраты",k:["defect","decision"]},ord:{l:"Заказы",k:["order"]},sm:{l:"Задание на смену",k:["shift"]},pf:{l:"Склад ПФ",k:["pf"]}};
 var ORD={queue:"в очереди",progress:"в работе",done:"завершён",cancelled:"отменён",shipped:"отгружен"};
 var KTO={new:"новая",dev:"в разработке",review:"на проверке",approved:"утверждена",shop:"передана в цех",cancel:"отменена"};
 var DEF={brak:"брак",otkaz:"отказ клиента",izmenenie:"изменение заказа",restavraciya:"реставрация",drugoe:"другое"};
@@ -9028,7 +9028,7 @@ function text(r){var st=r.stage||"",d=r.detail||"";switch(r.kind){
  case"kto":return"КТО: "+d.replace(/статус: (\w+)/,function(m,s){return"статус: "+(KTO[s]||s)});
  case"defect":return"записал(а) "+d.replace(/^(\w+):/,function(m,k){return(DEF[k]||k)+":"})+(st?" (этап "+q(st)+")":"");
  case"decision":return"решение по браку: "+d.replace(/^(\w+)/,function(m,k){return DEC[k]||k});
- case"shift":return"📅 "+d;
+ case"shift":return"📅 "+d;  case"pf":return"📦 "+d;
  case"order":return"заказ: "+d.split(" → ").map(function(s){return ORD[s]||s||"—"}).join(" → ");
  default:return r.kind+(d?": "+d:"")}}
 function groupOf(k){for(var g in GRP)if(GRP[g].k.indexOf(k)>=0)return g;return""}
@@ -9087,6 +9087,7 @@ async function load(){
     var b=await sbFetch("erp_shift_tasks","select=*&task_date=lt."+d+"&task_date=gte."+addDays(d,-7)+"&status=in.(planned,started,paused,finished)"+f+"&order=task_date,id");
     SZ.rows=(a||[]).concat((b||[]).map(function(r){r._old=true;return r}));
     await loadIssues();
+    try{await loadPf()}catch(e){}
   }catch(e){SZ.rows=[];SZ.err=/404|PGRST205|erp_shift_tasks/i.test(String(e&&e.message||e))?"Сменное задание ещё не включено в базе.":String(e&&e.message||e)}
   SZ.loading=false;render();
 }
@@ -9144,6 +9145,7 @@ function head(){
     (SZ.site&&ed?'<button class="btn btn-primary btn-sm" onclick="szPick()">+ Подобрать работу</button>'+(nSel?'<button class="btn btn-ghost btn-sm" onclick="szPick(true)" title="Позиции, отмеченные галочкой в Рабочем листе">+ Из отмеченных ('+nSel+")</button>":"")+'<button class="btn btn-ghost btn-sm" onclick="szAccept()" title="Начальник участка подтверждает, что принял задание на день">✅ Принять задание</button>':"")+
     (SZ.site?'<button class="btn btn-ghost btn-sm" onclick="szPrint()">🖨 Печать</button><button class="btn btn-ghost btn-sm" onclick="szBoard()" title="Табло участка на весь экран: для телевизора в цеху и 5-минутной планёрки">📺 Табло</button>':"")+
     (SZ.view==="metrics"?"":'<button class="btn btn-ghost btn-sm" onclick="szMetrics()" title="Выполнение в срок, простои, проблемы, брак по участкам">📊 Метрики</button>')+
+    (SZ.view!=="pf"?'<button class="btn btn-ghost btn-sm" onclick="szPf()" title="Полуфабрикаты между участками: передал на склад ПФ, взял в работу, запас с минимумом">📦 Склад ПФ</button>':"")+
     (SZ.site&&SZ.view!=="skills"?'<button class="btn btn-ghost btn-sm" onclick="szSkills()" title="Кто какие операции участка умеет; узкие места">🎓 Навыки</button>':"")+
     (function(){var n=(SZ.iss||[]).filter(function(i){return SZ.site?i.site===SZ.site||(i.route==="kto"&&KTO_LOGINS.indexOf(me())>=0):true}).length,od=(SZ.iss||[]).filter(overdue).length;
       return SZ.view!=="tasks"?'<button class="btn btn-ghost btn-sm" onclick="szView(\'tasks\')">← К заданию</button>':'<button class="btn btn-ghost btn-sm" onclick="szView(\'issues\')" title="Сигналы о проблемах: кто открыл, кому, сколько ждут">⚠ Проблемы'+(n?' <b style="color:'+(od?"var(--red)":"var(--amber)")+'">'+n+"</b>":"")+"</button>"})()+
@@ -9156,6 +9158,7 @@ function head(){
     "<b>4.</b> Начальник участка проверяет работу и нажимает «✔ Подтвердить»: этап завершается в Рабочем листе как обычно и попадает в журнал выработки или в расчёт бригады. Если работа не принята — «↩ Вернуть» с причиной.<br>"+
     "<b>⚠ Проблема.</b> Пауза (в кабинете или здесь) сама открывает сигнал: нет материала — начальнику участка и снабжению, вопрос по чертежу — в К.Т.О., остальное — начальнику участка. Тот, кто взялся, нажимает «Взял», потом «Решено». Если за "+escH()+" ч никто не взял — сигнал красный и виден Дархану. «Продолжил» или «Закончил» закрывают сигнал сами. Брак можно сразу записать в «Брак и возвраты».<br>"+
     "<b>📺 Табло</b> — задание участка на весь экран (паузы, в работе, не начато, готово, принято и позиции, которые горят по сроку, но не в задании), обновляется каждую минуту. <b>📊 Метрики</b> — по участкам за вчера / 7 / 30 дней: выполнение в срок, часы простоя и причины, проблемы и время ответа, брак, возвраты.<br>"+
+    "<b>📦 Склад ПФ</b> — каркасы и другие полуфабрикаты между участками. Когда этапы до склада ПФ закончены, участок-поставщик нажимает «📥 Передал на склад», участок-потребитель — «📤 Взял в работу»; видно, что сколько дней лежит и когда отгрузка. Для частых ПФ (ножки, царги, фасады) Дархан задаёт минимум и максимум запаса: если остаток ниже минимума, участку-поставщику в задании на смену появляется красный сигнал «нужно сделать».<br>"+
     "<b>🎓 Навыки</b> — кто какие операции участка умеет (🟡 учится, 🟢 умеет, ⭐ может учить). Ставит начальник участка, утверждает Дархан. Красный столбец — узкое место: операцию умеет один человек или никто. При подборе работы умеющие стоят первыми.<br>"+
     "Деньги начисляются как раньше: при проведении журнала или закрытии расчёта бригады. Незакрытые задания прошлых дней (за 7 дней) показываются вместе с сегодняшними.</div>";
 }
@@ -9163,7 +9166,7 @@ function summary(){
   var by={};sites().forEach(function(s){by[s.code]={n:0,planned:0,started:0,paused:0,finished:0,confirmed:0,acc:0,reasons:[]}});
   SZ.rows.forEach(function(t){if(t.status==="cancelled")return;var b=by[t.site]||(by[t.site]={n:0,planned:0,started:0,paused:0,finished:0,confirmed:0,acc:0,reasons:[]});b.n++;b[t.status]=(b[t.status]||0)+1;if(t.accepted_at)b.acc++;if(t.status==="paused"&&t.pause_reason)b.reasons.push(t.pause_reason)});
   var c='style="text-align:center"';
-  return'<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>Участок</th><th '+c+'>Заданий</th><th '+c+'>Принято нач. участка</th><th '+c+'>Не начато</th><th '+c+'>В работе</th><th '+c+'>Пауза</th><th '+c+'>Ждёт проверки</th><th '+c+'>Принято</th><th '+c+'>⚠ Проблемы</th></tr></thead><tbody>'+
+  return pfLowBanner("")+'<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>Участок</th><th '+c+'>Заданий</th><th '+c+'>Принято нач. участка</th><th '+c+'>Не начато</th><th '+c+'>В работе</th><th '+c+'>Пауза</th><th '+c+'>Ждёт проверки</th><th '+c+'>Принято</th><th '+c+'>⚠ Проблемы</th></tr></thead><tbody>'+
     Object.keys(by).sort().map(function(code){var b=by[code];return'<tr style="cursor:pointer" onclick="szSet(\'site\',\''+E(code)+'\')"><td><b>'+E(siteName(code))+"</b></td><td "+c+">"+(b.n||"—")+"</td><td "+c+">"+(b.n?(b.acc===b.n?'<span style="color:var(--green)">✓</span>':b.acc+" из "+b.n):"—")+"</td><td "+c+">"+(b.planned||"")+"</td><td "+c+">"+(b.started||"")+"</td><td "+c+' title="'+E(b.reasons.join("; "))+'">'+(b.paused?'<span style="color:var(--amber)">'+b.paused+"</span>"+(b.reasons.length?' <span style="font-size:11px;color:var(--text3)">'+E(b.reasons.slice(0,2).join("; "))+"</span>":""):"")+"</td><td "+c+">"+(b.finished?'<span style="color:var(--amber)">'+b.finished+"</span>":"")+"</td><td "+c+">"+(b.confirmed?'<span style="color:var(--green)">'+b.confirmed+"</span>":"")+"</td><td "+c+">"+(function(){var l=(SZ.iss||[]).filter(function(i){return i.site===code}),od=l.filter(overdue).length;return l.length?'<span style="color:'+(od?"var(--red)":"var(--amber)")+'">'+l.length+(od?" ("+od+" без ответа &gt; "+escH()+" ч)":"")+"</span>":""})()+"</td></tr>"}).join("")+
     '</tbody></table><div style="font-size:12px;color:var(--text3);margin-top:8px">Нажмите на участок, чтобы открыть его задание. <a href="#" onclick="szMetrics(1);return false">📊 Утренняя сводка за вчера</a></div>';
 }
@@ -9187,9 +9190,9 @@ function actions(t){
 }
 function table(){
   var list=SZ.rows.filter(function(t){return t.status!=="cancelled"||!t._old});
-  if(!list.length)return'<div style="padding:18px;text-align:center;color:var(--text3)">На этот день заданий нет.'+(canEdit(SZ.site)?" Нажмите «+ Подобрать работу».":"")+"</div>";
+  if(!list.length)return pfLowBanner(SZ.site)+'<div style="padding:18px;text-align:center;color:var(--text3)">На этот день заданий нет.'+(canEdit(SZ.site)?" Нажмите «+ Подобрать работу».":"")+"</div>";
   var acc=list.filter(function(t){return t.accepted_at&&!t._old}),tot=list.filter(function(t){return!t._old&&t.status!=="cancelled"}).length;
-  var top='<div style="font-size:12px;color:var(--text3);margin-bottom:6px">'+(tot?(acc.length===tot?'<span style="color:var(--green)">✓ Задание принято</span>'+(acc[0]?" · "+E(acc[0].accepted_by||"")+" "+hm(acc[0].accepted_at):""):"Принято начальником участка: "+acc.length+" из "+tot):"")+"</div>";
+  var top=pfLowBanner(SZ.site)+'<div style="font-size:12px;color:var(--text3);margin-bottom:6px">'+(tot?(acc.length===tot?'<span style="color:var(--green)">✓ Задание принято</span>'+(acc[0]?" · "+E(acc[0].accepted_by||"")+" "+hm(acc[0].accepted_at):""):"Принято начальником участка: "+acc.length+" из "+tot):"")+"</div>";
   return top+'<table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>Заказ · позиция</th><th>Этап</th><th>Исполнитель</th><th>Статус</th><th></th></tr></thead><tbody>'+
     list.map(function(t){return'<tr'+(t.status==="cancelled"?' style="opacity:.5"':"")+'><td><b>'+E(t.order_num)+"</b> · №"+(t.item_idx+1)+" "+E(t.item_name||"")+(t._old?'<div style="font-size:11px;color:var(--amber)">задание с '+dm(t.task_date)+"</div>":"")+(t.plan_note?'<div style="font-size:11px;color:var(--text3)">'+E(t.plan_note)+"</div>":"")+"</td><td>"+E(t.stage)+"</td><td>"+E(execText(t))+"</td><td>"+statusCell(t)+"</td><td>"+actions(t)+"</td></tr>"}).join("")+"</tbody></table>";
 }
@@ -9202,6 +9205,7 @@ function render(){
   else if(SZ.view==="issues")h+=issuesView();
   else if(SZ.view==="metrics")h+=metricsView();
   else if(SZ.view==="skills")h+=skillsView();
+  else if(SZ.view==="pf")h+=pfView();
   else h+=SZ.site?table():summary();
   box.innerHTML=h;
 }
@@ -9363,7 +9367,126 @@ window.szSkillApproveAll=async function(){
 window.szSkills=async function(){SZ.view="skills";SZ.pick=null;await loadSkills();render()};
 function skillTag(person,stage){if(!stage)return"";var s=skillOf(person,stage);return s&&s.level?" · "+(s.level===3?"⭐":s.level===2?"умеет":"учится"):""}
 
-window.szReload=function(){SZ.pick=null;if(SZ.view==="metrics"){loadMetrics();return}if(SZ.view==="skills"){loadSkills().then(render);return}load()};
+
+/* ---------- 📦 Склад ПФ: канбан полуфабрикатов (этап 6) ---------- */
+SZ.pf={items:[],moves:[],err:"",loaded:false};
+async function loadPf(){
+  try{var it=await sbFetch("erp_pf_items","select=*&order=name")||[];
+    var mv=await sbFetch("erp_pf_moves","select=*&cancelled_at=is.null&order=id")||[];
+    var last=await sbFetch("erp_pf_moves","select=*&order=id.desc&limit=60")||[];
+    SZ.pf={items:it,moves:mv,last:last,err:"",loaded:true}}
+  catch(e){SZ.pf={items:[],moves:[],last:[],loaded:true,err:/404|PGRST205|erp_pf_/i.test(String(e&&e.message||e))?"Склад ПФ ещё не включён в базе.":String(e&&e.message||e)}}
+}
+function pfSigned(m){return m.kind==="in"?+m.qty:m.kind==="out"?-m.qty:+m.qty}
+function pfStock(id){return(SZ.pf.moves||[]).filter(function(m){return String(m.item_id)===String(id)}).reduce(function(t,m){return t+pfSigned(m)},0)}
+function pfPosLeft(on,ix){return(SZ.pf.moves||[]).filter(function(m){return!m.item_id&&m.order_num===on&&+m.item_idx===+ix}).reduce(function(t,m){return t+pfSigned(m)},0)}
+function pfPosIn(on,ix){return(SZ.pf.moves||[]).filter(function(m){return!m.item_id&&m.kind==="in"&&m.order_num===on&&+m.item_idx===+ix})}
+function pfSiteName(c){if(!c)return"—";var s=((_pt&&_pt.sites)||[]).find(function(x){return x.code===c});return s?s.name:c}
+function pfRoute(r){
+  var t=null;try{t=_pt.ok&&typeof ptRowTech==="function"?ptRowTech(r):null}catch(e){}if(!t)return null;
+  var list=(_pt.stages||[]).filter(function(s){return s.tech===t.code}).sort(function(a,b){return(+a.seq||0)-(+b.seq||0)});
+  var i=list.findIndex(function(s){return s.site==="PF"});if(i<0)return null;
+  var before=list.slice(0,i).filter(function(s){return s.site&&s.site!=="KTO"}),after=list.slice(i+1).filter(function(s){return s.site&&s.site!=="KTO"&&s.site!=="PF"});
+  if(!before.length||!after.length)return null;
+  var op=function(s){return s.erp_operation||s.name};
+  return{tech:t.code,supplier:before[before.length-1].site,consumer:after[0].site,beforeOps:before.map(op),afterOps:after.map(op)};
+}
+function pfRows(){
+  var out={send:[],stock:[]};if(!_pt||!_pt.ok)return out;
+  allRows().forEach(function(r){
+    var rt=pfRoute(r);if(!rt)return;
+    var st=r.progress.stages||[],on=r.orderNum,ix=r.itemIdx;
+    var bef=st.filter(function(s){return rt.beforeOps.some(function(o){return sameStage(o,s.stage)})});
+    var aft=st.filter(function(s){return rt.afterOps.some(function(o){return sameStage(o,s.stage)})});
+    var left=pfPosLeft(on,ix),ins=pfPosIn(on,ix);
+    var dl=typeof pwbDaysLeft==="function"?pwbDaysLeft(r):null;
+    var base={r:r,rt:rt,left:left,dl:dl};
+    if(left>0){var first=ins[0];base.since=first&&first.at;base.age=first?Math.floor((Date.now()-new Date(first.at).getTime())/864e5):0;out.stock.push(base);return}
+    if(typeof pwbIsDone==="function"&&pwbIsDone(r))return;
+    if(ins.length)return;
+    if(bef.length&&bef.every(function(s){return s.posted})&&!aft.some(function(s){return s.started||s.posted}))out.send.push(base);
+  });
+  var byDl=function(a,b){return(a.dl==null?999:a.dl)-(b.dl==null?999:b.dl)};
+  out.send.sort(byDl);out.stock.sort(byDl);
+  if(SZ.site){out.send=out.send.filter(function(x){return x.rt.supplier===SZ.site});out.stock=out.stock.filter(function(x){return x.rt.consumer===SZ.site||x.rt.supplier===SZ.site})}
+  return out;
+}
+function pfLow(site){return(SZ.pf.items||[]).filter(function(i){return i.active&&(+i.min_qty>0)&&pfStock(i.id)<+i.min_qty&&(!site||i.supplier_site===site)})}
+function pfNeed(i){var s=pfStock(i.id),mx=+i.max_qty||+i.min_qty;return Math.max(0,mx-s)}
+function pfLowBanner(site){if(!SZ.pf||!SZ.pf.loaded||SZ.pf.err)return"";var l=pfLow(site);if(!l.length)return"";
+  return'<div style="border:1px solid var(--red);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px"><b style="color:var(--red)">📦 ПФ ниже минимума — нужно сделать:</b> '+
+    l.map(function(i){return E(i.name)+" — "+pfNeed(i)+" "+E(i.unit||"шт")+' <span style="color:var(--text3)">(есть '+pfStock(i.id)+", мин. "+i.min_qty+")</span>"}).join("; ")+
+    ' <a href="#" onclick="szPf();return false">открыть склад ПФ</a></div>'}
+function pfDays(dl){if(dl==null)return'<span style="color:var(--text3)">—</span>';var c=dl<0?"var(--red)":dl<=5?"var(--amber)":"var(--text2)";return'<span style="color:'+c+'">'+(dl<0?"просрочен "+(-dl)+" дн.":"осталось "+dl+" дн.")+"</span>"}
+function pfView(){
+  var P=SZ.pf;if(!P.loaded)return'<div style="padding:16px;color:var(--text3)">⏳ Загрузка…</div>';
+  if(P.err)return'<div style="padding:16px;color:var(--amber)">'+E(P.err)+"</div>";
+  var R=pfRows(),boss=canApprove();
+  var h='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><b>📦 Склад ПФ'+(SZ.site?" · "+E(siteName(SZ.site)):"")+"</b>"+
+    '<span style="font-size:12px;color:var(--text3)">Поставщик отмечает «📥 Передал на склад», потребитель — «📤 Взял в работу». Позиции по технологии со складом ПФ (Т1–Т5).</span></div>';
+  h+=pfLowBanner(SZ.site);
+  // 1. к передаче
+  h+='<h4 style="margin:10px 0 4px">Готово к передаче на склад ПФ <span style="font-weight:400;color:var(--text3)">('+R.send.length+")</span></h4>";
+  h+=R.send.length?'<table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>Заказ · позиция</th><th>Откуда → куда</th><th>Срок</th><th></th></tr></thead><tbody>'+
+    R.send.slice(0,80).map(function(x){var r=x.r,k=E(r.orderNum)+"|"+r.itemIdx;return"<tr><td><b>"+E(r.orderNum)+"</b> · №"+(r.itemIdx+1)+" "+E(r.item.name)+" × "+(r.item.qty||1)+"</td><td>"+E(pfSiteName(x.rt.supplier))+" → "+E(pfSiteName(x.rt.consumer))+"</td><td>"+pfDays(x.dl)+"</td><td>"+(canEdit(x.rt.supplier)?'<button class="btn btn-ghost btn-sm" onclick="szPfPos(\''+k+'\',\'in\')">📥 Передал на склад</button>':"")+"</td></tr>"}).join("")+"</tbody></table>"
+    :'<div style="font-size:12px;color:var(--text3)">Нет позиций, у которых закончены этапы до склада ПФ.</div>';
+  // 2. лежит
+  h+='<h4 style="margin:14px 0 4px">Лежит на складе ПФ <span style="font-weight:400;color:var(--text3)">('+R.stock.length+")</span></h4>";
+  h+=R.stock.length?'<table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>Заказ · позиция</th><th>Кому</th><th>На складе</th><th>Срок</th><th></th></tr></thead><tbody>'+
+    R.stock.map(function(x){var r=x.r,k=E(r.orderNum)+"|"+r.itemIdx;return"<tr><td><b>"+E(r.orderNum)+"</b> · №"+(r.itemIdx+1)+" "+E(r.item.name)+" × "+x.left+"</td><td>"+E(pfSiteName(x.rt.consumer))+"</td><td>"+(x.since?dm(locIso(x.since))+(x.age?' <span style="color:var(--text3)">'+x.age+" дн.</span>":""):"")+"</td><td>"+pfDays(x.dl)+"</td><td>"+(canEdit(x.rt.consumer)?'<button class="btn btn-ghost btn-sm" onclick="szPfPos(\''+k+'\',\'out\')">📤 Взял в работу</button>':"")+"</td></tr>"}).join("")+"</tbody></table>"
+    :'<div style="font-size:12px;color:var(--text3)">На складе ПФ сейчас нет позиций заказов.</div>';
+  // 3. запас
+  var items=(P.items||[]).filter(function(i){return(i.active||boss)&&(!SZ.site||i.supplier_site===SZ.site||i.consumer_site===SZ.site)});
+  h+='<h4 style="margin:14px 0 4px">Запас ПФ (канбан) '+(boss?'<button class="btn btn-ghost btn-sm" onclick="szPfItemEdit()">＋ ПФ в перечень</button>':"")+"</h4>";
+  h+=items.length?'<table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>ПФ</th><th>Делает → берёт</th><th style="text-align:right">Есть</th><th style="text-align:right">Мин. / макс.</th><th>Сигнал</th><th></th></tr></thead><tbody>'+
+    items.map(function(i){var s=pfStock(i.id),low=+i.min_qty>0&&s<+i.min_qty,full=+i.max_qty>0&&s>=+i.max_qty;
+      return'<tr'+(i.active?"":' style="opacity:.5"')+"><td><b>"+E(i.name)+"</b>"+(i.note?'<div style="font-size:11px;color:var(--text3)">'+E(i.note)+"</div>":"")+"</td><td>"+E(pfSiteName(i.supplier_site))+" → "+E(pfSiteName(i.consumer_site))+'</td><td style="text-align:right"><b>'+s+"</b> "+E(i.unit||"шт")+'</td><td style="text-align:right">'+(+i.min_qty||"—")+" / "+(+i.max_qty||"—")+"</td><td>"+(low?'<span style="color:var(--red)">сделать '+pfNeed(i)+"</span>":full?'<span style="color:var(--green)">запас полный</span>':"")+"</td><td style=\"white-space:nowrap\">"+
+        (i.active&&(canEdit(i.supplier_site)||canAll())?'<button class="btn btn-ghost btn-sm" onclick="szPfItemMove('+i.id+',\'in\')">＋ Передал</button>':"")+
+        (i.active&&(canEdit(i.consumer_site)||canAll())?'<button class="btn btn-ghost btn-sm" onclick="szPfItemMove('+i.id+',\'out\')">− Взял</button>':"")+
+        (boss?'<button class="btn btn-ghost btn-sm" title="Пересчитали на складе: поставить фактический остаток" onclick="szPfAdjust('+i.id+')">⚖</button><button class="btn btn-ghost btn-sm" onclick="szPfItemEdit('+i.id+')">✎</button>':"")+"</td></tr>"}).join("")+"</tbody></table>"
+    :'<div style="font-size:12px;color:var(--text3)">'+(boss?"Перечень пуст. Добавьте частые ПФ (ножки, царги, каркасы, фасады) с минимумом и максимумом запаса: когда остаток ниже минимума, участку-поставщику появится сигнал в задании на смену.":"Перечень запасных ПФ пока пуст: его ведёт начальник производства.")+"</div>";
+  // 4. движения
+  var last=(P.last||[]).filter(function(m){return!SZ.site||m.site===SZ.site}).slice(0,30);
+  if(last.length)h+='<details style="margin-top:14px"><summary style="cursor:pointer;font-size:13px">Последние движения ('+last.length+")</summary>"+'<table class="tbl" style="width:100%;font-size:12px;margin-top:6px"><tbody>'+
+    last.map(function(m){var can=!m.cancelled_at&&(boss||(m.by_login===me()&&locIso(m.at)===today()));return'<tr'+(m.cancelled_at?' style="opacity:.5;text-decoration:line-through"':"")+"><td>"+dm(locIso(m.at))+" "+hm(m.at)+"</td><td>"+(m.kind==="in"?"📥 передал":m.kind==="out"?"📤 взял":"⚖ поправка")+"</td><td>"+(m.item_id?E(m.item_name||""):"<b>"+E(m.order_num)+"</b> · №"+((+m.item_idx||0)+1)+" "+E(m.item_name||""))+" × "+m.qty+"</td><td>"+E(m.by_name||"")+"</td><td>"+(can?'<button class="btn btn-ghost btn-sm" onclick="szPfCancel('+m.id+')">Отменить</button>':m.cancelled_at?'<span style="font-size:11px">отменил '+E(m.cancelled_by||"")+"</span>":"")+"</td></tr>"}).join("")+"</tbody></table></details>";
+  return h;
+}
+async function pfInsert(body){var r=await fetch(SUPABASE_URL+"/rest/v1/erp_pf_moves",{method:"POST",headers:Object.assign({},sbHeaders,{Prefer:"return=representation","Content-Type":"application/json"}),body:JSON.stringify(body)});var t=await r.text();if(!r.ok){var m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}return JSON.parse(t||"[]")[0]}
+async function pfDone(){await loadPf();render()}
+window.szPfPos=async function(k,kind){if(SZ.busy)return;var p=k.split("|"),on=p[0],ix=+p[1];
+  var r=allRows().find(function(x){return x.orderNum===on&&+x.itemIdx===ix});if(!r)return;var rt=pfRoute(r);if(!rt)return;
+  var q=kind==="in"?(+r.item.qty||1):pfPosLeft(on,ix);if(!(q>0))return;
+  if(!confirm((kind==="in"?"Передать на склад ПФ: ":"Взять со склада ПФ в работу: ")+on+" · №"+(ix+1)+" "+r.item.name+" × "+q+"?"))return;
+  SZ.busy=true;try{await pfInsert({kind:kind,order_num:on,item_idx:ix,item_name:r.item.name,qty:q,site:kind==="in"?rt.supplier:rt.consumer})}catch(e){alert("Не удалось: "+e.message)}SZ.busy=false;await pfDone()};
+window.szPfItemMove=async function(id,kind){if(SZ.busy)return;var i=(SZ.pf.items||[]).find(function(x){return x.id===id});if(!i)return;
+  var v=prompt((kind==="in"?"Сколько передали на склад ПФ: ":"Сколько взяли со склада ПФ: ")+i.name+" ("+(i.unit||"шт")+")"+(kind==="out"?" — есть "+pfStock(id):""),"");if(v==null)return;var q=parseFloat(String(v).replace(",","."));if(!(q>0)){alert("Нужно число больше нуля.");return}
+  SZ.busy=true;try{await pfInsert({kind:kind,item_id:id,qty:q,site:kind==="in"?i.supplier_site:i.consumer_site})}catch(e){alert("Не удалось: "+e.message)}SZ.busy=false;await pfDone()};
+window.szPfAdjust=async function(id){var i=(SZ.pf.items||[]).find(function(x){return x.id===id});if(!i)return;var s=pfStock(id);
+  var v=prompt("Пересчитали на складе ПФ «"+i.name+"». Сейчас в программе: "+s+". Сколько есть на самом деле?",String(s));if(v==null)return;var n=parseFloat(String(v).replace(",","."));if(isNaN(n)||n<0){alert("Нужно число 0 или больше.");return}
+  if(n===s)return;var note=prompt("Причина поправки (необязательно):","инвентаризация");
+  try{await pfInsert({kind:"adjust",item_id:id,qty:n-s,note:note||null})}catch(e){alert("Не удалось: "+e.message)}await pfDone()};
+window.szPfCancel=async function(id){if(!confirm("Отменить это движение склада ПФ?"))return;
+  try{var r=await fetch(SUPABASE_URL+"/rest/v1/erp_pf_moves?id=eq."+id,{method:"PATCH",headers:Object.assign({},sbHeaders,{Prefer:"return=representation","Content-Type":"application/json"}),body:JSON.stringify({cancelled_at:new Date().toISOString()})});var t=await r.text();if(!r.ok){var m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}}catch(e){alert("Не удалось: "+e.message)}await pfDone()};
+window.szPfItemEdit=function(id){var i=id?(SZ.pf.items||[]).find(function(x){return x.id===id}):{name:"",unit:"шт",supplier_site:SZ.site||"",consumer_site:"",min_qty:0,max_qty:0,active:true,note:""};if(!i)return;
+  var so=function(v){return'<option value="">—</option>'+sites().map(function(s){return'<option value="'+E(s.code)+'"'+(s.code===v?" selected":"")+">"+E(s.name)+"</option>"}).join("")};
+  var ov=document.createElement("div");ov.className="modal-overlay open";ov.id="pfItemModal";ov.style.zIndex=10001;
+  ov.innerHTML='<div class="modal" style="max-width:440px"><div class="modal-header"><div class="modal-title">'+(id?"ПФ: изменить":"Новый ПФ в перечень")+'</div></div>'+
+    '<label class="label">Название</label><input id="pfi-n" value="'+E(i.name)+'" style="width:100%">'+
+    '<div style="display:flex;gap:8px"><div style="flex:1"><label class="label">Ед.</label><input id="pfi-u" value="'+E(i.unit||"шт")+'" style="width:100%"></div><div style="flex:1"><label class="label">Минимум</label><input id="pfi-min" type="number" min="0" value="'+(+i.min_qty||0)+'" style="width:100%"></div><div style="flex:1"><label class="label">Максимум</label><input id="pfi-max" type="number" min="0" value="'+(+i.max_qty||0)+'" style="width:100%"></div></div>'+
+    '<label class="label">Делает (участок-поставщик)</label><select id="pfi-s" style="width:100%">'+so(i.supplier_site)+"</select>"+
+    '<label class="label">Берёт (участок-потребитель)</label><select id="pfi-c" style="width:100%">'+so(i.consumer_site)+"</select>"+
+    '<label class="label">Примечание</label><input id="pfi-note" value="'+E(i.note||"")+'" style="width:100%">'+
+    '<label style="display:flex;gap:6px;align-items:center;margin-top:8px;font-size:13px"><input id="pfi-a" type="checkbox"'+(i.active?" checked":"")+"> используется</label>"+
+    '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn btn-ghost btn-sm" onclick="document.getElementById(\'pfItemModal\').remove()">Отмена</button><button class="btn btn-primary btn-sm" id="pfi-ok">Сохранить</button></div></div>';
+  document.body.appendChild(ov);
+  ov.querySelector("#pfi-ok").onclick=async function(){var g=function(x){return ov.querySelector(x).value};
+    var body={name:g("#pfi-n").trim(),unit:g("#pfi-u").trim()||"шт",min_qty:+g("#pfi-min")||0,max_qty:+g("#pfi-max")||0,supplier_site:g("#pfi-s")||null,consumer_site:g("#pfi-c")||null,note:g("#pfi-note").trim()||null,active:ov.querySelector("#pfi-a").checked};
+    if(!body.name){alert("Напишите название.");return}
+    try{var r=await fetch(SUPABASE_URL+"/rest/v1/erp_pf_items"+(id?"?id=eq."+id:""),{method:id?"PATCH":"POST",headers:Object.assign({},sbHeaders,{Prefer:"return=representation","Content-Type":"application/json"}),body:JSON.stringify(body)});var t=await r.text();if(!r.ok){var m=t;try{m=JSON.parse(t).message||t}catch(e){}if(/duplicate|unique/i.test(m))m="ПФ с таким названием уже есть.";throw new Error(m)}ov.remove();await pfDone()}catch(e){alert("Не удалось сохранить: "+e.message)}};
+};
+window.szPf=async function(){SZ.view="pf";SZ.pick=null;render();await loadPf();render()};
+
+window.szReload=function(){SZ.pick=null;if(SZ.view==="metrics"){loadMetrics();return}if(SZ.view==="skills"){loadSkills().then(render);return}if(SZ.view==="pf"){szPf();return}load()};
 
 /* ---------- ⚠ Проблемы ---------- */
 function issuesView(){
