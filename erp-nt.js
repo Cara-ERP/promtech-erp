@@ -164,5 +164,35 @@ setInterval(function(){
   var u=me();if(u!==NT.user){NT.user=u;NT.rows=[];NT.late=[];NT.log=[];NT.first=true;NT.tg=null;NT.tgMsg="";badge();if(u){refresh();try{if(/[?&]nt=\d+/.test(location.search)){history.replaceState(null,"",location.pathname);ntOpen()}}catch(e){}}return}
   if(u&&Date.now()-NT.at>(document.visibilityState==="visible"?60e3:180e3))refresh();
 },3000);
+/* «🔗 Приглашение в Telegram» в Персонал → Пользователи (director, hr, accountant) */
+var INV=["director","hr","accountant"];
+async function rpcb(fn,body){var r=await fetch(SUPABASE_URL+"/rest/v1/rpc/"+fn,{method:"POST",headers:Object.assign({},sbHeaders,{"Content-Type":"application/json"}),body:JSON.stringify(body||{})});var t=await r.text();if(!r.ok){var m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}return JSON.parse(t||"null")}
+var _botName="";
+async function botName(){if(_botName)return _botName;var r=await fetch(SUPABASE_URL+"/functions/v1/erp-tg",{method:"POST",headers:Object.assign({},sbHeaders,{"Content-Type":"application/json"}),body:JSON.stringify({op:"info"})});var j=await r.json().catch(function(){return{}});if(!j.ok)throw new Error(j.error==="no_key"?"бот ещё не подключён":"Telegram сейчас не отвечает");_botName=j.bot;return _botName}
+async function invDecorate(){
+  if(INV.indexOf(me())<0)return;var tb=document.getElementById("users-tbody"),rows=window._usrRows||[];if(!tb||!rows.length)return;
+  var linked={};try{var l=await q("erp_tg_links?select=login,tg_name");(l||[]).forEach(function(x){linked[String(x.login).toLowerCase()]=x.tg_name||"подключён"})}catch(e){}
+  [].forEach.call(tb.querySelectorAll("tr"),function(tr,i){var r=rows[i];if(!r||tr.querySelector(".nt-inv"))return;var td=tr.lastElementChild;if(!td)return;
+    var b=document.createElement("button");b.className="btn btn-ghost btn-sm nt-inv";b.title=linked[r.login]?"Telegram подключён: "+linked[r.login]+". Новое приглашение перепривяжет вход":"Приглашение в Telegram";
+    b.textContent=linked[r.login]?"📱✅":"🔗 TG";b.onclick=function(){ntTgInvite(r.login,r.name)};td.appendChild(b)});
+}
+window.ntTgInvite=async function(login,name){
+  var c,bot;try{c=await rpcb("erp_tg_invite",{p_login:login});bot=await botName()}catch(e){alert("Не удалось: "+e.message);return}
+  var url="https://t.me/"+encodeURIComponent(bot)+"?start="+c;
+  var first=String(name||"").split(/\s+/)[1]||String(name||"").split(/\s+/)[0]||"";
+  var txt="Здравствуйте"+(first?", "+first:"")+"! Подключите уведомления PromTech ERP в Telegram: откройте ссылку "+url+" и нажмите «Старт». Если бот не ответил «Готово», отправьте ему: /start "+c+"\nСсылка действует 24 часа и только для вас.";
+  var o=document.getElementById("nt-inv-ov");if(o)o.remove();o=document.createElement("div");o.id="nt-inv-ov";
+  o.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10050;display:flex;align-items:center;justify-content:center;padding:12px";
+  o.innerHTML='<div style="background:var(--surface,#fff);color:var(--text,#111);border-radius:12px;max-width:520px;width:100%;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.3)">'
+   +'<div style="font-weight:700;margin-bottom:6px">🔗 Приглашение в Telegram: '+E(name||login)+' <span style="font-family:monospace;color:var(--text3)">('+E(login)+')</span></div>'
+   +'<div style="font-size:12px;color:var(--text3);margin-bottom:8px">Перешлите этот текст именно этому человеку (Telegram, WhatsApp). Ссылка привязывает Telegram к входу '+E(login)+', одноразовая, 24 часа. Входить в ERP ему не нужно.</div>'
+   +'<textarea id="nt-inv-txt" readonly style="width:100%;min-height:110px;font-size:13px;padding:8px;border:1px solid var(--border,#ccc);border-radius:8px;box-sizing:border-box">'+E(txt)+'</textarea>'
+   +'<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:8px"><button class="btn btn-primary btn-sm" id="nt-inv-cp">📋 Копировать текст</button><button class="btn btn-ghost btn-sm" id="nt-inv-x">Закрыть</button></div></div>';
+  document.body.appendChild(o);
+  o.addEventListener("click",function(e){if(e.target===o)o.remove()});document.getElementById("nt-inv-x").onclick=function(){o.remove()};
+  document.getElementById("nt-inv-cp").onclick=function(){var b=this,t=document.getElementById("nt-inv-txt");var ok=function(){b.textContent="✅ Скопировано"};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t.value).then(ok,function(){t.select();try{document.execCommand("copy");ok()}catch(e){}});else{t.select();try{document.execCommand("copy");ok()}catch(e){}}};
+};
+function invHook(){if(typeof window.renderUsersTable!=="function"||window.renderUsersTable._nt)return;var o=window.renderUsersTable;window.renderUsersTable=async function(){var r=await o.apply(this,arguments);try{await invDecorate()}catch(e){}return r};window.renderUsersTable._nt=1}
+invHook();window.addEventListener("load",invHook);setTimeout(invHook,3000);
 document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible"&&me()&&Date.now()-NT.at>20e3)refresh()});
 })();
