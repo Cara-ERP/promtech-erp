@@ -62,7 +62,7 @@ function render(){
   var tab=function(v,l){return'<button class="btn btn-sm '+(NT.view===v?"btn-primary":"btn-ghost")+'" onclick="ntView(\''+v+'\')">'+l+"</button>"};
   var h='<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">'+tab("open","Ждут ответа ("+NT.rows.length+")")+tab("log","Журнал за 7 дней");
   if(adm()&&NT.view==="log")h+='<select style="font-size:12px" onchange="ntScope(this.value)"><option value="me"'+(NT.scope==="me"?" selected":"")+'>мои</option><option value="all"'+(NT.scope==="all"?" selected":"")+">все</option></select>";
-  if(window.Notification&&Notification.permission==="default")h+=btn("🔔 Сигнал на компьютер","ntAllow()");h+=NT.tg?btn("📱 Telegram: подключён"+(NT.tg.tg_name?" ("+E(NT.tg.tg_name)+")":"")+" · отключить","ntTgOff()"):btn("📱 Подключить Telegram","ntTg()");
+  if(window.Notification&&Notification.permission==="default")h+=btn("🔔 Сигнал на компьютер","ntAllow()");h+=btn("☀️ Сводка на сегодня","ntDigest()");h+=NT.tg?btn("📱 Telegram: подключён"+(NT.tg.tg_name?" ("+E(NT.tg.tg_name)+")":"")+" · отключить","ntTgOff()"):btn("📱 Подключить Telegram","ntTg()");
   h+="</div>"+(NT.tgMsg?'<div style="font-size:13px;padding:8px 10px;margin-bottom:10px;border:1px solid var(--border);border-radius:8px">'+NT.tgMsg+"</div>":"");
   if(NT.err)h+='<div style="color:var(--amber);padding:10px">'+E(NT.err)+"</div>";
   else if(NT.view==="open"){
@@ -93,6 +93,7 @@ window.ntTg=async function(){
     render();setTimeout(async function(){await tgLoad();if(NT.tg)NT.tgMsg="✅ Telegram подключён. Новые уведомления будут приходить туда.";render()},20000);
   }catch(e){if(w)w.close();alert("Не удалось: "+e.message)}
 };
+window.ntDigest=async function(){try{var t=await rpcv("erp_my_digest");NT.tgMsg='<div style="white-space:pre-wrap;line-height:1.45">'+E(t||"")+"</div>"}catch(e){NT.tgMsg=/erp_my_digest|404|PGRST/.test(e.message)?"Сводка ещё не включена в базе.":"Не удалось: "+E(e.message)}render()};
 window.ntTgOff=async function(){if(!confirm("Отключить уведомления в Telegram?"))return;try{await rpc("erp_tg_unlink");NT.tg=null;NT.tgMsg="Telegram отключён."}catch(e){alert("Не удалось: "+e.message)}render()};
 window.ntAllow=function(){try{Notification.requestPermission().then(render)}catch(e){}};
 async function rows(){if((typeof prodWbRows==="undefined"||!prodWbRows.length)&&typeof pwbLoadSheet==="function")await pwbLoadSheet()}
