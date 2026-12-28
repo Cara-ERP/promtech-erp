@@ -4,9 +4,9 @@
    Пишут только функции базы erp_kto_take / erp_kto_skip / erp_kto_release / erp_kto_drop. */
 (function(){
 var KQ={loaded:false,loading:false,err:"",notable:false,can:false,wb:[],lines:[],calcs:[],sel:new Set(),open:{},busy:false,msg:"",
-  f:{days:"14",std:"all",q:"",showTaken:false,kinds:{vit:1,kom:1,shk:1,kon:1,kuh:1,oth:1}}};
+  f:{days:"14",std:"all",q:"",showTaken:false,kinds:{vit:1,kom:1,shk:1,kon:1,kuh:1,kro:1,oth:1}}};
 window.KQ=KQ;
-var KINDS=[["vit","Витрины",/витрин/i],["kom","Комоды",/комод/i],["shk","Шкафы",/шкаф|гардероб|гордероб|пенал/i],["kon","Консоли",/консол/i],["kuh","Кухни",/кухн/i],["oth","Другая корпусная",null]];
+var KINDS=[["vit","Витрины",/витрин/i],["kom","Комоды",/комод/i],["shk","Шкафы",/шкаф|гардероб|гордероб|пенал/i],["kon","Консоли",/консол/i],["kuh","Кухни",/кухн/i],["kro","Кровати",/кроват/i],["oth","Другая корпусная",null]];
 var NONSTD=/по\s*дизайн|по\s*образц|по\s*фото|по\s*эскиз|по\s*чертеж|нестанд|индивидуал|по\s*размер/i;
 function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function iso(v){if(!v)return"";var s=String(v);var m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[0];m=s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/);if(m){var y=m[3].length===2?"20"+m[3]:m[3];return y+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0")}return""}
@@ -18,7 +18,7 @@ function key(o,i){return o+"|"+i}
 async function get(p){var r=await fetch(SUPABASE_URL+"/rest/v1/"+p,{headers:sbHeaders});var t=await r.text();if(!r.ok){var x=t,code="";try{var j=JSON.parse(t);x=j.message||t;code=j.code||""}catch(e){}if(r.status===404||code==="PGRST205"||code==="42P01"){var er=new Error("__notable__");throw er}throw new Error(x)}return JSON.parse(t||"[]")}
 async function getAll(p){var out=[],off=0;for(;;){var part=await get(p+(p.indexOf("?")<0?"?":"&")+"limit=1000&offset="+off);out=out.concat(part||[]);if(!part||part.length<1000)break;off+=1000}return out}
 async function rpc(fn,b){var r=await fetch(SUPABASE_URL+"/rest/v1/rpc/"+fn,{method:"POST",headers:Object.assign({},sbHeaders,{"Content-Type":"application/json"}),body:JSON.stringify(b||{})});var t=await r.text();if(!r.ok){var x=t;try{x=JSON.parse(t).message||t}catch(e){}throw new Error(x)}return JSON.parse(t||"null")}
-function kindOf(it){var n=String(it&&it.name||""),c=String(it&&it.category||"");if(/реставрац/i.test(n)||/реставрац|услуг/i.test(c))return"";if(it&&it.attributes&&it.attributes._rest_of)return"";for(var i=0;i<KINDS.length-1;i++)if(KINDS[i][2].test(n))return KINDS[i][0];if(/корпус/i.test(c))return"oth";return""}
+function kindOf(it){var n=String(it&&it.name||""),c=String(it&&it.category||"");if(/реставрац/i.test(n)||/реставрац|услуг/i.test(c))return"";if(it&&it.attributes&&it.attributes._rest_of)return"";for(var i=0;i<KINDS.length-1;i++)if(KINDS[i][2].test(n))return KINDS[i][0];if(/корпус/i.test(c))return"oth";if(/^кроват/i.test(c))return"kro";return""}
 function isNonStd(it){return NONSTD.test(String(it.name||""))||/с установкой/i.test(String(it.category||""))}
 function ordIdx(){var m=new Map();(typeof ordersData!=="undefined"&&ordersData||[]).forEach(function(o){if(o&&o.num&&!m.has(o.num))m.set(o.num,o)});return m}
 function struck(it){try{return typeof ozStruck==="function"&&ozStruck(it)}catch(e){return false}}
@@ -93,13 +93,13 @@ function renderQueue(box){var all=rows(),list=all.filter(passF),f=KQ.f,free=all.
   box.innerHTML=h}
 function renderCalcs(box){var lm={},oi=ordIdx();KQ.lines.forEach(function(l){if(l.calc_id){(lm[l.calc_id]=lm[l.calc_id]||[]).push(l)}});
   var ST={draft:"Черновик",ready:"Готов",sent:"Отдан в цех",accepted:"Цех принял",cancel:"Отменён"};
-  var h='<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><span style="font-size:13px;color:var(--text3)">Просчёты КТО: позиции из разных заказов в одном просчёте. Раскройте просчёт и нажмите «📐 Открыть просчёт»: фасады, детали и стёкла по каждой позиции.</span><span style="flex:1"></span><button class="btn btn-ghost btn-sm" onclick="kqRefresh()">↻ Обновить</button></div>';
+  var h='<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><span style="font-size:13px;color:var(--text3)">Просчёты КТО: позиции из разных заказов в одном просчёте. Раскройте просчёт и нажмите «📐 Открыть просчёт»: фасады, детали и стёкла по каждой позиции, печать и передача цеху.</span><span style="flex:1"></span><button class="btn btn-ghost btn-sm" onclick="kqRefresh()">↻ Обновить</button></div>';
   if(KQ.msg)h+='<div id="kq-msg" style="margin-bottom:8px;font-size:13px">'+KQ.msg+"</div>";
   if(!KQ.calcs.length){box.innerHTML=h+'<div class="card" style="padding:18px;color:var(--text3)">Просчётов пока нет. Отметьте позиции в «📥 Очередь КТО» и нажмите «🧮 Взять в новый просчёт».</div>';return}
-  h+='<div class="card" style="padding:0;overflow:auto"><table class="data-table" id="kq-calcs"><thead><tr><th>№</th><th>Дата</th><th>Конструктор</th><th>Позиций</th><th>Заказы</th><th>Статус</th></tr></thead><tbody>'+
+  h+='<div class="card" style="padding:0;overflow:auto"><table class="data-table" id="kq-calcs"><thead><tr><th>№</th><th>Дата</th><th>Конструктор</th><th>Позиций</th><th>Заказы</th><th>Статус</th><th>Цех</th></tr></thead><tbody>'+
     KQ.calcs.map(function(c){var ls=(lm[c.id]||[]).slice().sort(function(a,b){return String(a.order_num).localeCompare(String(b.order_num))||a.item_idx-b.item_idx});var ords=[];ls.forEach(function(l){if(ords.indexOf(l.order_num)<0)ords.push(l.order_num)});var op=!!KQ.open[c.id];
-      var r='<tr style="cursor:pointer" data-calc="'+c.id+'" onclick="kqToggle('+c.id+')"><td><b>'+(op?"▾ ":"▸ ")+E(c.num)+"</b></td><td>"+dmy(almatyIso(c.created_at))+"</td><td>"+E(c.designer||"")+"</td><td>"+ls.length+'</td><td style="font-size:12px">'+E(ords.join(", "))+'</td><td><span class="badge '+(c.status==="draft"?"badge-amber":"badge-green")+'">'+E(ST[c.status]||c.status)+"</span></td></tr>";
-      if(op){var dr=c.status==="draft"&&KQ.can;r+='<tr class="kq-det" data-calc-det="'+c.id+'"><td colspan="6" style="background:var(--bg3)"><table class="data-table" style="margin:4px 0"><thead><tr><th>Заказ</th><th>Поз.</th><th>Изделие</th><th>Кол-во</th><th>Срок</th>'+(dr?"<th></th>":"")+"</tr></thead><tbody>"+
+      var r='<tr style="cursor:pointer" data-calc="'+c.id+'" onclick="kqToggle('+c.id+')"><td><b>'+(op?"▾ ":"▸ ")+E(c.num)+"</b></td><td>"+dmy(almatyIso(c.created_at))+"</td><td>"+E(c.designer||"")+"</td><td>"+ls.length+'</td><td style="font-size:12px">'+E(ords.join(", "))+'</td><td><span class="badge '+(c.status==="draft"?"badge-amber":"badge-green")+'">'+E(ST[c.status]||c.status)+"</span></td><td style=\"font-size:12px\">"+E(c.workshop?((window.KTO_SHOPS||[]).filter(function(x){return x.login===c.workshop}).map(function(x){return x.name})[0]||c.workshop):"")+"</td></tr>";
+      if(op){var dr=c.status==="draft"&&KQ.can;r+='<tr class="kq-det" data-calc-det="'+c.id+'"><td colspan="7" style="background:var(--bg3)"><table class="data-table" style="margin:4px 0"><thead><tr><th>Заказ</th><th>Поз.</th><th>Изделие</th><th>Кол-во</th><th>Срок</th>'+(dr?"<th></th>":"")+"</tr></thead><tbody>"+
         ls.map(function(l){var o=oi.get(l.order_num),it=o&&(o.items||[])[l.item_idx];return"<tr><td>"+E(l.order_num)+'<div style="font-size:11px;color:var(--text3)">'+E(o?(o.salonClientName||o.customer||""):"")+"</div></td><td>"+(l.item_idx+1)+"</td><td>"+E(it&&it.name||l.item_name||"")+"</td><td>"+E(it?it.qty||1:l.qty||"")+"</td><td>"+dmy(o?shipIso(o):"")+"</td>"+(dr?'<td><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();kqRelease(['+l.id+'])" title="Убрать из просчёта, позиция вернётся в очередь">↩ в очередь</button></td>':"")+"</tr>"}).join("")+"</tbody></table>"+
         '<button class="btn btn-primary btn-sm" style="margin:4px 0" onclick="event.stopPropagation();kpOpen('+c.id+')">📐 Открыть просчёт: фасады, детали, стёкла</button>'+'<div style="font-size:12px;color:var(--text3);margin:4px 0">Взял: '+E(c.created_by||"")+" · "+dmy(almatyIso(c.created_at))+(c.note?" · "+E(c.note):"")+"</div>"+
         (dr?'<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();kqDrop('+c.id+')">✕ Отменить просчёт (позиции вернутся в очередь)</button>':"")+"</td></tr>"}
@@ -155,12 +155,13 @@ function canEdit(){var c=calc();return!!(KQ.can&&c&&c.status==="draft")}
 function newLine(x){var sp=specOf(x.code);if(sp)return{code:x.code,src:sp.status==="checked"?"spec":sp.status==="table"?"table":"draft",parts:clone(sp.parts||[])};return{code:x.code,src:"manual",parts:[]}}
 function ensure(){KP.data=KP.data||{v:1,lines:{}};KP.data.lines=KP.data.lines||{};lines().forEach(function(x){if(!KP.data.lines[x.key])KP.data.lines[x.key]=newLine(x)})}
 function nonstd(x){var d=dimsOf(x.name),c=catOf(x.code),cd=c&&c.dims;return!!(d&&cd&&(d.w!==cd.w||d.d!==cd.d||d.h!==cd.h))||/нестанд|по\s*эскиз|по\s*дизайн|по\s*образц|по\s*фото|по\s*размер/i.test(x.name)}
-window.kpOpen=async function(id){KP.id=id;KP.msg="";KP.ready=false;TP.view="kp";tpRender();
+async function prep(id){KP.id=id;KP.ready=false;
   try{if(typeof erpSection==="function"&&(typeof fdPartPieces!=="function"||fdPartPieces.__erpStub))await erpSection("proizvodstvo")}catch(e){}
   try{if(typeof fdLoad==="function")await fdLoad()}catch(e){}
   try{if((typeof catalogData==="undefined"||!catalogData.length)&&typeof loadCatalogFromDB==="function")await loadCatalogFromDB()}catch(e){}
   try{if(typeof _fd!=="undefined")_fd._cat=null}catch(e){}
-  var c=calc();KP.data=clone(c&&c.data&&c.data.lines?c.data:{v:1,lines:{}});KP.seen=c?(c.updated_at||c.created_at):null;KP.dirty=false;ensure();KP.ready=true;if(TP.view==="kp")tpRender()};
+  var c=calc();KP.data=clone(c&&c.data&&c.data.lines?c.data:{v:1,lines:{}});KP.seen=c?(c.updated_at||c.created_at):null;KP.dirty=false;ensure();KP.ready=true}
+window.kpOpen=async function(id){KP.msg="";KP.id=id;KP.ready=false;TP.view="kp";tpRender();await prep(id);if(TP.view==="kp")tpRender()};
 function L(k){return KP.data.lines[k]}
 function upd(){KP.dirty=true;kpRender(document.getElementById("tp-body"))}
 window.kpSetP=function(k,i,f,v){var p=L(k).parts[i];if(!p)return;if(["x","y","qty","plank","frame","fillThk","shoulder"].indexOf(f)>=0)v=v===""?"":+v;if(f==="formula")v=!!v;p[f]=v;if(f==="fill")p.fillThk=v==="glass"?4:8;L(k).src=L(k).src==="manual"?"manual":"edited";upd()};
@@ -195,6 +196,7 @@ function partHtml(x,k,p,i,ed){var D=ed?"":" disabled";var head='<div style="disp
     ((p.extras||[]).length?'<table class="data-table" style="margin-top:6px"><thead><tr><th>Доп. деталь</th><th>Материал</th><th>Толщина</th><th>Длина</th><th>Ширина</th><th>Шт</th><th></th></tr></thead><tbody>'+ex+"</tbody></table>":"")+
     (ed?'<button class="btn btn-ghost btn-sm" style="margin-top:4px" onclick="kpAddExtra(\''+E(k)+"',"+i+')">＋ доп. деталь</button>':"")+
     (pcs.length?'<div style="font-size:11px;color:var(--text3);margin-top:4px">На 1 изделие: '+pcs.map(function(c){return E(c.name)+" "+(c.bad?'<span style="color:var(--red)">нет размера</span>':c.len+"×"+c.wid)+" × "+c.qty}).join(" · ")+"</div>":"")+"</div>"}
+var ST3={draft:"Черновик",ready:"Готов",sent:"Отдан в цех",accepted:"Цех принял",cancel:"Отменён"};
 var SRC={spec:"по спецификации (проверено)",draft:"по спецификации (черновик)",table:"по черновику из таблицы",edited:"по спецификации, поправлено",manual:"вручную"};
 function lineHtml(x,ed){var d=L(x.key),sp=specOf(x.code),ns=nonstd(x);
   return'<div class="card kp-line" data-key="'+E(x.key)+'" style="padding:10px 12px;margin-bottom:10px">'+
@@ -223,13 +225,14 @@ function kpRender(box){if(!box)return;var c=calc();
   if(!KP.ready){box.innerHTML='<div style="padding:24px;color:var(--text3)">Загрузка спецификаций…</div>';return}
   ensure();var ls=lines(),ed=canEdit();
   var h='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><button class="btn btn-ghost btn-sm" onclick="kpBack()">← К просчётам</button>'+
-    '<b style="font-size:15px">📐 Просчёт '+E(c.num)+"</b><span style=\"font-size:12px;color:var(--text3)\">"+E(c.designer||"")+" · позиций "+ls.length+'</span><span class="badge '+(c.status==="draft"?"badge-amber":"badge-green")+'">'+(c.status==="draft"?"Черновик":c.status==="ready"?"Готов":E(c.status))+"</span>"+
+    '<b style="font-size:15px">📐 Просчёт '+E(c.num)+"</b><span style=\"font-size:12px;color:var(--text3)\">"+E(c.designer||"")+" · позиций "+ls.length+'</span><span class="badge '+(c.status==="draft"?"badge-amber":"badge-green")+'">'+E(ST3[c.status]||c.status)+"</span>"+
     (KP.dirty?'<span style="font-size:12px;color:var(--amber,#b7791f)">есть несохранённые изменения</span>':"")+'<span style="flex:1"></span>'+
     (ed?'<button class="btn btn-ghost btn-sm" id="kp-save" onclick="kpSave()"'+(KP.busy?" disabled":"")+'>💾 Сохранить</button><button class="btn btn-primary btn-sm" id="kp-ready" onclick="kpReady()"'+(KP.busy?" disabled":"")+'>✔ Просчёт готов</button>':"")+
-    (KQ.can&&c.status==="ready"?'<button class="btn btn-ghost btn-sm" id="kp-draft" onclick="kpDraft()"'+(KP.busy?" disabled":"")+'>↩ В черновик (поправить)</button>':"")+"</div>";
+    (KQ.can&&c.status==="ready"?'<button class="btn btn-ghost btn-sm" id="kp-draft" onclick="kpDraft()"'+(KP.busy?" disabled":"")+'>↩ В черновик (поправить)</button>':"")+
+    '<button class="btn btn-ghost btn-sm" id="kp-print" onclick="kpPrint()">🖨 Печать</button>'+"</div>"+shopBar(c);
   if(KP.msg)h+='<div id="kp-msg" style="margin-bottom:8px;font-size:13px">'+KP.msg+"</div>";
   if(!KQ.can)h+='<div style="font-size:12px;color:var(--text3);margin-bottom:8px">Править просчёт может КТО, директор, гл. бухгалтер и начальник производства.</div>';
-  else if(c.status!=="draft")h+='<div style="font-size:12px;color:var(--text3);margin-bottom:8px">Просчёт готов, правка закрыта. Чтобы поправить, нажмите «↩ В черновик».</div>';
+  else if(c.status==="ready")h+='<div style="font-size:12px;color:var(--text3);margin-bottom:8px">Просчёт готов, правка закрыта. Чтобы поправить, нажмите «↩ В черновик».</div>';
   h+=ls.map(function(x){return lineHtml(x,ed)}).join("")+sumHtml(summary(ls));box.innerHTML=h}
 window.kpRender=kpRender;
 function say(t,ok){KP.msg='<span style="color:'+(ok?"var(--green,#2f855a)":"var(--red)")+'">'+E(t)+"</span>"}
@@ -241,4 +244,53 @@ window.kpSave=function(){return save(null,true)};
 window.kpReady=function(){var s=summary(lines());if(s.issues.length&&!confirm("Есть детали без размера или толщины:\n"+s.issues.slice(0,8).join("\n")+"\n\nВсё равно отметить «готов»?"))return;return save("ready",true)};
 window.kpDraft=function(){return save("draft",false)};
 window.kpBack=function(){if(KP.dirty&&!confirm("Есть несохранённые изменения. Выйти без сохранения?"))return;KP.dirty=false;KQ.open[KP.id]=true;kqShow("kc")};
+
+/* этап 3: печать листа и задание цеху */
+var SHOPS=[{login:"aska",name:"Цех Аскара (Абдрахманов Аскар)"},{login:"alimov",name:"Цех Алимова Шынгыса"}];window.KTO_SHOPS=SHOPS;
+function shopName(l){var s=SHOPS.filter(function(x){return x.login===l})[0];return s?s.name:(l||"")}
+function dmy(ts){if(!ts)return"";var d=new Date(new Date(ts).getTime()+5*3600e3).toISOString();return d.slice(8,10)+"."+d.slice(5,7)+"."+d.slice(0,4)+" "+d.slice(11,16)}
+function shopBar(c){var h="";
+  if(c.status==="sent"||c.status==="accepted")h+='<div id="kp-shop" style="margin:-4px 0 10px;padding:8px 10px;border-radius:8px;background:var(--bg3);font-size:13px">🏭 Отдан: <b>'+E(shopName(c.workshop))+"</b> · "+E(c.sent_by||"")+" "+dmy(c.sent_at)+(c.status==="accepted"?' · <span style="color:var(--green,#2f855a)">✅ принял '+E(c.accepted_by||"")+" "+dmy(c.accepted_at)+"</span>":' · <span style="color:var(--amber,#b7791f)">ждёт, когда цех примет</span>')+
+    (KQ.can&&c.status==="sent"?' <button class="btn btn-ghost btn-sm" id="kp-unsend" onclick="kpUnsend()">↩ Забрать из цеха</button>':"")+"</div>";
+  else if(c.status==="ready"&&KQ.can)h+='<div id="kp-shop" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:-4px 0 10px;padding:8px 10px;border-radius:8px;background:var(--bg3);font-size:13px">🏭 Отдать задание: <select id="kp-shop-to" style="font-size:13px">'+SHOPS.map(function(s){return'<option value="'+s.login+'">'+E(s.name)+"</option>"}).join("")+'</select><input id="kp-shop-note" placeholder="Комментарий цеху (необязательно)" style="width:240px;font-size:13px"><button class="btn btn-primary btn-sm" id="kp-send" onclick="kpSend()"'+(KP.busy?" disabled":"")+'>🏭 Отдать в цех</button><span style="font-size:12px;color:var(--text3)">цеху придёт уведомление (и в Telegram, если подключён)</span></div>';
+  return h}
+function sheetHtml(c){var ls=lines(),s=summary(ls);var st='style="border:1px solid #999;padding:3px 6px;font-size:12px"';
+  function tb(head,rows){return'<table style="border-collapse:collapse;width:100%;margin:4px 0 10px"><tr>'+head.map(function(x){return"<th "+st+">"+x+"</th>"}).join("")+"</tr>"+rows.map(function(r){return"<tr>"+r.map(function(x){return"<td "+st+">"+x+"</td>"}).join("")+"</tr>"}).join("")+"</table>"}
+  var h='<h2 style="margin:0 0 4px;font-size:18px">Задание КТО '+E(c.num)+"</h2>"+'<div style="font-size:12px;margin-bottom:8px">Конструктор: '+E(c.designer||"")+" · составлено "+dmy(c.created_at)+(c.workshop?" · цех: <b>"+E(shopName(c.workshop))+"</b>":"")+" · статус: "+E(ST3[c.status]||c.status)+(c.status==="draft"?" <b>(ЧЕРНОВИК — не для цеха)</b>":"")+"</div>";
+  if(c.data&&c.data.note)h+='<div style="font-size:12px;margin-bottom:6px">Комментарий: '+E(c.data.note)+"</div>";
+  h+='<div style="font-weight:600;font-size:13px">Позиции</div>'+tb(["Заказ","Клиент","Поз.","Изделие","Шт","Срок"],ls.map(function(x){var o=x.o||{};var sh=o.deliveryDate||o.date||"";return[E(x.l.order_num),E(o.salonClientName||o.customer||""),String(x.l.item_idx+1),E(x.name),String(x.qty),E(sh)]}));
+  h+='<div style="font-weight:600;font-size:13px">Фасады</div>'+(s.fac.length?tb(["Заказ","Изделие","Фасад","X × Y","Шт","Заполнение"],s.fac.map(function(f){return[E(f.tag),E(f.name),E(f.part),f.x+" × "+f.y,String(f.qty),E(f.fill)]})):"<div>нет</div>");
+  var pr=[];Object.keys(s.planks).sort().forEach(function(g){var G=s.planks[g];Object.keys(G.rows).map(Number).sort(function(a,b){return b-a}).forEach(function(len){var r=G.rows[len];pr.push([E(G.thk),String(G.wid),String(len),String(r.qty),E(Object.keys(r.src).join(", "))])})});
+  h+='<div style="font-weight:600;font-size:13px">Детали: планки МДФ</div>'+(pr.length?tb(["МДФ, мм","Ширина","Длина","Шт","Заказы"],pr):"<div>нет</div>");
+  ["mdf","glass"].forEach(function(m){var rr=[];Object.keys(s.sheets).filter(function(g){return s.sheets[g].mat===m}).sort().forEach(function(g){var S=s.sheets[g];Object.keys(S.rows).sort().forEach(function(kk){var r=S.rows[kk];rr.push([E(S.thk)+" мм",r.a+" × "+r.b,String(r.qty),E(Object.keys(r.src).join(", "))])})});
+    h+='<div style="font-weight:600;font-size:13px">'+(m==="mdf"?"Детали: филёнки и детали МДФ":"Стёкла")+"</div>"+(rr.length?tb(["Толщина","Размер","Шт","Заказы"],rr):"<div>нет</div>")});
+  if(s.issues.length)h+='<div style="font-size:12px;color:#b00">⚠ '+s.issues.map(E).join("<br>⚠ ")+"</div>";
+  h+='<div style="margin-top:18px;font-size:13px;display:flex;gap:40px"><div>Выдал (КТО): ____________________</div><div>Принял (цех): ____________________</div></div>';
+  return h}
+window.kpSheetHtml=function(){var c=calc();return c?sheetHtml(c):""};
+function printNow(c){var w=window.open("","_blank");if(!w){alert("Браузер не дал открыть окно печати. Разрешите всплывающие окна для сайта.");return}
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>'+E(c.num)+'</title><style>body{font-family:Arial,sans-serif;margin:14mm}@page{size:A4;margin:10mm}th{background:#eee}</style></head><body>'+sheetHtml(c)+"</body></html>");w.document.close();try{w.focus();w.print()}catch(e){}}
+window.kpPrint=function(){var c=calc();if(!c)return;if(KP.dirty&&!confirm("Есть несохранённые изменения. Печатать то, что на экране?"))return;printNow(c)};
+window.kpSend=async function(){var c=calc();if(!c||KP.busy)return;var to=(document.getElementById("kp-shop-to")||{}).value,note=((document.getElementById("kp-shop-note")||{}).value||"").trim();
+  if(!confirm("Отдать задание "+c.num+" — "+shopName(to)+"? Цеху придёт уведомление."))return;KP.busy=true;
+  try{var r=await rpc("erp_kto_send",{p_calc:c.id,p_to:to,p_note:note||null});say("Задание "+r.num+" отдано: "+shopName(to)+". Уведомление отправлено.",true)}catch(e){say(e.message||String(e),false)}
+  KP.busy=false;await kqLoad(true);if(TP.view==="kp")tpRender()};
+window.kpUnsend=async function(){var c=calc();if(!c||KP.busy)return;if(!confirm("Забрать задание "+c.num+" из цеха? Оно снова станет «Готов», уведомление цеху закроется."))return;KP.busy=true;
+  try{var r=await rpc("erp_kto_unsend",{p_calc:c.id});say("Задание "+r.num+" забрано из цеха.",true)}catch(e){say(e.message||String(e),false)}
+  KP.busy=false;await kqLoad(true);if(TP.view==="kp")tpRender()};
+/* окно задания для цеха (из 📬 или по ссылке): смотреть, печатать, «✅ Принял» */
+function me(){return String(window._currentUser||"").toLowerCase()}
+function ensureModal(){var m=document.getElementById("kqTaskModal");if(m)return m;m=document.createElement("div");m.className="modal-overlay";m.id="kqTaskModal";
+  m.innerHTML='<div class="modal" style="max-width:980px;width:96vw"><div class="modal-header"><div class="modal-title" id="kqt-title">🧮 Задание КТО</div><button class="modal-close" onclick="closeModal(\'kqTaskModal\')">✕</button></div><div class="modal-body" id="kqt-body" style="max-height:calc(100vh - 140px);overflow:auto"></div></div>';document.body.appendChild(m);return m}
+function taskRender(){var b=document.getElementById("kqt-body");if(!b)return;var c=calc();if(!c){b.innerHTML='<div style="padding:12px">Задание не найдено или отменено.</div>';return}
+  document.getElementById("kqt-title").textContent="🧮 Задание КТО "+c.num;
+  var mine=me()===String(c.workshop||"").toLowerCase()||["director","accountant","darhan"].indexOf(me())>=0;
+  var bar='<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">'+(c.status==="sent"&&mine?'<button class="btn btn-primary btn-sm" id="kqt-accept" onclick="kqTaskAccept()">✅ Принял задание</button>':"")+(c.status==="accepted"?'<span style="color:var(--green,#2f855a);font-size:13px">✅ Принял '+E(c.accepted_by||"")+" "+dmy(c.accepted_at)+"</span>":"")+'<button class="btn btn-ghost btn-sm" onclick="kqTaskPrint()">🖨 Печать</button></div>';
+  b.innerHTML=(KP.msg?'<div id="kqt-msg" style="margin-bottom:8px;font-size:13px">'+KP.msg+"</div>":"")+bar+'<div id="kqt-sheet">'+sheetHtml(c)+"</div>"}
+window.kqTaskOpen=async function(id){KP.msg="";var m=ensureModal();document.getElementById("kqt-body").innerHTML='<div style="padding:16px;color:var(--text3)">Загрузка…</div>';if(typeof openModal==="function")openModal("kqTaskModal");else m.classList.add("open");
+  try{await kqLoad(true)}catch(e){}await prep(id);taskRender()};
+window.kqTaskPrint=function(){var c=calc();if(c)printNow(c)};
+window.kqTaskAccept=async function(){var c=calc();if(!c||KP.busy)return;KP.busy=true;
+  try{var r=await rpc("erp_kto_accept",{p_calc:c.id});say("Задание "+r.num+" принято. КТО получил уведомление.",true)}catch(e){say(e.message||String(e),false)}
+  KP.busy=false;await kqLoad(true);taskRender();try{if(typeof ntRefresh==="function")ntRefresh()}catch(e){}};
 })();

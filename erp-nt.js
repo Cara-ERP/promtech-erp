@@ -2,7 +2,7 @@
 (function(){
 var NT={user:"",rows:[],late:[],log:[],view:"open",scope:"me",at:0,busy:false,err:"",first:true,tg:null,tgMsg:""};
 var ADM=["director","darhan","accountant"];
-var KI={confirm:"✅",issue:"⚠",arrive:"📥",defect:"🧩",mreq:"🛒"};
+var KI={confirm:"✅",issue:"⚠",arrive:"📥",defect:"🧩",mreq:"🛒",kto:"🧮"};
 function me(){return String(window._currentUser||"").toLowerCase()}
 function adm(){return ADM.indexOf(me())>=0}
 function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -51,7 +51,7 @@ function card(n,done,who){
   if(!done){
     if(n.kind==="confirm")a=btn("✔ Подтвердить","ntAct("+n.id+",'confirm')",1)+btn("↩ Вернуть","ntAct("+n.id+",'return')");
     else if(n.kind==="issue")a=btn("✋ Беру","ntAct("+n.id+",'take')",1)+btn("✔ Решено","ntAct("+n.id+",'resolve')");
-    else if(n.kind==="arrive")a=btn("👤 Дать задание","ntAct("+n.id+",'assign')",1);else if(n.kind==="mreq")a=btn("🛒 Открыть заявку","mrqFromNt("+n.ref_id+")",1);
+    else if(n.kind==="arrive")a=btn("👤 Дать задание","ntAct("+n.id+",'assign')",1);else if(n.kind==="mreq")a=btn("🛒 Открыть заявку","mrqFromNt("+n.ref_id+")",1);else if(n.kind==="kto")a=btn("🧮 Открыть задание","kqTaskOpen("+n.ref_id+")",1);
     a+=(n.order_num?btn("Открыть","ntAct("+n.id+",'open')"):"")+btn("Скрыть","ntAct("+n.id+",'hide')");
   }
   var st=done?'<div style="font-size:12px;color:var(--green);margin-top:4px">✔ '+E(n.answer||"")+(n.done_by?" · "+E(n.done_by):"")+" · "+tm(n.done_at)+"</div>":"";
