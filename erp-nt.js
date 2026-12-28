@@ -1,6 +1,6 @@
 /* nt: «📬 Уведомления» — журнал уведомлений (начальники участков, снабжение, К.Т.О., Дархан) и ответ в одно нажатие */
 (function(){
-var NT={user:"",rows:[],late:[],log:[],view:"open",scope:"me",at:0,busy:false,err:"",first:true};
+var NT={user:"",rows:[],late:[],log:[],view:"open",scope:"me",at:0,busy:false,err:"",first:true,tg:null,tgMsg:""};
 var ADM=["director","darhan","accountant"];
 var KI={confirm:"✅",issue:"⚠",arrive:"📥",defect:"🧩",mreq:"🛒"};
 function me(){return String(window._currentUser||"").toLowerCase()}
@@ -62,8 +62,8 @@ function render(){
   var tab=function(v,l){return'<button class="btn btn-sm '+(NT.view===v?"btn-primary":"btn-ghost")+'" onclick="ntView(\''+v+'\')">'+l+"</button>"};
   var h='<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">'+tab("open","Ждут ответа ("+NT.rows.length+")")+tab("log","Журнал за 7 дней");
   if(adm()&&NT.view==="log")h+='<select style="font-size:12px" onchange="ntScope(this.value)"><option value="me"'+(NT.scope==="me"?" selected":"")+'>мои</option><option value="all"'+(NT.scope==="all"?" selected":"")+">все</option></select>";
-  if(window.Notification&&Notification.permission==="default")h+=btn("🔔 Сигнал на компьютер","ntAllow()");
-  h+="</div>";
+  if(window.Notification&&Notification.permission==="default")h+=btn("🔔 Сигнал на компьютер","ntAllow()");h+=NT.tg?btn("📱 Telegram: подключён"+(NT.tg.tg_name?" ("+E(NT.tg.tg_name)+")":"")+" · отключить","ntTgOff()"):btn("📱 Подключить Telegram","ntTg()");
+  h+="</div>"+(NT.tgMsg?'<div style="font-size:13px;padding:8px 10px;margin-bottom:10px;border:1px solid var(--border);border-radius:8px">'+NT.tgMsg+"</div>":"");
   if(NT.err)h+='<div style="color:var(--amber);padding:10px">'+E(NT.err)+"</div>";
   else if(NT.view==="open"){
     if(NT.late.length)h+='<div style="color:var(--red);font-weight:600;margin:4px 0 6px">⏰ Без ответа больше 2 часов ('+NT.late.length+")</div>"+NT.late.map(function(n){return card(n,false,true)}).join("");
@@ -75,9 +75,25 @@ async function loadLog(){
   var f=NT.scope==="all"&&adm()?"":"&to_login=eq."+encodeURIComponent(me());
   try{NT.log=await q("erp_notify?select=*"+f+"&at=gte."+new Date(Date.now()-7*864e5).toISOString()+"&order=at.desc&limit=300")}catch(e){NT.log=[]}
 }
-window.ntOpen=async function(){shell();showModal("ntModal");render();await refresh();if(NT.view==="log")await loadLog();render();try{await rpc("erp_nt_read")}catch(e){}};
+async function tgLoad(){try{var r=await q("erp_tg_links?select=login,tg_name,linked_at&login=eq."+encodeURIComponent(me()));NT.tg=r&&r[0]||null}catch(e){NT.tg=null}}
+window.ntOpen=async function(){shell();showModal("ntModal");render();await refresh();await tgLoad();if(NT.view==="log")await loadLog();render();try{await rpc("erp_nt_read")}catch(e){}};
 window.ntView=async function(v){NT.view=v;if(v==="log")await loadLog();render()};
 window.ntScope=async function(v){NT.scope=v;await loadLog();render()};
+async function rpcv(fn){var r=await fetch(SUPABASE_URL+"/rest/v1/rpc/"+fn,{method:"POST",headers:Object.assign({},sbHeaders,{"Content-Type":"application/json"}),body:"{}"});var t=await r.text();if(!r.ok){var m=t;try{m=JSON.parse(t).message||t}catch(e){}throw new Error(m)}return JSON.parse(t||"null")}
+window.ntTg=async function(){
+  var w=window.open("","_blank");
+  try{
+    var code=await rpcv("erp_tg_code");
+    var r=await fetch(SUPABASE_URL+"/functions/v1/erp-tg",{method:"POST",headers:Object.assign({},sbHeaders,{"Content-Type":"application/json"}),body:JSON.stringify({op:"info"})});
+    var j=await r.json().catch(function(){return{}});
+    if(!j.ok){if(w)w.close();NT.tgMsg=j.error==="no_key"?"Бот ещё не подключён: ключ бота TELEGRAM_BOT_TOKEN заводится в Supabase → Edge Functions → Secrets.":"Telegram сейчас не отвечает: "+E(j.error||r.status);render();return}
+    var url="https://t.me/"+encodeURIComponent(j.bot)+"?start="+code;
+    if(w)w.location.href=url;else window.open(url,"_blank");
+    NT.tgMsg='Откроется Telegram с ботом <b>@'+E(j.bot)+'</b>. Нажмите там «Старт» (Start). Ссылка действует 30 минут. Если Telegram не открылся: <a href="'+url+'" target="_blank">открыть бота</a>.';
+    render();setTimeout(async function(){await tgLoad();if(NT.tg)NT.tgMsg="✅ Telegram подключён. Новые уведомления будут приходить туда.";render()},20000);
+  }catch(e){if(w)w.close();alert("Не удалось: "+e.message)}
+};
+window.ntTgOff=async function(){if(!confirm("Отключить уведомления в Telegram?"))return;try{await rpc("erp_tg_unlink");NT.tg=null;NT.tgMsg="Telegram отключён."}catch(e){alert("Не удалось: "+e.message)}render()};
 window.ntAllow=function(){try{Notification.requestPermission().then(render)}catch(e){}};
 async function rows(){if((typeof prodWbRows==="undefined"||!prodWbRows.length)&&typeof pwbLoadSheet==="function")await pwbLoadSheet()}
 async function prep(){
@@ -142,7 +158,7 @@ window.ntAssignSave=async function(id){
   NT.busy=false;try{renderProdWorksheet()}catch(e){}await refresh();NT.view="open";render();
 };
 setInterval(function(){
-  var u=me();if(u!==NT.user){NT.user=u;NT.rows=[];NT.late=[];NT.log=[];NT.first=true;badge();if(u)refresh();return}
+  var u=me();if(u!==NT.user){NT.user=u;NT.rows=[];NT.late=[];NT.log=[];NT.first=true;NT.tg=null;NT.tgMsg="";badge();if(u){refresh();try{if(/[?&]nt=\d+/.test(location.search)){history.replaceState(null,"",location.pathname);ntOpen()}}catch(e){}}return}
   if(u&&Date.now()-NT.at>(document.visibilityState==="visible"?60e3:180e3))refresh();
 },3000);
 document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible"&&me()&&Date.now()-NT.at>20e3)refresh()});
