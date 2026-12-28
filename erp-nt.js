@@ -90,10 +90,12 @@ window.ntTg=async function(){
     var url="https://t.me/"+encodeURIComponent(j.bot)+"?start="+code;
     if(w)w.location.href=url;else window.open(url,"_blank");
     NT.tgMsg='Откроется Telegram с ботом <b>@'+E(j.bot)+'</b>. Нажмите там «Старт» (Start). Ссылка действует 30 минут. Если Telegram не открылся: <a href="'+url+'" target="_blank">открыть бота</a>.';
+    NT.tgMsg+='<div style="margin-top:8px">Если бот не ответил «Готово», отправьте ему эту команду:</div><div style="display:flex;gap:6px;align-items:center;margin-top:4px"><code id="nt-tgcmd" style="padding:4px 8px;border:1px solid var(--border,#ccc);border-radius:6px;user-select:all">/start '+code+'</code><button type="button" class="btn btn-ghost btn-sm" onclick="ntTgCopy()">📋 Копировать</button></div>';
     render();setTimeout(async function(){await tgLoad();if(NT.tg)NT.tgMsg="✅ Telegram подключён. Новые уведомления будут приходить туда.";render()},20000);
   }catch(e){if(w)w.close();alert("Не удалось: "+e.message)}
 };
 window.ntDigest=async function(){try{var t=await rpcv("erp_my_digest");NT.tgMsg='<div style="white-space:pre-wrap;line-height:1.45">'+E(t||"")+"</div>"}catch(e){NT.tgMsg=/erp_my_digest|404|PGRST/.test(e.message)?"Сводка ещё не включена в базе.":"Не удалось: "+E(e.message)}render()};
+window.ntTgCopy=function(){var el=document.getElementById("nt-tgcmd");if(!el)return;var t=el.textContent,done=function(){var b=el.nextElementSibling;if(b){b.textContent="✅ Скопировано";setTimeout(function(){b.textContent="📋 Копировать"},2000)}};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,function(){prompt("Скопируйте команду:",t)});else prompt("Скопируйте команду:",t)};
 window.ntTgOff=async function(){if(!confirm("Отключить уведомления в Telegram?"))return;try{await rpc("erp_tg_unlink");NT.tg=null;NT.tgMsg="Telegram отключён."}catch(e){alert("Не удалось: "+e.message)}render()};
 window.ntAllow=function(){try{Notification.requestPermission().then(render)}catch(e){}};
 async function rows(){if((typeof prodWbRows==="undefined"||!prodWbRows.length)&&typeof pwbLoadSheet==="function")await pwbLoadSheet()}
