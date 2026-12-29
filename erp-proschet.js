@@ -61,3 +61,13 @@
     window.onCatalogSearch=wrapped;try{onCatalogSearch=wrapped}catch(e){}
   }
 })();
+
+/* Этап 2 (29.12.2026): из 📬 «📐 Открыть проект» */
+window.prjFromNt=function(id){
+  try{closeModal('ntModal')}catch(e){}
+  try{showPage('crm',document.querySelector("[onclick*=\"showPage('crm'\"]"))}catch(e){}
+  try{showOrdersTab('projects',document.getElementById('crm-tab-projects'))}catch(e){}
+  Promise.resolve().then(function(){return typeof loadProjects==='function'?loadProjects():null}).catch(function(){}).then(function(){
+    try{prjOpen(+id)}catch(e){try{alert('Проект не найден или нет доступа')}catch(_){}}
+  });
+};
