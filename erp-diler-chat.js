@@ -114,3 +114,15 @@
   }
   if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", install); else install();
 })();
+
+/* Этап 4 (29.12.2026): из 📬 Уведомлений открыть переписку дилера. Уведомление закрывается само, когда переписку прочитали. */
+window.dcOpenFromNt = async function(roomId){
+  roomId = +roomId;
+  try{ closeModal("ntModal"); }catch(e){}
+  CH.cur = roomId;
+  try{ showPage("chat"); }catch(e){}
+  await new Promise(function(r){ setTimeout(r, 50); });
+  if(!(CH.rooms||[]).some(function(r){ return r.id === roomId; })){ try{ await chLoadRooms(); }catch(e){} }
+  if(!(CH.rooms||[]).some(function(r){ return r.id === roomId; })){ chToast("Эта переписка вам больше не видна", 1); return; }
+  await chOpenRoom(roomId);
+};
