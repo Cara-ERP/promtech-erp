@@ -67,3 +67,50 @@
     };
   }
 })();
+
+/* Этап 3 (29.12.2026): кнопка «💬 Написать по заказу» в карточке заказа дилера. */
+(function(){
+  function orderOf(num){try{return ordersData.find(function(o){return String(o.num)===String(num)})||null}catch(e){return null}}
+  function curNum(){return window._editingOrderNum||(typeof editingOrderNum!=="undefined"?editingOrderNum:null)}
+  function isDealerOrder(o){return !!(o&&String(o.channel||"").indexOf("dealer_")===0)}
+  function roomFor(ch){return (CH.rooms||[]).find(function(r){return r.kind==="dealer"&&r.channel===ch})||null}
+  function refresh(){
+    var b=document.getElementById("dc-order-btn"); if(!b) return;
+    var o=orderOf(curNum()), show=false;
+    try{ show=isDealerOrder(o)&&chAllowed(); }catch(e){}
+    b.style.display=show?"":"none";
+  }
+  window.dcRefreshOrderBtn=refresh;
+  window.dcWriteByOrder=async function(){
+    var num=curNum(), o=orderOf(num);
+    if(!isDealerOrder(o)){chToast("Это не заказ дилера",1);return}
+    var room=roomFor(o.channel);
+    if(!room){ try{ await chLoadRooms(); }catch(e){} room=roomFor(o.channel); }
+    if(!room){ chToast("Переписки с этим дилером у вас нет. Её участников задаёт директор.",1); return }
+    try{ closeModal("editOrderModal"); }catch(e){}
+    CH.cur=room.id;
+    try{ showPage("chat"); }catch(e){}
+    await new Promise(function(r){setTimeout(r,50)});
+    await chOpenRoom(room.id);
+    var inp=document.getElementById("ch-input");
+    if(inp){
+      var pre="По заказу "+o.num+": ";
+      if(!inp.value) inp.value=pre; else if(inp.value.indexOf(o.num)<0) inp.value=pre+inp.value;
+      try{ chGrow(inp); }catch(e){}
+      inp.focus(); try{ inp.setSelectionRange(inp.value.length, inp.value.length); }catch(e){}
+    }
+  };
+  function install(){
+    var hdr=document.querySelector("#editOrderModal .modal-header"); if(!hdr||document.getElementById("dc-order-btn")) return;
+    var b=document.createElement("button");
+    b.id="dc-order-btn"; b.className="btn btn-ghost btn-sm"; b.style.marginRight="8px"; b.style.display="none";
+    b.title="Открыть переписку с дилером и начать сообщение с номером этого заказа";
+    b.textContent="💬 Написать по заказу";
+    b.onclick=function(){ window.dcWriteByOrder(); };
+    var hist=hdr.querySelector(".erp-hist-btn");
+    if(hist&&hist.nextSibling) hdr.insertBefore(b, hist.nextSibling); else hdr.appendChild(b);
+    var lbl=document.getElementById("eo-num-label");
+    if(lbl&&window.MutationObserver) new MutationObserver(refresh).observe(lbl,{childList:true,characterData:true,subtree:true});
+  }
+  if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", install); else install();
+})();
