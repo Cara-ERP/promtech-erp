@@ -4897,6 +4897,7 @@ style="font-size:12px;padding:4px 8px">
 <div class="tab" onclick="showFinanceAbc(this)">🔤 ABC</div>
 <div class="tab" onclick="showFinanceKanaly(this)">🏬 Каналы</div>
 <div class="tab" onclick="showFinanceVyrabotka(this)">👷 Выработка</div>
+<div class="tab" onclick="showFinanceSkidki(this)">💸 Скидки и брак</div>
 </div>
 
 <!-- TAB: P&L -->
@@ -5334,6 +5335,17 @@ style="flex:1;min-width:220px;font-size:13px" oninput="renderMarginReport()">
 <button class="btn btn-ghost btn-sm" onclick="exportOSVExcel()">📥 Excel</button>
 </div>
 <div id="osv-body"></div>
+</div>
+
+<!-- СКИДКИ, РАСПРОДАЖА И БРАК В ДЕНЬГАХ (erp-skidki.js) -->
+<div id="finance-skidki" style="display:none">
+<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
+<div style="font-size:12px;color:var(--text3)">💸 Сколько выручки теряется: скидки по видам, распродажа, отгрузки почти даром, гарантийные реставрации, возвраты и брак</div>
+<div style="flex:1"></div>
+<button class="btn btn-ghost btn-sm" onclick="renderSkidki(true)">🔄 Пересчитать</button>
+<button class="btn btn-ghost btn-sm" onclick="exportSkidkiExcel()">📥 Excel</button>
+</div>
+<div id="skidki-body"></div>
 </div>
 
 <!-- ВЫРАБОТКА НА ЧЕЛОВЕКА И ЗАГРУЗКА УЧАСТКОВ (erp-vyrabotka.js) -->
@@ -8796,6 +8808,7 @@ body.zd-can .zd-only{display:inline-flex!important}
 <script src="erp-abc.js?v=285d2fa7" charset="utf-8"></script>
 <script src="erp-kanaly.js?v=570c9fe3" charset="utf-8"></script>
 <script src="erp-vyrabotka.js?v=2ed14654" charset="utf-8"></script>
+<script src="erp-skidki.js?v=467c5e60" charset="utf-8"></script>
 <script src="erp-problemy.js?v=51c45396" charset="utf-8"></script>
 <script src="erp-dostavka.js?v=812a227b" charset="utf-8"></script>
 
