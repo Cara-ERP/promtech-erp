@@ -4894,6 +4894,7 @@ style="font-size:12px;padding:4px 8px">
 <div class="tab" onclick="showFinanceTab('activity',this)">📊 P&L по видам</div>
 <div class="tab" onclick="showFinanceVozrast(this)">⏱ По возрасту заказа</div>
 <div class="tab" onclick="showFinanceOborot(this)">🔄 Оборачиваемость</div>
+<div class="tab" onclick="showFinanceAbc(this)">🔤 ABC</div>
 </div>
 
 <!-- TAB: P&L -->
@@ -5331,6 +5332,17 @@ style="flex:1;min-width:220px;font-size:13px" oninput="renderMarginReport()">
 <button class="btn btn-ghost btn-sm" onclick="exportOSVExcel()">📥 Excel</button>
 </div>
 <div id="osv-body"></div>
+</div>
+
+<!-- ABC ПО МОДЕЛЯМ И ПОКУПАТЕЛЯМ (erp-abc.js) -->
+<div id="finance-abc" style="display:none">
+<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
+<div style="font-size:12px;color:var(--text3)">🔤 Какие модели, виды и покупатели дают 80% выручки (A), следующие 15% (B) и последние 5% (C). Выручка — по реализациям, как в P&amp;L</div>
+<div style="flex:1"></div>
+<button class="btn btn-ghost btn-sm" onclick="renderAbc(true)">🔄 Пересчитать</button>
+<button class="btn btn-ghost btn-sm" onclick="exportAbcExcel()">📥 Excel</button>
+</div>
+<div id="abc-body"></div>
 </div>
 
 <!-- ОБОРАЧИВАЕМОСТЬ И ЦИКЛ ДЕНЕГ (erp-oborot.js) -->
@@ -8757,6 +8769,7 @@ body.zd-can .zd-only{display:inline-flex!important}
 <script src="erp-vozrast.js?v=768e3fdd" charset="utf-8"></script>
 <script src="erp-planfakt.js?v=426e4935" charset="utf-8"></script>
 <script src="erp-oborot.js?v=627a1243" charset="utf-8"></script>
+<script src="erp-abc.js?v=285d2fa7" charset="utf-8"></script>
 <script src="erp-problemy.js?v=666501c5" charset="utf-8"></script>
 <script src="erp-dostavka.js?v=812a227b" charset="utf-8"></script>
 
