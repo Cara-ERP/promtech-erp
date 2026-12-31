@@ -5643,6 +5643,7 @@ padding:8px 14px;background:var(--bg3);border-radius:8px;flex-wrap:wrap">
 <div class="tab" onclick="showMoneyTab('advances',this)">📋 Авансовые отчёты</div>
 <div class="tab" onclick="showMoneyTab('all',this)">📄 Все операции</div>
 <div class="tab" onclick="showMoneyTab('calendar',this)">📅 Платёжный календарь</div>
+<div class="tab" onclick="showMoneyPlanFakt(this)">📊 План-факт по неделям</div>
 </div>
 
 <!-- КАССА -->
@@ -5894,6 +5895,19 @@ oninput="renderAdvances()">
 <tbody id="all-tx-tbody"></tbody>
 </table>
 </div>
+</div>
+
+<!-- TAB: План-факт по неделям (erp-planfakt.js) -->
+<div id="money-tab-planfakt" style="display:none">
+<div style="display:flex;gap:10px;margin-bottom:12px;align-items:center;flex-wrap:wrap">
+<select id="pfn-year" onchange="renderPlanFaktNedeli()" style="font-size:13px"></select>
+<select id="pfn-view" onchange="renderPlanFaktNedeli()" style="font-size:13px"><option value="weeks">По неделям</option><option value="months">По месяцам</option><option value="naz">Салон Назарбаева</option></select>
+<div style="font-size:12px;color:var(--text3)">План: поступления 50% в день заказа и 50% при передаче; расходы — средние за 3 прошлых месяца</div>
+<div style="flex:1"></div>
+<button class="btn btn-ghost btn-sm" onclick="pfnReload()">🔄 Пересчитать</button>
+<button class="btn btn-ghost btn-sm" onclick="exportPlanFaktExcel()">📥 Excel</button>
+</div>
+<div id="pfn-body"></div>
 </div>
 
 <!-- TAB: Платёжный календарь -->
@@ -8729,6 +8743,7 @@ body.zd-can .zd-only{display:inline-flex!important}
 <script src="erp-reshite.js?v=c9cbb6e6" charset="utf-8"></script>
 <script src="erp-kpi.js?v=d6e96405" charset="utf-8"></script>
 <script src="erp-vozrast.js?v=768e3fdd" charset="utf-8"></script>
+<script src="erp-planfakt.js?v=426e4935" charset="utf-8"></script>
 <script src="erp-dostavka.js?v=812a227b" charset="utf-8"></script>
 
 <script src="erp-lazy.js?v=966ea623" charset="utf-8"></script>
