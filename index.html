@@ -4893,6 +4893,7 @@ style="font-size:12px;padding:4px 8px">
 <div class="tab" onclick="showFinanceTab('osv',this)">📋 ОСВ</div>
 <div class="tab" onclick="showFinanceTab('activity',this)">📊 P&L по видам</div>
 <div class="tab" onclick="showFinanceVozrast(this)">⏱ По возрасту заказа</div>
+<div class="tab" onclick="showFinanceOborot(this)">🔄 Оборачиваемость</div>
 </div>
 
 <!-- TAB: P&L -->
@@ -5330,6 +5331,17 @@ style="flex:1;min-width:220px;font-size:13px" oninput="renderMarginReport()">
 <button class="btn btn-ghost btn-sm" onclick="exportOSVExcel()">📥 Excel</button>
 </div>
 <div id="osv-body"></div>
+</div>
+
+<!-- ОБОРАЧИВАЕМОСТЬ И ЦИКЛ ДЕНЕГ (erp-oborot.js) -->
+<div id="finance-oborot" style="display:none">
+<div style="display:flex;gap:10px;align-items:center;margin-bottom:16px">
+<div style="font-size:12px;color:var(--text3)">🔄 Сколько дней деньги лежат в запасах, у покупателей и у поставщиков — по общему журналу, на конец каждого месяца. Нажмите на месяц — расшифровка</div>
+<div style="flex:1"></div>
+<button class="btn btn-ghost btn-sm" onclick="renderOborot(true)">🔄 Пересчитать</button>
+<button class="btn btn-ghost btn-sm" onclick="exportOborotExcel()">📥 Excel</button>
+</div>
+<div id="oborot-body"></div>
 </div>
 
 <!-- РЕАЛИЗАЦИЯ ПО ВОЗРАСТУ ЗАКАЗА (erp-vozrast.js) -->
@@ -8744,6 +8756,7 @@ body.zd-can .zd-only{display:inline-flex!important}
 <script src="erp-kpi.js?v=d6e96405" charset="utf-8"></script>
 <script src="erp-vozrast.js?v=768e3fdd" charset="utf-8"></script>
 <script src="erp-planfakt.js?v=426e4935" charset="utf-8"></script>
+<script src="erp-oborot.js?v=627a1243" charset="utf-8"></script>
 <script src="erp-dostavka.js?v=812a227b" charset="utf-8"></script>
 
 <script src="erp-lazy.js?v=966ea623" charset="utf-8"></script>
