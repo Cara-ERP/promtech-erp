@@ -2,6 +2,7 @@
    Строка — месяц реализации, колонки — из заказов какого месяца пришла реализация:
    этого месяца, 1, 2, 3 месяца назад, старше, без заказа в ERP; средний срок от даты заказа до реализации.
    Выручка — те же реализации, что и в P&L (doc_date = acc_date). Дата заказа — orders.acc_date.
+   Сводка директора: блок «⏱ Из каких заказов реализация» за период Сводки (svdRender обёрнут).
    Ничего не пишет в базу. */
 (function(){
   var MN=["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
@@ -141,4 +142,48 @@
   document.addEventListener("click",function(e){var t=e.target&&e.target.closest&&e.target.closest("#finance-tabs .tab");if(t&&!/showFinanceVozrast/.test(t.getAttribute("onclick")||"")){var me=myDiv();if(me)me.style.display="none"}},true);
   function wrapTab(){var f=window.showFinanceTab;if(typeof f!=="function"||f.__rvz)return;var w=function(){var me=myDiv();if(me)me.style.display="none";return f.apply(this,arguments)};w.__rvz=true;window.showFinanceTab=w}
   wrapTab();window.addEventListener("load",wrapTab);
+
+  /* ---- Сводка директора ---- */
+  var MNG=["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
+  var SV_COL={b0:"var(--accent)",b1:"var(--green)",b2:"var(--cyan)",b3:"var(--purple)",b4:"var(--text3)",nz:"var(--amber)"};
+  function svFmt(n){return typeof svdFmt==="function"?svdFmt(n):fmt(n)}
+  function svBox(){
+    var el=document.getElementById("svd-vozrast"); if(el)return el;
+    var grid=document.getElementById("svd-grid"); if(!grid||!grid.parentNode)return null;
+    el=document.createElement("div"); el.id="svd-vozrast"; el.style.cssText="margin-top:14px";
+    grid.parentNode.insertBefore(el,grid.nextSibling); return el;
+  }
+  window.vozrastSvodka=function(){
+    var box=svBox(); if(!box)return;
+    var needR=!(realizationsData||[]).length&&typeof loadRealizationsFromDB==="function";
+    if(needR||!window._rvzOrd){
+      if(window._rvzSvLoading)return; window._rvzSvLoading=true;
+      box.innerHTML='<div style="font-size:12px;color:var(--text3);padding:6px 2px">⏱ Из каких заказов реализация — загружаю…</div>';
+      Promise.all([needR?loadRealizationsFromDB():0,loadOrd()]).then(function(){window._rvzSvLoading=false;vozrastSvodka()},function(){window._rvzSvLoading=false;box.innerHTML=""});
+      return;
+    }
+    var R=build(window._rvzOrd), x=R.tot;
+    var fp=financePeriod||{}, oneM=R.keys.length===1&&R.keys[0]!=="—";
+    var per=typeof svdPeriodLabel==="function"?svdPeriodLabel():(oneM?ymLabel(R.keys[0]):"");
+    if(!x.rev){box.innerHTML='<div style="font-size:12px;color:var(--text3);padding:6px 2px">⏱ Из каких заказов реализация: за '+esc(per)+' реализаций нет.</div>';return}
+    var lab;
+    if(oneM){var mo=+R.keys[0].slice(5,7)-1;lab={b0:"из заказов "+MNG[mo],b1:"из заказов "+MNG[(mo+11)%12],b2:"из заказов "+MNG[(mo+10)%12],b3:"из заказов "+MNG[(mo+9)%12],b4:"из более ранних",nz:"без заказа в ERP"}}
+    else lab={b0:"заказ того же месяца",b1:"заказ 1 мес. назад",b2:"2 мес. назад",b3:"3 мес. назад",b4:"старше 3 мес.",nz:"без заказа в ERP"};
+    var a=avgDays(x), ks=["b0","b1","b2","b3","b4","nz"];
+    var bar=ks.map(function(k){var v=x.cells[k].sum;if(!v)return"";var w=v/x.rev*100;return '<div title="'+esc(lab[k]+": "+svFmt(v))+'" style="width:'+w.toFixed(2)+'%;background:'+SV_COL[k]+'"></div>'}).join("");
+    var leg=ks.map(function(k){var v=x.cells[k].sum;if(!v)return"";return '<span style="display:inline-flex;align-items:center;gap:6px;margin:0 16px 6px 0;white-space:nowrap"><i style="width:10px;height:10px;border-radius:2px;background:'+SV_COL[k]+';display:inline-block"></i>'+esc(lab[k].charAt(0).toUpperCase()+lab[k].slice(1))+': <b>'+svFmt(v)+'</b> <span style="color:var(--text3)">('+Math.round(v/x.rev*100)+'%)</span></span>'}).join("");
+    box.innerHTML='<div style="padding:12px 14px;border:1px solid var(--border);border-radius:10px">'+
+      '<div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px"><span style="font-weight:600">⏱ Из каких заказов реализация</span>'+
+      '<span style="font-size:12px;color:var(--text2)">'+esc(per)+': '+svFmt(x.rev)+'</span>'+
+      '<span style="margin-left:auto;font-size:13px">Средний срок от заказа до реализации: <b>'+(a==null?"—":a+" дн.")+'</b></span></div>'+
+      '<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--bg3);margin-bottom:10px">'+bar+'</div>'+
+      '<div style="font-size:12.5px;color:var(--text2);line-height:1.5">'+leg+'</div>'+
+      '<div style="text-align:right;margin-top:2px"><button class="btn btn-ghost btn-sm" onclick="vozrastGoTab()">Подробнее по месяцам →</button></div></div>';
+  };
+  window.vozrastGoTab=function(){
+    try{if(typeof showPage==="function")showPage("finance")}catch(e){}
+    setTimeout(function(){var t=document.querySelector('#finance-tabs .tab[onclick*="showFinanceVozrast"]');if(t)showFinanceVozrast(t)},60);
+  };
+  function wrapSvd(){var f=window.svdRender;if(typeof f!=="function"||f.__rvz)return;var w=function(){var res=f.apply(this,arguments);try{vozrastSvodka()}catch(e){console.warn("⏱ Сводка: блок возраста заказа:",e&&e.message)}return res};w.__rvz=true;w._rtWrapped=f._rtWrapped;w._cpuWrapped=f._cpuWrapped;window.svdRender=w}
+  wrapSvd();window.addEventListener("load",wrapSvd);
 })();
