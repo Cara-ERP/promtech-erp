@@ -1,19 +1,29 @@
 /* «🔎 Проблемы учёта» — страница главного бухгалтера и директора (этап 1, 31.12.2026).
    Автопроверки (rpc erp_issues_checks, только чтение данных ERP) + журнал проблем (rpc erp_issues_list / erp_issues_save).
-   Отметка «оставить как есть» прячет находку проверки, пока её не вернут. Видят только входы director и accountant. */
+   Отметка «оставить как есть» прячет находку проверки, пока её не вернут. Видят только входы director и accountant. Этап 2: ещё 7 проверок, группы, поиск в списке. */
 (function(){
 var WHO=["director","accountant"];
-var PB={tab:"auto",sel:"",checks:null,list:null,at:0,busy:null,err:"",showKeep:false,fSt:"open",fSrc:"all",form:false};
+var PB={q:"",tab:"auto",sel:"",checks:null,list:null,at:0,busy:null,err:"",showKeep:false,fSt:"open",fSrc:"all",form:false};
 var TTL=5*60*1000;
 var CH=[
+ ["#","Контрагенты и деньги"],
  ["dup_cp","Дубли контрагентов","Одна и та же фирма в нескольких карточках"],
  ["buyer_sup","Покупатели в карточке поставщика","От «поставщика» приходят оплаты по заказам"],
  ["money_dup","Возможные дубли строк денег","Тот же счёт, день, сумма и текст; сумма — лишнее"],
  ["neg_cash","Касса или счёт в минусе","Дни с отрицательным остатком; Касса ЗП не ноль"],
+ ["no_cp","Деньги без контрагента","Расходы поставщикам, производственные, коммерческие и прочие без карточки"],
+ ["other_cat","«Прочие» приходы и расходы","Строки со статьёй «прочее» — разнести по статьям"],
+ ["big_exp","Крупные расходы","Расход от 3 млн, кроме переводов и ЗП"],
+ ["#","Подотчёт и ЭСФ"],
  ["adv_no_rep","Подотчёт без авансового отчёта","Выдано под отчёт, отчёта нет"],
  ["adv_no_cat","Авансовые отчёты: строки без статьи","Расход в отчёте не попал ни в одну статью"],
  ["esf_unpaid","ЭСФ оплачены не полностью","Сумма — неоплаченный остаток ЭСФ"],
- ["sup_no_esf","Оплаты поставщикам без ЭСФ","Оплата не связана ни с одной ЭСФ"]];
+ ["sup_no_esf","Оплаты поставщикам без ЭСФ","Оплата не связана ни с одной ЭСФ"],
+ ["#","Продажи и заказы"],
+ ["inc_no_order","Поступления «по заказу» без заказа","Оплата покупателя не привязана к заказу"],
+ ["real_no_order","Реализации без заказа в ERP","Заказа нет или номер не найден (1С нумерует заново каждый год)"],
+ ["adv_no_real","Авансы покупателей без реализации","Получено больше, чем отгружено, разница от 500 тыс."],
+ ["ord_stuck","Заказы без отгрузки","«Выполнен» без реализации или в работе больше 90 дней; сумма — оплачено"]];
 var ST={new:"новая",work:"разбираю",fixed:"исправлено",keep:"оставить как есть"};
 var STC={new:"var(--red)",work:"var(--amber)",fixed:"var(--green)",keep:"var(--text3)"};
 function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -24,6 +34,7 @@ function tg(n){return n==null||n===""||isNaN(+n)?"":Math.round(+n).toLocaleStrin
 function mln(n){n=+n||0;return Math.abs(n)>=1e6?(n/1e6).toLocaleString("ru-RU",{minimumFractionDigits:1,maximumFractionDigits:2})+" млн":tg(n)}
 function dt(s){s=String(s||"");var m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+"."+m[2]+"."+m[1]:""}
 function chName(c){for(var i=0;i<CH.length;i++)if(CH[i][0]===c)return CH[i][1];return c||""}
+function CHK(){return CH.filter(function(c){return c[0]!=="#"})}
 function rpc(fn,body){var H=typeof sbHeaders!=="undefined"?sbHeaders:{};
   return fetch(SUPABASE_URL+"/rest/v1/rpc/"+fn,{method:"POST",headers:Object.assign({},H,{"Content-Type":"application/json"}),body:JSON.stringify(body||{})})
    .then(function(r){return r.text().then(function(t){var j=null;try{j=t?JSON.parse(t):null}catch(e){}if(!r.ok)throw new Error((j&&j.message)||("ошибка "+r.status));return j})})}
@@ -35,7 +46,7 @@ function load(force){
   return PB.busy}
 function chk(c){var x=(PB.checks||[]).filter(function(k){return k.c===c})[0];return x||{c:c,n:0,s:0,n_closed:0,items:[]}}
 function openCount(){return(PB.list||[]).filter(function(i){return i.source==="manual"&&i.status!=="fixed"&&i.status!=="keep"}).length}
-function autoTotal(){return(PB.checks||[]).reduce(function(s,k){return s+(+k.n||0)},0)}
+function autoTotal(){var known={};CHK().forEach(function(c){known[c[0]]=1});return(PB.checks||[]).reduce(function(s,k){return s+(known[k.c]?(+k.n||0):0)},0)}
 
 function stSel(cur,attrs,allowEmpty){var h='<select '+attrs+' style="font-size:12px;padding:3px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg2);color:'+(STC[cur]||"var(--text)")+'">';
   if(allowEmpty)h+='<option value=""'+(cur?"":" selected")+'>—</option>';
@@ -58,8 +69,9 @@ function render(){
 function autoHtml(){
   var h='<div style="font-size:12px;color:var(--text3);margin-bottom:10px">Проверки идут по данным ERP с 01.12.2025 при каждом открытии. Нажмите на карточку — список находок. Отметка «оставить как есть» убирает находку из счёта.</div>'
    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:14px">';
-  CH.forEach(function(c){var k=chk(c[0]),n=+k.n||0,on=PB.sel===c[0];
-    var sum=c[0]==="neg_cash"?(n?"мин. остаток "+mln(Math.min.apply(null,(k.items||[]).filter(function(i){return i.st!=="keep"}).map(function(i){return +i.a||0}).concat([0]))):""):(c[0]==="dup_cp"?"":(n?mln(k.s):""));
+  CH.forEach(function(c){if(c[0]==="#"){h+='<div style="grid-column:1/-1;font-size:12px;font-weight:700;color:var(--text2);margin-top:4px">'+E(c[1])+'</div>';return}
+    var k=chk(c[0]),n=+k.n||0,on=PB.sel===c[0];
+    var sum=c[0]==="ord_stuck"?(n?"оплачено "+mln(k.s):""):c[0]==="neg_cash"?(n?"мин. остаток "+mln(Math.min.apply(null,(k.items||[]).filter(function(i){return i.st!=="keep"}).map(function(i){return +i.a||0}).concat([0]))):""):(c[0]==="dup_cp"?"":(n?mln(k.s):""));
     h+='<div class="card" data-pb-card="'+c[0]+'" onclick="pbSel(\''+c[0]+'\')" style="padding:12px 14px;cursor:pointer;'+(on?"outline:2px solid var(--accent);":"")+'">'
      +'<div style="font-size:12px;font-weight:600;margin-bottom:4px">'+E(c[1])+'</div>'
      +'<div style="font-size:22px;font-weight:700;color:'+(n?"var(--red)":"var(--green)")+'">'+(n?n:"✓ 0")+'</div>'
@@ -70,9 +82,9 @@ function autoHtml(){
   return h}
 
 function itemsHtml(c){
-  var k=chk(c),all=k.items||[],rows=all.filter(function(i){return PB.showKeep||i.st!=="keep"}),LIM=300;
+  var k=chk(c),all=k.items||[],q=String(PB.q||"").toLowerCase().trim(),rows=all.filter(function(i){return(PB.showKeep||i.st!=="keep")&&(!q||String(i.t||"").toLowerCase().indexOf(q)>=0||tg(i.a).replace(/\s/g,"").indexOf(q.replace(/\s/g,""))>=0)}),LIM=300;
   var h='<div class="card" style="padding:0;overflow:auto"><div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border)">'
-   +'<div style="font-weight:700">'+E(chName(c))+'</div><div style="font-size:12px;color:var(--text3)">'+rows.length+' шт.'+(rows.length>LIM?", показаны первые "+LIM+" по сумме":"")+'</div><div style="flex:1"></div>'
+   +'<div style="font-weight:700">'+E(chName(c))+'</div><div style="font-size:12px;color:var(--text3)">'+rows.length+' шт.'+(rows.length>LIM?", показаны первые "+LIM+" по сумме":"")+'</div><input id="pb-q" value="'+E(PB.q)+'" placeholder="поиск по тексту или сумме" oninput="pbQ(this.value)" style="font-size:12px;padding:3px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg2);color:var(--text);width:220px"><div style="flex:1"></div>'
    +(k.n_closed?'<label style="font-size:12px;color:var(--text2);display:flex;gap:4px;align-items:center"><input type="checkbox" '+(PB.showKeep?"checked":"")+' onchange="pbKeep(this.checked)">показать «оставить как есть» ('+k.n_closed+')</label>':"")
    +'</div>';
   if(!rows.length)return h+'<div style="padding:16px;color:var(--text3)">Ничего не найдено</div></div>';
@@ -135,7 +147,8 @@ function saveLog(el,patch){var id=el.getAttribute("data-pb-id");el.disabled=true
     render()},function(e){el.disabled=false;alert("Не записано: "+e.message)})}
 
 window.pbTab=function(t){PB.tab=t;render()};
-window.pbSel=function(c){PB.sel=PB.sel===c?"":c;render()};
+window.pbSel=function(c){PB.sel=PB.sel===c?"":c;PB.q="";render()};
+window.pbQ=function(v){PB.q=v;render();var e=document.getElementById("pb-q");if(e){e.focus();try{e.setSelectionRange(v.length,v.length)}catch(x){}}};
 window.pbKeep=function(v){PB.showKeep=!!v;render()};
 window.pbF=function(k,v){PB[k]=v;render()};
 window.pbNew=function(v){PB.form=v===false?false:true;render();if(PB.form){var t=document.getElementById("pb-f-title");if(t)t.focus()}};
