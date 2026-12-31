@@ -4895,6 +4895,7 @@ style="font-size:12px;padding:4px 8px">
 <div class="tab" onclick="showFinanceVozrast(this)">⏱ По возрасту заказа</div>
 <div class="tab" onclick="showFinanceOborot(this)">🔄 Оборачиваемость</div>
 <div class="tab" onclick="showFinanceAbc(this)">🔤 ABC</div>
+<div class="tab" onclick="showFinanceKanaly(this)">🏬 Каналы</div>
 </div>
 
 <!-- TAB: P&L -->
@@ -5332,6 +5333,17 @@ style="flex:1;min-width:220px;font-size:13px" oninput="renderMarginReport()">
 <button class="btn btn-ghost btn-sm" onclick="exportOSVExcel()">📥 Excel</button>
 </div>
 <div id="osv-body"></div>
+</div>
+
+<!-- РЕНТАБЕЛЬНОСТЬ ПО КАНАЛАМ (erp-kanaly.js) -->
+<div id="finance-kanaly" style="display:none">
+<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
+<div style="font-size:12px;color:var(--text3)">🏬 Сколько зарабатывает каждый канал: салоны, дилеры, офис — цена к прайсу, оценка себестоимости, коммерческие расходы, долги и авансы. Нажмите на строку — подробности</div>
+<div style="flex:1"></div>
+<button class="btn btn-ghost btn-sm" onclick="renderKanaly(true)">🔄 Пересчитать</button>
+<button class="btn btn-ghost btn-sm" onclick="exportKanalyExcel()">📥 Excel</button>
+</div>
+<div id="kanaly-body"></div>
 </div>
 
 <!-- ABC ПО МОДЕЛЯМ И ПОКУПАТЕЛЯМ (erp-abc.js) -->
@@ -8770,6 +8782,7 @@ body.zd-can .zd-only{display:inline-flex!important}
 <script src="erp-planfakt.js?v=426e4935" charset="utf-8"></script>
 <script src="erp-oborot.js?v=627a1243" charset="utf-8"></script>
 <script src="erp-abc.js?v=285d2fa7" charset="utf-8"></script>
+<script src="erp-kanaly.js?v=570c9fe3" charset="utf-8"></script>
 <script src="erp-problemy.js?v=d3d9fee9" charset="utf-8"></script>
 <script src="erp-dostavka.js?v=812a227b" charset="utf-8"></script>
 
