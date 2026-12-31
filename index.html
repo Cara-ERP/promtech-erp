@@ -1107,6 +1107,7 @@ onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text3
 <button class="btn btn-ghost btn-sm" id="tp-v-kq" onclick="kqShow('kq')" title="Корпусные позиции Рабочего листа, которые КТО ещё не взял">📥 Очередь КТО</button>
 <button class="btn btn-ghost btn-sm" id="tp-v-kc" onclick="kqShow('kc')" title="Просчёты КТО по нескольким заказам">🧮 Просчёты</button>
 <button class="btn btn-ghost btn-sm" onclick="tplOpenEditor()" title="Шаблоны изделий: комод, шкаф, кровать, стол и др. Формулы деталей и фурнитура">📐 Шаблоны изделий</button>
+<button class="btn btn-ghost btn-sm" onclick="erpNormsOpen()" title="Сколько и каких материалов уходит на 1 изделие модели. По ним считается себестоимость до заказа">🧾 Нормы материалов</button>
 <button class="btn btn-primary btn-sm" onclick="tpNew()">+ Новая карта</button>
 </div>
 </div>
@@ -1123,7 +1124,7 @@ onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text3
 <div style="font-weight:600;margin-top:8px">3. 🖨 Печать и 🏭 задание цеху</div><ul style="margin:2px 0 0 18px;padding:0"><li>«🖨 Печать» — лист A4: позиции с заказами и сроками, фасады, планки, филёнки, стёкла, подписи «Выдал / Принял». Черновик печатается с пометкой.</li><li>У готового просчёта выберите цех (Аскара или Алимова), при желании комментарий → «🏭 Отдать в цех». Цеху приходит уведомление 📬 (и в Telegram, если подключён).</li><li>Пока цех не принял — «↩ Забрать из цеха». Когда принял — в просчёте видно, кто и когда.</li></ul>
 <div style="font-weight:600;margin-top:8px">4. Для цеха (Аскар, Алимов)</div><ul style="margin:2px 0 0 18px;padding:0"><li>📬 → «🧮 Открыть задание» → лист задания, «🖨 Печать», «✅ Принял задание». КТО сразу получает уведомление.</li></ul>
 <div style="font-weight:600;margin-top:8px">5. Карты разработки (Доска / Таблица)</div><ul style="margin:2px 0 0 18px;padding:0"><li>Карты создаются из Рабочего листа («🛠 В КТО»), из заказа («Передать в КТО») или здесь «+ Новая карта».</li><li>Доска: Новая → В разработке → На проверке → Утверждено → В цехе (◀ ▶ двигают карточку). Поиск, фильтр по конструктору, «Срок прошёл».</li><li>В карте: детали, фурнитура, маршрут («⚙ Из тех. карты»), «📐 Из шаблона», «☰ Товары заказа», «🛒 Заявка на материалы», итог листов и стоимости.</li><li>Порядок: «Взять в работу» → «На проверку» → «✔ Утвердить» (или «Вернуть в работу») → «🏭 Передать в цех»: этапы маршрута становятся этапами позиции на Рабочем листе.</li></ul>
-<div style="font-weight:600;margin-top:8px">6. 📐 Шаблоны изделий</div><ul style="margin:2px 0 0 18px;padding:0"><li>Формулы деталей и фурнитуры для типовых изделий; правят директор и КТО.</li></ul></div>
+<div style="font-weight:600;margin-top:8px">6. 📐 Шаблоны изделий</div><ul style="margin:2px 0 0 18px;padding:0"><li>Формулы деталей и фурнитуры для типовых изделий; правят директор и КТО.</li></ul><div style="font-weight:600;margin-top:8px">7. 🧾 Нормы материалов</div><ul style="margin:2px 0 0 18px;padding:0"><li>Что и сколько уходит на 1 изделие модели; цена — из ЭСФ по справочнику материалов или своя. По нормам считает «🧮 Себестоимость до заказа» в Финансах. Правят КТО, Дархан, директор, гл. бухгалтер.</li></ul></div>
 <div id="tp-body"></div>
 </div>
 <!-- ===== MRP ===== -->
@@ -8820,7 +8821,8 @@ body.zd-can .zd-only{display:inline-flex!important}
 <script src="erp-kanaly.js?v=570c9fe3" charset="utf-8"></script>
 <script src="erp-vyrabotka.js?v=2ed14654" charset="utf-8"></script>
 <script src="erp-skidki.js?v=467c5e60" charset="utf-8"></script>
-<script src="erp-sebest.js?v=f5cf7257" charset="utf-8"></script>
+<script src="erp-normy.js?v=67795a30" charset="utf-8"></script>
+<script src="erp-sebest.js?v=a3e119e3" charset="utf-8"></script>
 <script src="erp-problemy.js?v=51c45396" charset="utf-8"></script>
 <script src="erp-dostavka.js?v=812a227b" charset="utf-8"></script>
 

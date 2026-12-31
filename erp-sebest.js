@@ -52,7 +52,8 @@
       soft(get("erp_tech_stages?select=tech,seq,name,site,pay_kind,pay_value,pay_text,erp_operation&order=tech.asc,seq.asc")),
       soft(pages("piece_rates","select=operation,item_name,rate&order=id.asc")),
       soft(pages("erp_model_rates","select=product_id,tech,stage_seq,amount&order=id.asc")),
-      soft(pages("v_mat_esf_names","select=supplier_name,their_name,last_price,last_date,lines,skip&order=their_key.asc"))
+      soft(pages("v_mat_esf_names","select=supplier_name,their_name,last_price,last_date,lines,skip&order=their_key.asc")),
+      typeof window.erpNormsReady==="function"?window.erpNormsReady(force).catch(function(){return null}):Promise.resolve(null)
     ]).then(function(a){
       var pt={};(a[1]||[]).forEach(function(x){pt[x.product_id]=x.tech});
       var ct={};(a[2]||[]).forEach(function(x){ct[x.category]=x});
@@ -83,9 +84,10 @@
       if((o.kind==="fixed"||o.kind==="unknown")&&mr&&mr[x.seq]!=null){o.base=mr[x.seq];o.src="Дархан"}
       else if(o.kind==="fixed"){if(o.op&&rt[o.op]!=null){if(used[o.op])o.dup=true;else{o.base=rt[o.op];used[o.op]=1}}}
       return o})}
+  function normsOf(){return S.prod&&typeof window.erpNormsGet==="function"?window.erpNormsGet(S.prod.id):null}
   function setProduct(p){S.prod=p;S.name=p?p.name:S.name;S.tech=p?techOf(p):S.tech;S.grp=grpOf(p,S.tech)||null;
     S.ana=p?parseSize(p.name):{};if(!S.coefHand)S.coef=p?sizeCoef(S.ana,S.nw):1;
-    S.matShare=S.grp?GR[S.grp].mat:0;S.matMode=p?"analog":"share";
+    S.matShare=S.grp?GR[S.grp].mat:0;S.matMode=p?"analog":"share";if(normsOf()){S.matMode="norms";S.extraPct=0}
     var c=p?rateCands(p.name):[];S.rateItem=c.length&&norm(c[0])===norm(p&&p.name)?c[0]:(c[0]||"");
     if(!S.priceHand)S.price=p?Math.round((+p.price_retail||0)*S.coef/100)*100:0;buildStages()}
 
@@ -94,6 +96,7 @@
     var mFix=0,mPct=0,lines=S.mats.reduce(function(s,m){return s+num(m.price)*num(m.qty)},0);
     if(S.matMode==="analog"&&S.prod){mFix=(S.matShare/100)*(+S.prod.price_retail||0)*S.coef}
     else if(S.matMode==="lines"){mFix=lines;mPct=S.extraPct/100}
+    else if(S.matMode==="norms"){var g=normsOf();mFix=g?g.total*S.coef:0;mPct=S.extraPct/100}
     else mPct=S.matShare/100;
     var lFix=0,lPct=0;
     S.stages.forEach(function(s){
@@ -136,8 +139,12 @@
       +'<div style="font-size:11px;color:var(--text3);margin-top:6px">Поправка считается по площади поверхностей нового размера к размеру аналога. Цена для проверки по умолчанию: розница аналога × поправка.</div></div>';
     // материалы
     h+='<div class="card" style="padding:12px 14px;margin-bottom:10px"><div style="font-weight:600">2. Материалы</div><div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;margin-top:6px">'
-      +[["share","доля от розничной цены"],["analog","по аналогу × поправка"],["lines","списком из ЭСФ"]].map(function(o){return'<label style="cursor:pointer"><input type="radio" name="sbc-mm" value="'+o[0]+'"'+(S.matMode===o[0]?" checked":"")+(o[0]==="analog"&&!S.prod?" disabled":"")+' onchange="sbcSet(\'mm\',this.value)"> '+o[1]+'</label>'}).join("")+'</div>';
-    if(S.matMode!=="lines")h+='<div style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:12.5px">Доля материалов '+inp("sbc-ms",fmtIn(S.matShare),60,"sbcSet('ms',this.value)")+' % '+(S.matMode==="analog"&&S.prod?'от розницы аналога '+tg(S.prod.price_retail)+' × '+fmtIn(S.coef):'от розничной цены')+'</div>';
+      +[["norms","по нормам модели"],["share","доля от розничной цены"],["analog","по аналогу × поправка"],["lines","списком из ЭСФ"]].map(function(o){return'<label style="cursor:pointer"><input type="radio" name="sbc-mm" value="'+o[0]+'"'+(S.matMode===o[0]?" checked":"")+((o[0]==="analog"||o[0]==="norms")&&!S.prod?" disabled":"")+(o[0]==="norms"&&S.prod&&!normsOf()?" disabled":"")+' onchange="sbcSet(\'mm\',this.value)"> '+o[1]+'</label>'}).join("")+'</div>';
+    if(S.prod&&typeof window.erpNormsOpen==="function"){var ng=normsOf();h+='<div style="font-size:12px;margin-top:6px;color:var(--text3)">'+(ng?'Нормы модели: строк '+ng.lines.length+', '+tg(ng.total)+' ₸ на 1 изделие'+(ng.missing?', без цены '+ng.missing:'')+'. ':'У этой модели норм материалов пока нет. ')+'<a href="#" onclick="sbcNorms();return false">✏ '+(ng?'Нормы модели':'Завести нормы')+'</a></div>'}
+    if(S.matMode==="norms"){var ng2=normsOf();h+='<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px"><tbody>'+(ng2?ng2.lines.map(function(l){return'<tr style="border-top:1px solid var(--border)"><td style="padding:4px">'+esc(l.name)+'<div style="font-size:11px;color:var(--text3)">'+esc(l.psrc)+'</div></td><td style="padding:4px;white-space:nowrap">'+fmtIn(l.qty)+' '+esc(l.unit||"")+' × '+(l.price!=null?tg(l.price):'—')+'</td><td style="padding:4px;text-align:right;font-family:monospace">'+(l.sum!=null?tg(l.sum):'—')+'</td></tr>'}).join(""):"")+'</tbody></table>'
+        +(S.coef!==1?'<div style="font-size:12px;margin-top:4px">Нормы — на размер каталога, для нового размера × '+fmtIn(S.coef)+' = '+tg(ng2?ng2.total*S.coef:0)+' ₸</div>':'')
+        +'<div style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:12.5px">Ещё на то, чего нет в нормах (клей, фурнитура, упаковка) '+inp("sbc-ep",fmtIn(S.extraPct),56,"sbcSet('ep',this.value)")+' % от розничной цены</div>'}
+    else if(S.matMode!=="lines")h+='<div style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:12.5px">Доля материалов '+inp("sbc-ms",fmtIn(S.matShare),60,"sbcSet('ms',this.value)")+' % '+(S.matMode==="analog"&&S.prod?'от розницы аналога '+tg(S.prod.price_retail)+' × '+fmtIn(S.coef):'от розничной цены')+'</div>';
     else{h+='<div style="position:relative;margin-top:8px"><input class="form-input" id="sbc-mq" style="width:100%" placeholder="материал из ЭСФ: МДФ 18, шпон дуб, ткань…" oninput="sbcFindMat(this.value)" autocomplete="off"><div id="sbc-mfound" style="position:absolute;z-index:30;left:0;right:0;top:100%;background:var(--bg2,#fff);border:1px solid var(--border);border-radius:6px;max-height:280px;overflow:auto;display:none"></div></div>';
       h+='<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px"><tbody>'+(S.mats.length?S.mats.map(function(m,i){return'<tr style="border-top:1px solid var(--border)"><td style="padding:4px">'+esc(m.name)+(m.sup?'<div style="font-size:11px;color:var(--text3)">'+esc(m.sup)+(m.date?', '+esc(m.date.split("-").reverse().join(".")):"")+'</div>':'')+'</td><td style="padding:4px;white-space:nowrap">'+inp("sbc-mq"+i,fmtIn(num(m.qty)),60,"sbcMat("+i+",'qty',this.value)")+' × '+inp("sbc-mp"+i,tg(num(m.price)),90,"sbcMat("+i+",'price',this.value)")+'</td><td style="padding:4px;text-align:right;font-family:monospace" id="sbc-ms'+i+'">'+tg(num(m.qty)*num(m.price))+'</td><td><a href="#" onclick="sbcMat('+i+',\'del\');return false">✕</a></td></tr>'}).join(""):'<tr><td style="color:var(--text3);padding:4px">Добавьте материалы поиском выше. Количество — сколько уходит на 1 изделие (листы, м², м, шт.).</td></tr>')+'</tbody></table>'
         +'<div style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:12.5px">Ещё на мелочи (клей, фурнитура, упаковка) '+inp("sbc-ep",fmtIn(S.extraPct),56,"sbcSet('ep',this.value)")+' % от розничной цены</div>'}
@@ -197,6 +204,7 @@
     if(S.prod&&R){var cat=+S.prod.price_retail*S.coef,a0=noFix?null:minR(M,CHS[0],M.target);if(a0)h+='<div style="font-size:12.5px;margin-top:8px;padding:8px 10px;background:var(--bg3);border-radius:6px">По прайсу аналога с поправкой на размер — '+tg(cat)+' ₸. '+(cat>=a0?'Это выше минимальной розничной цены на '+pc((cat/a0-1)*100)+'.':'Это ниже минимальной розничной цены на '+pc((1-cat/a0)*100)+'.')+'</div>'}
     var warn=[];if(S.matMode==="share")warn.push("материалы взяты долей от цены — это средняя по виду мебели, а не расчёт по изделию");
     if(S.matMode==="analog")warn.push("материалы взяты по аналогу: доля 2025 года × его розница × поправка");
+    if(S.matMode==="norms"){var gw=normsOf();if(gw&&gw.missing)warn.push(gw.missing+" строк норм без цены — они в расчёт не вошли");if(gw&&gw.lines.some(function(l){return l.src==="kto"}))warn.push("в нормах есть черновик КТО: в нём только фасады и боковины");}
     var miss=S.stages.filter(function(s){return s.kind==="fixed"&&s.base==null&&!s.dup&&!s.hand}).length;if(miss)warn.push(miss+" этапов с фикс. оплатой без расценки — впишите сумму или выберите изделие с расценками");
     if(S.stages.some(function(s){return s.kind==="per_m2"&&!num(s.m2)}))warn.push("шпон за м² не вписан");
     if(warn.length)h+='<div style="font-size:11.5px;color:var(--text3);margin-top:8px;line-height:1.6">Учтите: '+warn.join("; ")+'.</div>';
@@ -217,6 +225,8 @@
     box.innerHTML=a.length?a.map(function(m,i){return'<div style="padding:6px 10px;cursor:pointer;border-top:1px solid var(--border);font-size:12.5px" onmousedown="sbcAddMat('+i+')">'+esc(m.their_name)+' <span style="color:var(--text3)">· '+tg(m.last_price)+' ₸ · '+esc(m.supplier_name||"")+' · '+esc(String(m.last_date||"").split("-").reverse().join("."))+'</span></div>'}).join(""):'<div style="padding:6px 10px;color:var(--text3);font-size:12.5px">в ЭСФ не найдено — добавится строка с ценой вручную</div><div style="padding:6px 10px;cursor:pointer;border-top:1px solid var(--border);font-size:12.5px" onmousedown="sbcAddMat(-1)">➕ «'+esc(v)+'» без цены</div>';
     window.__sbcMq=v;box.style.display="block"};
   window.sbcAddMat=function(i){var m=i>=0?window.__sbcM[i]:null;S.mats.push(m?{name:m.their_name,sup:m.supplier_name,date:m.last_date,price:+m.last_price,qty:1}:{name:window.__sbcMq||"материал",price:0,qty:1});window.renderSebest()};
+  window.sbcNorms=function(){if(!S.prod||typeof window.erpNormsOpen!=="function")return;var pid=S.prod.id;
+    window.erpNormsOpen(pid,function(){window.erpNormsReady(true).then(function(){if(S.prod&&S.prod.id===pid){var g=normsOf();if(g&&S.matMode!=="lines"){if(S.matMode!=="norms")S.extraPct=0;S.matMode="norms"}else if(!g&&S.matMode==="norms")S.matMode="analog"}window.renderSebest()})})};
   window.sbcMat=function(i,k,v){var m=S.mats[i];if(!m)return;if(k==="del"){S.mats.splice(i,1);window.renderSebest();return}m[k]=num(v);window.sbcCalc()};
   window.sbcStage=function(i,k,v){var s=S.stages[i];if(!s)return;if(k==="m2")s.m2=num(v);else{s.sum=num(v);s.hand=String(v).trim()!==""}window.sbcCalc()};
   window.sbcDim=function(pre,k,v){S.nw[k]=num(v);if(!S.coefHand&&S.prod){S.coef=sizeCoef(S.ana,S.nw);var c=document.getElementById("sbc-coef");if(c)c.value=fmtIn(S.coef);
@@ -240,7 +250,7 @@
   window.sbcPar=function(k,v){var p=params();if(k==="reset")p={oh:DEF.oh,adm:DEF.adm,sell:DEF.sell,pb:DEF.pb,target:DEF.target};else p[k]=num(v);saveParams(p);if(k==="reset"||k==="pb")window.renderSebest();else window.sbcCalc()};
   window.sbcPrint=function(){var el=document.getElementById("sbc-result");if(!el)return;var w=window.open("","_blank");if(!w)return;
     var M=model(),P=params(),t=(S.prod?"Аналог: "+S.prod.name+" (розница "+tg(S.prod.price_retail)+" ₸)":"Без аналога")+(S.nw.L||S.nw.W||S.nw.H?" · новый размер "+[S.nw.L,S.nw.W,S.nw.H].filter(Boolean).join("×")+" мм":"")+" · поправка ×"+fmtIn(S.coef)+" · технология "+S.tech;
-    var mats=S.matMode==="lines"?S.mats.map(function(m){return esc(m.name)+": "+fmtIn(num(m.qty))+" × "+tg(m.price)+" = "+tg(num(m.qty)*num(m.price))}).join("<br>")+(S.extraPct?"<br>ещё "+fmtIn(S.extraPct)+"% от цены на мелочи":""):(S.matMode==="analog"?"по аналогу: "+fmtIn(S.matShare)+"% × "+tg(S.prod&&S.prod.price_retail)+" × "+fmtIn(S.coef)+" = "+tg(M.mFix):fmtIn(S.matShare)+"% от розничной цены");
+    var gp=normsOf(),mats=S.matMode==="norms"&&gp?gp.lines.map(function(l){return esc(l.name)+": "+fmtIn(l.qty)+" "+esc(l.unit||"")+" × "+(l.price!=null?tg(l.price):"—")+" = "+(l.sum!=null?tg(l.sum):"—")}).join("<br>")+(S.coef!==1?"<br>× "+fmtIn(S.coef)+" на новый размер":"")+(S.extraPct?"<br>ещё "+fmtIn(S.extraPct)+"% от цены на мелочи":""):S.matMode==="lines"?S.mats.map(function(m){return esc(m.name)+": "+fmtIn(num(m.qty))+" × "+tg(m.price)+" = "+tg(num(m.qty)*num(m.price))}).join("<br>")+(S.extraPct?"<br>ещё "+fmtIn(S.extraPct)+"% от цены на мелочи":""):(S.matMode==="analog"?"по аналогу: "+fmtIn(S.matShare)+"% × "+tg(S.prod&&S.prod.price_retail)+" × "+fmtIn(S.coef)+" = "+tg(M.mFix):fmtIn(S.matShare)+"% от розничной цены");
     w.document.write('<html><head><meta charset="utf-8"><title>Себестоимость до заказа</title><style>body{font-family:Arial,sans-serif;font-size:12px;margin:20px}td,th{padding:4px 6px;border-bottom:1px solid #ddd}table{border-collapse:collapse}a,button{display:none}</style></head><body><h3>Себестоимость до заказа · '+new Date().toLocaleDateString("ru-RU")+'</h3><div>'+esc(t)+'</div><p><b>Материалы:</b> '+mats+'</p><p><b>Нормативы:</b> накладные цеха '+P.oh+'% от сдельной, офис '+P.adm+'% и сбыт в рознице '+P.sell+'% от цены, база сдельной '+P.pb+'% розницы, нужная прибыль '+P.target+'%.</p>'+el.innerHTML+'</body></html>');
     w.document.close();w.print()};
 
