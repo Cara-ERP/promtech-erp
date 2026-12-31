@@ -1,4 +1,4 @@
-/* Финансы → «🧮 Себестоимость до заказа» (этап 1, 31.12.2026). Оценка себестоимости изделия до приёма заказа:
+/* Финансы → «🧮 Себестоимость до заказа» (этап 1 + этап 2: расценки Дархана по моделям, 31.12.2026). Оценка себестоимости изделия до приёма заказа:
    материалы (по доле вида мебели 2025 года, по аналогу из каталога с поправкой на размер или списком из ЭСФ по последней цене),
    сдельная по этапам технологии Т1–Т7 (проценты от розницы −20%, фикс. расценки по операциям, шпон за м²),
    накладные цеха (% от сдельной) и офис со сбытом (% от цены). Показывает прибыль по каналам и минимальную цену.
@@ -51,14 +51,16 @@
       soft(get("erp_category_tech?select=category,tech,activity")),
       soft(get("erp_tech_stages?select=tech,seq,name,site,pay_kind,pay_value,pay_text,erp_operation&order=tech.asc,seq.asc")),
       soft(pages("piece_rates","select=operation,item_name,rate&order=id.asc")),
+      soft(pages("erp_model_rates","select=product_id,tech,stage_seq,amount&order=id.asc")),
       soft(pages("v_mat_esf_names","select=supplier_name,their_name,last_price,last_date,lines,skip&order=their_key.asc"))
     ]).then(function(a){
       var pt={};(a[1]||[]).forEach(function(x){pt[x.product_id]=x.tech});
       var ct={};(a[2]||[]).forEach(function(x){ct[x.category]=x});
       var st={};(a[3]||[]).forEach(function(x){(st[x.tech]=st[x.tech]||[]).push(x)});
       var pr={},prNames={};(a[4]||[]).forEach(function(x){var k=norm(x.item_name);(pr[k]=pr[k]||{})[x.operation]=+x.rate||0;prNames[k]=x.item_name});
-      var esf=(a[5]||[]).filter(function(x){return!x.skip&&+x.last_price>0});
-      D={prod:(a[0]||[]).filter(function(p){return+p.price_retail>1}),pt:pt,ct:ct,st:st,pr:pr,prNames:prNames,esf:esf};loading=null;
+      var mr={};(a[5]||[]).forEach(function(x){var o=mr[x.product_id]=mr[x.product_id]||{tech:x.tech,s:{}};o.s[x.stage_seq]=+x.amount||0});
+      var esf=(a[6]||[]).filter(function(x){return!x.skip&&+x.last_price>0});
+      D={prod:(a[0]||[]).filter(function(p){return+p.price_retail>1}),pt:pt,ct:ct,st:st,pr:pr,prNames:prNames,esf:esf,mr:mr};loading=null;
     },function(e){loading=null;throw e});
     return loading}
 
@@ -74,9 +76,12 @@
     Object.keys(D.pr).forEach(function(r){var sc=0;if(r===k)sc=100;else toks.forEach(function(t){if(r.indexOf(t.toLowerCase())>=0)sc+=10});if(sc)out.push([sc,D.prNames[r]])});
     out.sort(function(a,b){return b[0]-a[0]||a[1].length-b[1].length});return out.slice(0,25).map(function(x){return x[1]})}
 
-  function buildStages(){var used={},rt=S.rateItem?D.pr[norm(S.rateItem)]||{}:{};
+  function modelRates(){var m=S.prod&&D.mr&&D.mr[S.prod.id];return m&&m.tech===S.tech?m.s:null}
+  function buildStages(){var used={},rt=S.rateItem?D.pr[norm(S.rateItem)]||{}:{},mr=modelRates();
+    if(mr)(D.st[S.tech]||[]).forEach(function(x){if(mr[x.seq]!=null&&x.erp_operation)used[x.erp_operation]=1});
     S.stages=(D.st[S.tech]||[]).map(function(x){var o={name:x.name,kind:x.pay_kind,val:+x.pay_value||0,txt:x.pay_text||"",op:x.erp_operation||"",sum:0,m2:0,hand:false,dup:false};
-      if(o.kind==="fixed"){if(o.op&&rt[o.op]!=null){if(used[o.op])o.dup=true;else{o.base=rt[o.op];used[o.op]=1}}}
+      if((o.kind==="fixed"||o.kind==="unknown")&&mr&&mr[x.seq]!=null){o.base=mr[x.seq];o.src="Дархан"}
+      else if(o.kind==="fixed"){if(o.op&&rt[o.op]!=null){if(used[o.op])o.dup=true;else{o.base=rt[o.op];used[o.op]=1}}}
       return o})}
   function setProduct(p){S.prod=p;S.name=p?p.name:S.name;S.tech=p?techOf(p):S.tech;S.grp=grpOf(p,S.tech)||null;
     S.ana=p?parseSize(p.name):{};if(!S.coefHand)S.coef=p?sizeCoef(S.ana,S.nw):1;
@@ -140,7 +145,7 @@
     // сдельная
     var cands=S.prod?rateCands(S.prod.name):[];
     h+='<div class="card" style="padding:12px 14px;margin-bottom:10px"><div style="font-weight:600">3. Сдельная по этапам '+esc(S.tech)+'</div>'
-      +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;margin-top:6px">Фикс. расценки взять у: <input class="form-input" list="sbc-rl" style="width:300px" value="'+esc(S.rateItem)+'" onchange="sbcSet(\'rate\',this.value)" placeholder="изделие с расценками"><datalist id="sbc-rl">'+(cands.length?cands:Object.keys(D.prNames).map(function(k){return D.prNames[k]})).map(function(n){return'<option value="'+esc(n)+'">'}).join("")+'</datalist>'
+      +(modelRates()?'<div style="font-size:12px;margin-top:6px;color:var(--green,#2a7)">Фикс. суммы этапов — по расценкам Дархана (файл 02.12) для этой модели. Пустые этапы можно взять у другого изделия ниже.</div>':'')+'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;margin-top:6px">Фикс. расценки взять у: <input class="form-input" list="sbc-rl" style="width:300px" value="'+esc(S.rateItem)+'" onchange="sbcSet(\'rate\',this.value)" placeholder="изделие с расценками"><datalist id="sbc-rl">'+(cands.length?cands:Object.keys(D.prNames).map(function(k){return D.prNames[k]})).map(function(n){return'<option value="'+esc(n)+'">'}).join("")+'</datalist>'
       +'<label style="cursor:pointer"><input type="checkbox"'+(S.scaleFixed?" checked":"")+' onchange="sbcSet(\'scale\',this.checked)"> × поправка на размер</label></div>'
       +'<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px"><tbody>';
     S.stages.forEach(function(s,i){var right="";
@@ -148,7 +153,7 @@
       else if(s.kind==="per_m2")right=inp("sbc-m2"+i,fmtIn(num(s.m2)),56,"sbcStage("+i+",'m2',this.value)")+' м² × '+tg(s.val)+' = <span id="sbc-ss'+i+'" style="font-family:monospace"></span>';
       else if(s.kind==="fixed"||s.kind==="unknown")right=s.dup&&!s.hand?'<span style="color:var(--text3);font-size:11px">входит в «'+esc(s.op)+'» выше</span> '+inp("sbc-sv"+i,"",80,"sbcStage("+i+",'sum',this.value)","₸"):inp("sbc-sv"+i,s.hand?tg(num(s.sum)):"",90,"sbcStage("+i+",'sum',this.value)",s.base!=null?tg(s.base*(S.scaleFixed?S.coef:1)):"₸");
       else right='<span style="color:var(--text3);font-size:11px">'+(s.kind==="salary"?"оклад — в накладных цеха":s.kind==="none"?"без оплаты":"внутри процента")+'</span>';
-      h+='<tr style="border-top:1px solid var(--border)"><td style="padding:4px">'+esc(s.name)+'<div style="font-size:11px;color:var(--text3)">'+esc(s.txt)+(s.op?' · '+esc(s.op):'')+(s.kind==="fixed"&&s.base==null&&!s.dup&&!s.hand?' · <span style="color:var(--orange,#c80)">нет расценки</span>':'')+'</div></td><td style="padding:4px;text-align:right;white-space:nowrap">'+right+'</td></tr>'});
+      h+='<tr style="border-top:1px solid var(--border)"><td style="padding:4px">'+esc(s.name)+'<div style="font-size:11px;color:var(--text3)">'+esc(s.txt)+(s.op?' · '+esc(s.op):'')+(s.src&&s.base!=null&&!s.hand?' · по Дархану':'')+(s.kind==="fixed"&&s.base==null&&!s.dup&&!s.hand?' · <span style="color:var(--orange,#c80)">нет расценки</span>':'')+'</div></td><td style="padding:4px;text-align:right;white-space:nowrap">'+right+'</td></tr>'});
     h+='</tbody></table><div style="font-size:11px;color:var(--text3);margin-top:6px">Проценты считаются от розничной цены −'+(100-P.pb)+'%, как в сдельной. Пустая строка с серым числом берёт расценку изделия выше; можно вписать свою сумму.</div></div>';
     // нормативы
     h+='<div class="card" style="padding:12px 14px;margin-bottom:10px"><div style="font-weight:600">⚙ Нормативы</div><div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;margin-top:6px;align-items:center">'
