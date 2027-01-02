@@ -90,6 +90,7 @@ tr.sel{background:var(--bg3)}
     <button class="out" onclick="logout()">Выйти</button>
   </div>
   <div class="card" id="c-shift-card" style="display:none"><h3>📅 Моё задание на сегодня</h3><div id="c-shift"></div><div class="err" id="c-shift-err" style="margin-top:4px"></div></div>
+  <div class="card" id="c-tools-card" style="display:none"><h3>🧰 Мой инструмент</h3><div id="c-tools"></div></div>
   <select id="c-month" onchange="render()"></select>
   <div class="kpis" id="c-kpi"></div>
   <div class="card"><h3>Из чего состоит</h3><div id="c-bd"></div></div>
@@ -151,7 +152,7 @@ function open(){
   var lastVis=Array.from(vis).filter(function(m){return months.indexOf(m)>=0}).sort().pop();
   $('c-month').value=lastVis||lastData||months[0];
   $('login').style.display='none'; $('cab').style.display='block';
-  render(); idleStart();
+  render(); idleStart(); toolsLoad();
 }
 
 function calc(m){
@@ -280,6 +281,34 @@ function logout(msg){
   $('cab').style.display='none'; $('login').style.display='block'; disp();
   $('err').style.color='var(--text3)'; $('err').textContent=(typeof msg==='string')?msg:'';
 }
+
+/* Личный кабинет: «🧰 Мой инструмент» (этап 1 ОС, 02.01.2027). Данные rpc cab_as_mine по PIN, «Получил» — cab_as_ack. */
+async function toolsLoad(){
+  var card=$('c-tools-card'); if(!card||!cpin) return;
+  try{
+    var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/cab_as_mine',{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_pin:cpin})});
+    if(!r.ok){ card.style.display='none'; return; }
+    var j=await r.json(); if(!j||!j.ok){ card.style.display='none'; return; }
+    var it=j.items||[]; if(!it.length){ card.style.display='none'; return; }
+    var wait=[]; it.forEach(function(x){ (x.wait_ack||[]).forEach(function(id){ wait.push(id); }); });
+    $('c-tools').innerHTML='<div class="tw"><table><thead><tr><th>Инв. №</th><th>Инструмент</th><th class="r">Кол-во</th><th>С</th></tr></thead><tbody>'
+      +it.map(function(x){ return '<tr><td style="font-family:monospace;font-size:12px">'+esc(x.inv_no)+'</td><td>'+esc(x.name)+(x.model?'<div style="font-size:11px;color:var(--text3)">'+esc(x.model)+'</div>':'')
+        +((x.wait_ack||[]).length?'<div style="font-size:11px;color:var(--amber,#b7791f)">ждёт вашего подтверждения</div>':'')+'</td><td class="r">'+esc(x.qty)+' '+esc(x.unit||'шт')+'</td><td style="font-size:12px">'+esc(String(x.since||'').split('-').reverse().join('.'))+'</td></tr>'; }).join('')
+      +'</tbody></table></div>'
+      +(wait.length?'<button id="c-tools-ack" style="margin-top:10px;width:100%;padding:12px;border-radius:10px;border:0;background:var(--green,#2f855a);color:#fff;font-weight:700;font-size:15px">✓ Получил, всё верно</button><div style="font-size:12px;color:var(--text3);margin-top:6px">Если чего-то нет на руках, не нажимайте и скажите начальнику участка.</div>':'<div style="font-size:12px;color:var(--text3);margin-top:6px">Инструмент числится на вас. Сдайте его при увольнении.</div>');
+    card.style.display='block';
+    var b=$('c-tools-ack'); if(b) b.onclick=function(){ toolsAck(wait, b); };
+  }catch(e){ card.style.display='none'; }
+}
+async function toolsAck(ids,b){
+  b.disabled=true; b.textContent='Сохраняю…';
+  try{
+    var r=await fetch(SUPABASE_URL+'/rest/v1/rpc/cab_as_ack',{method:'POST',headers:{'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_pin:cpin,p_ids:ids})});
+    var j=await r.json(); if(!r.ok||!j.ok) throw new Error(j&&(j.message||j.error)||('ошибка '+r.status));
+    toolsLoad();
+  }catch(e){ b.disabled=false; b.textContent='✓ Получил, всё верно'; alert('Не сохранилось: '+e.message); }
+}
+
 </script>
 </body>
 </html>
