@@ -1,6 +1,6 @@
 /* rt: «✅ Решите сегодня» — дела на сегодня из данных ERP. Кнопки только открывают заказ или раздел, данные не меняют.
    02.01.2027: у директора, Дархана и тех, кто видит все бригады, на Сводке короткий вариант (просроченные отгрузки итогом, долг поставщикам, закрытие периода, уведомления),
-   а производственные карточки (просроченные и скорые отгрузки, заявки, расчёт бригад, склад, уведомления) — в блоке над Рабочим листом производства (#pwb-today). У остальных Сводка как раньше. */
+   а производственные карточки (просроченные и скорые отгрузки, заявки, расчёт бригад, склад, уведомления) — в блоке вверху Дашборда (#dash-today; с 02.01.2027 перенесён сюда из Рабочего листа, там было тесно). У остальных Сводка как раньше. */
 (function(){
 var RT={at:0,busy:null,data:null,err:""};
 var TTL=3*60*1000,SHOW=5;
@@ -116,7 +116,7 @@ function go(key,arg){
     if(key==="brig"){try{if(typeof _brg!=="undefined"&&_brg&&arg){_brg.brigadeId=arg.id;_brg.period=arg.period}}catch(e){}showPage("brigades",svdNavEl("brigades"));return}
     if(key==="lock"){showPage("money",svdNavEl("money"));return}
     if(key==="wh"){showPage("warehouse",svdNavEl("warehouse"));return}
-    if(key==="ws"){showPage("mrp",svdNavEl("mrp"));var t=document.getElementById("mrp-tab-worksheet");if(t&&!t.classList.contains("active"))showMrpTab("worksheet",t);setTimeout(function(){var b=document.getElementById("pwb-today");if(b&&b.scrollIntoView)b.scrollIntoView({block:"start"})},50);return}
+    if(key==="ws"){showPage("dashboard",svdNavEl("dashboard"));setTimeout(function(){var b=document.getElementById("dash-today");if(b&&b.scrollIntoView)b.scrollIntoView({block:"start"})},50);return}
     if(key==="md"){if(typeof mdPanel==="function")mdPanel();return}
   }catch(e){console.warn("Решите сегодня: переход",e);alert("Не удалось открыть: "+e.message)}
 }
@@ -143,7 +143,7 @@ function cards(D,mode){
   var K={},put=function(k,h){K[k]=h};
   if(O&&SH){
     if(O.late.length){var s0=O.late.reduce(function(a,x){return a+x.sum},0),old=O.late[0];
-      put("late",card("late","🚚","Просроченные отгрузки",O.late.length,"Срок отгрузки прошёл, а реализации нет: "+O.late.length+" "+pl(O.late.length,"заказ","заказа","заказов")+" на "+mln(s0)+". Самый ранний срок "+dm(old.date)+". По заказам разбирается начальник производства в Рабочем листе.",[],RED,"ws","Рабочий лист"))}
+      put("late",card("late","🚚","Просроченные отгрузки",O.late.length,"Срок отгрузки прошёл, а реализации нет: "+O.late.length+" "+pl(O.late.length,"заказ","заказа","заказов")+" на "+mln(s0)+". Самый ранний срок "+dm(old.date)+". Подробно по заказам: блок производства на Дашборде.",[],RED,"ws","Дашборд"))}
     else empty.push("Просроченные отгрузки");
   }
   if(O&&!SH){
@@ -204,10 +204,10 @@ function paintSvd(){
   el.innerHTML='<div class="rt-box">'+box("✅ Решите сегодня",r)+
     (n?'<div class="rt-grid">'+r.C.join("")+'</div>':'<div style="font-size:13px;color:var(--green)">✓ Сегодня решать нечего.</div>')+
     (r.empty.length?'<div style="font-size:11px;color:var(--text3);margin-top:6px">Без дел: '+E(r.empty.join(", "))+'.</div>':'')+
-    (sh?'<div style="font-size:11px;color:var(--text3);margin-top:4px">Дела производства (скоро отгрузка, заявки на материал, расчёт бригад, склад) собраны в Рабочем листе производства.</div>':'')+'</div>';
+    (sh?'<div style="font-size:11px;color:var(--text3);margin-top:4px">Дела производства (скоро отгрузка, заявки на материал, расчёт бригад, склад) собраны в блоке производства на Дашборде.</div>':'')+'</div>';
 }
 function paintWs(){
-  var el=document.getElementById("pwb-today");if(!el)return;
+  var el=document.getElementById("dash-today");if(!el)return;
   if(!prodBoss()){el.innerHTML="";return}
   var hid=wsHidden(),md=typeof mdPanel==="function"&&document.getElementById("md-bell")?'<button class="btn btn-ghost btn-sm" onclick="rtGo(\'md\',null)" title="Позиции по этапам: К.Т.О. готов, пора начинать, опаздывают">🔔 Мои дела</button>':"";
   var tg='<button class="btn btn-ghost btn-sm" onclick="rtWsToggle()" title="'+(hid?"Показать карточки":"Свернуть карточки")+'">'+(hid?"▾ Показать":"▴ Свернуть")+'</button>';
@@ -219,7 +219,7 @@ function paintWs(){
 }
 function paint(){paintSvd();paintWs()}
 async function rtRender(force){
-  var a=document.getElementById("svd-today"),b=document.getElementById("pwb-today");if(!a&&!b)return;
+  var a=document.getElementById("svd-today"),b=document.getElementById("dash-today");if(!a&&!b)return;
   if(!window._currentUser||window._currentUser==="__pin__"){if(a)a.innerHTML="";if(b)b.innerHTML="";return}
   if(RT.user!==window._currentUser){RT.user=window._currentUser;RT.data=null;RT.at=0}
   if(force||!RT.data||Date.now()-RT.at>TTL){var pr=load();paint();await pr;paint()}else paint();
@@ -245,10 +245,10 @@ function wrap(){
   svdRender._rtWrapped=true;svdRender._cpuWrapped=orig._cpuWrapped;return true;
 }
 function wrapTab(){
-  if(typeof showMrpTab!=="function")return false;if(showMrpTab._rtWrapped)return true;
-  var o=showMrpTab;showMrpTab=function(tab){var r=o.apply(this,arguments);if(tab==="worksheet"){try{rtRender()}catch(e){console.warn("Решите сегодня: рабочий лист",e)}}return r};showMrpTab._rtWrapped=true;return true;
+  if(typeof renderDashboard!=="function")return false;if(renderDashboard._rtWrapped)return true;
+  var o=renderDashboard;renderDashboard=function(){var r=o.apply(this,arguments);try{rtRender()}catch(e){console.warn("Решите сегодня: дашборд",e)}return r};renderDashboard._rtWrapped=true;return true;
 }
 if(!wrap()){var tries=0,iv=setInterval(function(){if(wrap()||++tries>60)clearInterval(iv)},500)}
 if(!wrapTab()){var tries2=0,iv2=setInterval(function(){if(wrapTab()||++tries2>60)clearInterval(iv2)},500)}
-try{var ws=document.getElementById("mrp-worksheet");if(ws&&ws.style.display!=="none")rtRender()}catch(e){}
+try{var dp=document.getElementById("page-dashboard");if(dp&&dp.classList.contains("active")&&window._currentUser)rtRender()}catch(e){}
 })();
