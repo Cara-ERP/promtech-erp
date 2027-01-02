@@ -4,7 +4,9 @@
    постановка на учёт из покупок (строки входящих ЭСФ, расходы «станки и оборудование» / «инструмент»).
    Порог его решением 02.01.2027: дороже 300 000 ₸ за единицу — основное средство, дешевле — инструмент.
    Данные только через rpc erp_as_* (таблицы erp_assets, erp_asset_moves закрыты RLS).
-   Ведут: director, accountant, darhan и логины с галочкой «Основные средства» (pages ? 'assets'). */
+   Ведут: director, accountant, darhan и логины с галочкой «Основные средства» (pages ? 'assets').
+   Этап 2: прямолинейная амортизация (с месяца после ввода), остаточная стоимость и износ, ведомость за месяц,
+   инструмент на сотрудниках с учётом износа, калькулятор удержания за невозврат (→ «Займы и удержания»), журнал ремонтов. */
 (function(){
 var OS_LIMIT=300000;
 var WHO=["director","accountant","darhan"];
@@ -13,7 +15,8 @@ var ST={work:["работает","var(--green)"],repair:["в ремонте","va
 var KIND={issue:"Выдача",return:"Возврат",lost:"Невозврат"};
 var BK="project-files";
 var S={tab:"over",data:null,busy:null,err:"",at:0,q:"",fKind:"",fGrp:"",fSite:"",fSt:"",showOff:false,hq:"",hOpen:{},
-       act:{kind:"issue",staff:"",at:"",note:"",lines:[],q:""},cand:null,candErr:"",jq:"",edit:null,photosBusy:false};
+       act:{kind:"issue",staff:"",at:"",note:"",lines:[],q:""},cand:null,candErr:"",jq:"",edit:null,photosBusy:false,
+       cv:"ved",cm:"",cSite:"",cEmp:"",cSel:{},cMonthly:""};
 function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function me(){return String(window._currentUser||"").toLowerCase()}
 function U(){try{return typeof _USERS!=="undefined"?_USERS[me()]:null}catch(e){return null}}
@@ -26,6 +29,21 @@ function dt(s){s=String(s||"");var m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);return 
 function today(){var d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function grpIcon(g){for(var i=0;i<GROUPS.length;i++)if(GROUPS[i][0]===g)return GROUPS[i][1];return"📦"}
 function grpLife(g){for(var i=0;i<GROUPS.length;i++)if(GROUPS[i][0]===g)return GROUPS[i][2];return 36}
+/* ---------- износ: прямолинейно, с месяца после ввода (или покупки), до конца срока или месяца списания ---------- */
+function ymOf(s){var m=String(s||"").match(/^(\d{4})-(\d{2})/);return m?+m[1]*12+(+m[2]-1):null}
+function ymStr(n){return Math.floor(n/12)+"-"+String(n%12+1).padStart(2,"0")}
+function ymRu(n){var M=["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"];return M[n%12]+" "+Math.floor(n/12)}
+function curYm(){var d=new Date();return d.getFullYear()*12+d.getMonth()}
+/* am(a, ym): на конец месяца ym; null, если нет цены, срока или даты */
+function am(a,ym){if(a.cost==null||!a.life_months)return null;var base=ymOf(a.start_date||a.purchase_date);if(base==null)return null;
+  var q=+a.qty||1,cost=(+a.cost)*q,salv=Math.min(cost,(+a.salvage||0)*q),L=+a.life_months,mon=(cost-salv)/L,first=base+1;
+  var offYm=a.status==="off"&&a.off_date?ymOf(a.off_date):null;var lastCalc=offYm!=null?Math.min(ym,offYm):ym;
+  var n=Math.max(0,Math.min(L,lastCalc-first+1));var nPrev=Math.max(0,Math.min(L,Math.min(ym-1,offYm!=null?offYm:ym)-first+1));
+  var acc=Math.min(cost-salv,mon*n),accPrev=Math.min(cost-salv,mon*nPrev);
+  return{cost:cost,salv:salv,mon:mon,months:n,life:L,first:first,endYm:first+L-1,acc:acc,month:acc-accPrev,accPrev:accPrev,resid:cost-acc,pct:cost?acc/cost*100:0,done:n>=L,off:offYm!=null&&offYm<=ym}}
+function residUnit(a,ym){var r=am(a,ym==null?curYm():ym);if(!r)return a.cost!=null?+a.cost:null;return r.resid/(+a.qty||1)}
+function wearPct(a){var r=am(a,curYm());return r?r.pct:null}
+
 function rpc(fn,body){var H=typeof sbHeaders!=="undefined"?sbHeaders:{};
   return fetch(SUPABASE_URL+"/rest/v1/rpc/"+fn,{method:"POST",headers:Object.assign({},H,{"Content-Type":"application/json"}),body:JSON.stringify(body||{})})
    .then(function(r){return r.text().then(function(t){var j=null;try{j=t?JSON.parse(t):null}catch(e){}if(!r.ok){var m=(j&&j.message)||("ошибка "+r.status);if(r.status===404)m="Раздел ещё не включён в базе.";throw new Error(m)}return j})})}
@@ -39,8 +57,9 @@ function load(force){
   S.busy=rpc("erp_as_data",{}).then(function(d){S.data=prep(d||{});S.at=Date.now();S.busy=null},function(e){S.err=e.message;S.busy=null});
   return S.busy}
 function prep(d){
-  d.assets=d.assets||[];d.moves=d.moves||[];d.sites=d.sites||[];d.staff=d.staff||[];
-  var byId={};d.assets.forEach(function(a){a.hold={};a.out=0;a.wait=0;byId[a.id]=a});
+  d.assets=d.assets||[];d.moves=d.moves||[];d.sites=d.sites||[];d.staff=d.staff||[];d.repairs=d.repairs||[];
+  var byId={};d.assets.forEach(function(a){a.hold={};a.out=0;a.wait=0;a.reps=[];a.repCost=0;byId[a.id]=a});
+  d.repairs.forEach(function(r){var a=byId[r.asset_id];if(a){a.reps.push(r);a.repCost+=+r.cost||0}});
   d.byId=byId;d.siteById={};d.sites.forEach(function(s){d.siteById[s.id]=s});
   d.staffById={};d.staffByName={};d.staff.forEach(function(s){d.staffById[s.id]=s;d.staffByName[s.name]=s});
   var people={};
@@ -88,11 +107,11 @@ function render(){var b=document.getElementById("os-body");if(!b)return;css();
   var h='<div class="os-wrap"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><div style="font-size:18px;font-weight:700">🧰 Основные средства и инструмент</div>'
    +'<div class="os-hint">Порог: дороже '+tg(OS_LIMIT)+' ₸ за единицу — основное средство, дешевле — инструмент</div>'
    +'<div style="margin-left:auto;display:flex;gap:6px"><button class="btn btn-ghost btn-sm" onclick="osReload()">⟳ Обновить</button><button class="btn btn-primary btn-sm" onclick="osEdit(0)">+ Добавить</button></div></div>';
-  var T=[["over","📊 Обзор"],["list","🗂 Объекты"],["who","👷 У кого что"],["act","📝 Выдать / вернуть"],["log","📒 Акты"],["buy","🧾 Из покупок"]];
+  var T=[["over","📊 Обзор"],["list","🗂 Объекты"],["who","👷 У кого что"],["act","📝 Выдать / вернуть"],["calc","🧮 Расчёты"],["log","📒 Акты"],["buy","🧾 Из покупок"]];
   h+='<div class="os-tabs">'+T.map(function(t){return'<div class="os-tab'+(S.tab===t[0]?" on":"")+'" onclick="osTab(\''+t[0]+'\')">'+t[1]+"</div>"}).join("")+"</div>";
   if(S.err)h+='<div class="os-panel os-red">'+E(S.err)+"</div>";
   else if(!S.data)h+='<div class="os-panel os-mut">Загружаю…</div>';
-  else h+=({over:hOver,list:hList,who:hWho,act:hAct,log:hLog,buy:hBuy}[S.tab]||hOver)();
+  else h+=({over:hOver,list:hList,who:hWho,act:hAct,calc:hCalc,log:hLog,buy:hBuy}[S.tab]||hOver)();
   b.innerHTML=h+"</div>";
   if(S.tab==="act")actAfter()}
 
@@ -107,6 +126,7 @@ function hOver(){var d=S.data,t=totals();
   var k=function(v,l,s,onc){return'<div class="os-kpi'+(onc?" cl":"")+'"'+(onc?' onclick="'+onc+'"':"")+'><div class="l">'+l+'</div><div class="v">'+v+'</div><div class="s">'+(s||"")+"</div></div>"};
   var h='<div class="os-kpis">'
    +k(t.os.length,"🏭 Основные средства",(t.osSum?mln(t.osSum):"стоимость не внесена")+(t.osNoCost?' · <span class="os-warn">без цены: '+t.osNoCost+"</span>":""),"osGo('list','os')")
+   +(function(){var cy=curYm(),res=0,mon=0,n=0;t.os.forEach(function(a){var r=am(a,cy);if(r){n++;res+=r.resid;mon+=r.done?0:r.mon}});return k(n?mln(res):"—","📉 Остаточная стоимость ОС",n?"износ "+mln(mon)+" в месяц · посчитано по "+n+" из "+t.os.length:"нужны цена, срок и дата ввода","osTab('calc')")})()
    +k(qf(t.tlQty)+" шт.","🔧 Инструмент",t.tl.length+" позиций · "+(t.tlSum?mln(t.tlSum):"стоимость не внесена"),"osGo('list','tool')")
    +k(t.people,"👷 Инструмент на людях",qf(t.onQ)+" шт. на "+mln(t.onP)+(t.fired?' · <span class="os-red">у уволенных: '+t.fired+"</span>":""),"osTab('who')")
    +k(qf(t.wait)+" шт.","✍ Ждут подтверждения",t.wait?"работник подтверждает получение в Личном кабинете":"все выдачи подтверждены","osTab('who')")
@@ -144,7 +164,7 @@ function hList(){var d=S.data,rows=listRows();var grps={};d.assets.forEach(funct
     return'<div class="os-card" onclick="osEdit('+a.id+')"><div class="os-ph">'+(ph?'<img loading="lazy" src="'+E(purl(ph))+'" alt="">':grpIcon(a.grp))+stBadge(a.status)+'<span class="os-inv">'+E(a.inv_no)+'</span></div><div class="os-cb"><div class="n">'+E(a.name)+"</div>"
      +(a.model||a.serial?'<div class="m">'+E([a.model,a.serial?"№ "+a.serial:""].filter(Boolean).join(" · "))+"</div>":"")
      +'<div class="m">'+E(a.site_id?siteName(a.site_id):(a.location||"участок не указан"))+"</div>"
-     +"<div>"+(a.cost!=null?"<b>"+money(a.cost)+"</b>"+(a.kind==="tool"&&+a.qty!==1?" × "+qf(a.qty)+" "+E(a.unit):""):'<span class="os-warn">цена не внесена</span>')+"</div>"
+     +"<div>"+(a.cost!=null?"<b>"+money(a.cost)+"</b>"+(a.kind==="tool"&&+a.qty!==1?" × "+qf(a.qty)+" "+E(a.unit):""):'<span class="os-warn">цена не внесена</span>')+(function(){var w=wearPct(a);return w==null?"":' <span class="os-chip" style="color:'+(w>=90?"var(--red)":w>=60?"var(--amber)":"var(--text2)")+'">износ '+Math.round(w)+"%</span>"})()+"</div>"
      +(a.kind==="tool"?'<div class="m">на руках '+qf(a.out)+" из "+qf(a.qty)+(hold.length?": "+E(hold.slice(0,3).map(function(k){return k.split(" ").slice(0,2).join(" ")}).join(", "))+(hold.length>3?" …":""):"")+"</div>":(a.resp_name?'<div class="m">отвечает: '+E(a.resp_name)+"</div>":hold.length?'<div class="m">у '+E(hold[0])+"</div>":""))
      +"</div></div>"}).join("")+"</div>";
   return h}
@@ -186,6 +206,77 @@ function hAct(){var d=S.data,A=S.act;if(!A.at)A.at=today();var st=d.staffById[A.
   if(A.kind==="issue")h+='<div class="os-hint" style="margin-top:8px">Работник увидит инструмент в своём Личном кабинете (вход по PIN) и нажмёт «Получил».</div>';
   return h+"</div></div>"}
 function actAfter(){var g=document.querySelector(".os-actg");if(g&&window.innerWidth<860)g.style.gridTemplateColumns="1fr"}
+
+/* ---------- расчёты (этап 2) ---------- */
+function hCalc(){var v=S.cv;var h='<div class="os-mode" style="margin-bottom:12px">'+[["ved","📉 Амортизация за месяц"],["year","📅 По месяцам года"],["emp","👷 Инструмент на сотрудниках"],["ded","💳 Удержание при увольнении"]].map(function(x){return'<button class="'+(v===x[0]?"on":"")+'" onclick="osCv(\''+x[0]+'\')">'+x[1]+"</button>"}).join("")+"</div>";
+  return h+({ved:cVed,year:cYear,emp:cEmp,ded:cDed}[v]||cVed)()}
+function cMonthSel(){var cy=curYm(),sel=S.cm?ymOf(S.cm+"-01"):cy;var o="";for(var m=cy+12;m>=cy-36;m--)o+='<option value="'+ymStr(m)+'"'+(m===sel?" selected":"")+">"+ymRu(m)+"</option>";return{html:'<select onchange="osCm(this.value)">'+o+"</select>",ym:sel}}
+function vedRows(ym){return S.data.assets.filter(function(a){return a.kind==="os"&&(!S.cSite||(S.cSite==="-"?!a.site_id:a.site_id===S.cSite))}).map(function(a){return{a:a,r:am(a,ym)}})}
+function cVed(){var ms=cMonthSel(),ym=ms.ym,rows=vedRows(ym);var ok=rows.filter(function(x){return x.r&&!(x.r.off&&x.r.months===0)}),bad=rows.filter(function(x){return!x.r});
+  var T={cost:0,accPrev:0,month:0,acc:0,resid:0};ok.forEach(function(x){T.cost+=x.r.cost;T.accPrev+=x.r.accPrev;T.month+=x.r.month;T.acc+=x.r.acc;T.resid+=x.r.resid});
+  var h='<div class="os-f">'+ms.html+'<select onchange="osF(\'cSite\',this.value)"><option value="">Все участки</option><option value="-"'+(S.cSite==="-"?" selected":"")+'>Без участка</option>'+S.data.sites.map(function(s){return'<option value="'+E(s.id)+'"'+(S.cSite===s.id?" selected":"")+">"+E((s.icon?s.icon+" ":"")+s.name)+"</option>"}).join("")+'</select><button class="btn btn-ghost btn-sm" onclick="osVedCsv()">⬇ CSV для Excel</button><button class="btn btn-ghost btn-sm" onclick="osVedPrint()">🖨 Ведомость</button></div>';
+  h+='<div class="os-kpis"><div class="os-kpi"><div class="l">Первоначальная стоимость</div><div class="v">'+mln(T.cost)+'</div></div><div class="os-kpi"><div class="l">Амортизация за '+E(ymRu(ym))+'</div><div class="v">'+mln(T.month)+'</div><div class="s">прямолинейно, с месяца после ввода</div></div><div class="os-kpi"><div class="l">Накоплено на конец месяца</div><div class="v">'+mln(T.acc)+'</div></div><div class="os-kpi"><div class="l">Остаточная стоимость</div><div class="v">'+mln(T.resid)+'</div><div class="s">'+(T.cost?"износ "+Math.round(T.acc/T.cost*100)+"%":"")+"</div></div></div>";
+  h+='<div class="os-panel">'+(ok.length?'<table class="os-t"><tr><th>Инв. №</th><th>Наименование</th><th class="r">Стоимость</th><th>Ввод</th><th class="r">Срок, мес.</th><th class="r">В месяц</th><th class="r">На начало</th><th class="r">За месяц</th><th class="r">На конец</th><th class="r">Остаточная</th><th style="width:90px">Износ</th></tr>'
+   +ok.map(function(x){var a=x.a,r=x.r;return'<tr class="cl" onclick="osEdit('+a.id+')"><td style="font-family:monospace;font-size:12px">'+E(a.inv_no)+"</td><td>"+E(a.name)+(r.off?' <span class="os-chip os-red">списан</span>':r.done?' <span class="os-chip">самортизирован</span>':"")+'</td><td class="r">'+tg(r.cost)+"</td><td>"+dt(a.start_date||a.purchase_date)+'</td><td class="r">'+r.life+'</td><td class="r">'+tg(r.mon)+'</td><td class="r">'+tg(r.accPrev)+'</td><td class="r"><b>'+tg(r.month)+'</b></td><td class="r">'+tg(r.acc)+'</td><td class="r">'+tg(r.resid)+'</td><td><div class="os-bar"><i style="width:'+Math.min(100,Math.round(r.pct))+'%;background:'+(r.pct>=90?"var(--red)":r.pct>=60?"var(--amber)":"var(--accent)")+'"></i></div><div class="os-mut" style="font-size:11px">'+Math.round(r.pct)+"%</div></td></tr>"}).join("")
+   +'<tr><td></td><td><b>Итого</b></td><td class="r"><b>'+tg(T.cost)+'</b></td><td></td><td></td><td></td><td class="r"><b>'+tg(T.accPrev)+'</b></td><td class="r"><b>'+tg(T.month)+'</b></td><td class="r"><b>'+tg(T.acc)+'</b></td><td class="r"><b>'+tg(T.resid)+"</b></td><td></td></tr></table>":'<div class="os-mut">Посчитать пока нечего: у основных средств нет цены, срока или даты ввода.</div>')+"</div>";
+  if(bad.length)h+='<div class="os-panel"><h4 class="os-warn">Не посчитаны: '+bad.length+' шт.</h4><div class="os-hint" style="margin-bottom:6px">Нужны цена, срок службы и дата ввода (или покупки). Возьмите их из 1С или из ЭСФ покупки.</div>'+bad.map(function(x){var a=x.a,miss=[a.cost==null?"цена":"",!a.life_months?"срок":"",!(a.start_date||a.purchase_date)?"дата":""].filter(Boolean).join(", ");return'<span class="os-chip" style="cursor:pointer" onclick="osEdit('+a.id+')">'+E(a.inv_no)+" "+E(a.name)+' <span class="os-mut">— нет: '+E(miss)+"</span></span>"}).join("")+"</div>";
+  h+='<div class="os-hint">Это управленческий расчёт ERP. Налоговая амортизация остаётся в 1С. Инструмент дешевле '+tg(OS_LIMIT)+' ₸ списывается в расход сразу и в ведомость не входит.</div>';
+  return h}
+function cYear(){var cy=curYm(),y=S.cm?ymOf(S.cm+"-01"):cy;var y0=Math.floor(y/12)*12;var os=S.data.assets.filter(function(a){return a.kind==="os"});var months=[],mx=1;
+  for(var m=y0;m<y0+12;m++){var s=0,res=0;os.forEach(function(a){var r=am(a,m);if(r){s+=r.month;res+=r.resid}});months.push({m:m,s:s,res:res});mx=Math.max(mx,s)}
+  var sel='<select onchange="osCm(this.value)">'+[y0/12-2,y0/12-1,y0/12,y0/12+1].map(function(yy){return'<option value="'+yy+'-01"'+(yy*12===y0?" selected":"")+">"+yy+" год</option>"}).join("")+"</select>";
+  var tot=months.reduce(function(s,x){return s+x.s},0);
+  return'<div class="os-f">'+sel+'<span class="os-hint">Амортизация ОС по месяцам: сколько ляжет в расходы. За год '+mln(tot)+".</span></div>"
+   +'<div class="os-panel"><div style="display:flex;align-items:flex-end;gap:6px;height:170px;padding-top:10px">'+months.map(function(x){var hgt=Math.round(x.s/mx*130);return'<div style="flex:1;text-align:center;font-size:11px"><div class="os-mut" style="margin-bottom:2px">'+(x.s?(x.s>=1e6?(x.s/1e6).toFixed(1)+"м":Math.round(x.s/1e3)+"т"):"")+'</div><div title="'+E(ymRu(x.m)+": "+money(x.s))+'" style="height:'+hgt+'px;background:'+(x.m===cy?"var(--amber)":"var(--accent)")+';border-radius:4px 4px 0 0"></div><div style="margin-top:4px">'+"янвфевмарапрмайиюниюлавгсеноктноядек".substr((x.m%12)*3,3)+"</div></div>"}).join("")+"</div>"
+   +'<table class="os-t" style="margin-top:10px"><tr><th>Месяц</th><th class="r">Амортизация</th><th class="r">Остаточная на конец</th></tr>'+months.map(function(x){return"<tr><td>"+E(ymRu(x.m))+'</td><td class="r">'+money(x.s)+'</td><td class="r">'+money(x.res)+"</td></tr>"}).join("")+"</table></div>"}
+function cEmp(){var ps=S.data.people,cy=curYm();if(!ps.length)return'<div class="os-panel os-mut">Пока ни на ком ничего не числится.</div>';
+  var rows=ps.map(function(p){var full=0,res=0,noc=0;p.list.forEach(function(i){if(i.a.cost==null){noc++;return}full+=i.a.cost*i.qty;var u=residUnit(i.a,cy);res+=(u==null?i.a.cost:u)*i.qty});return{p:p,full:full,res:res,noc:noc}});
+  var F=rows.reduce(function(s,r){return s+r.full},0),R=rows.reduce(function(s,r){return s+r.res},0);
+  return'<div class="os-kpis"><div class="os-kpi"><div class="l">На сотрудниках по цене покупки</div><div class="v">'+mln(F)+'</div></div><div class="os-kpi"><div class="l">С учётом износа</div><div class="v">'+mln(R)+'</div><div class="s">сколько можно требовать при невозврате</div></div><div class="os-kpi"><div class="l">Сотрудников</div><div class="v">'+rows.length+"</div></div></div>"
+   +'<div class="os-panel"><table class="os-t"><tr><th>Сотрудник</th><th class="r">Штук</th><th class="r">По цене покупки</th><th class="r">С учётом износа</th><th></th></tr>'+rows.map(function(r){return"<tr><td><b>"+E(r.p.name)+"</b>"+(r.p.fired?' <span class="os-chip os-red">уволен</span>':"")+'<div class="os-mut" style="font-size:12px">'+E(r.p.pos)+'</div></td><td class="r">'+qf(r.p.qty)+'</td><td class="r">'+money(r.full)+(r.noc?'<div class="os-warn" style="font-size:11px">без цены: '+r.noc+"</div>":"")+'</td><td class="r"><b>'+money(r.res)+'</b></td><td class="r"><button class="btn btn-ghost btn-sm" onclick="osCe(\''+E(r.p.name).replace(/'/g,"\\'")+'\')">💳 Удержание</button></td></tr>'}).join("")+"</table></div>"
+   +'<div class="os-hint">Износ инструмента считается так же прямолинейно по сроку службы из карточки, от даты ввода или покупки.</div>'}
+function cDed(){var d=S.data,cy=curYm();var names=d.people.map(function(p){return p.name});var lostNames={};d.acts.forEach(function(x){if(x.kind==="lost"&&!x.cancelled)lostNames[x.emp]=1});Object.keys(lostNames).forEach(function(n){if(names.indexOf(n)<0)names.push(n)});
+  var h='<div class="os-panel"><div class="os-form"><label class="w2">Сотрудник<select class="os-in" onchange="osCe(this.value)"><option value="">— выберите —</option>'+names.sort(function(a,b){return a.localeCompare(b,"ru")}).map(function(n){return"<option"+(S.cEmp===n?" selected":"")+">"+E(n)+"</option>"}).join("")+"</select></label></div></div>";
+  if(!S.cEmp)return h+'<div class="os-hint">Выберите сотрудника: покажу, что на нём числится и что записано как невозврат, с ценой за вычетом износа.</div>';
+  var p=d.people.filter(function(x){return x.name===S.cEmp})[0];var lines=[];
+  (p?p.list:[]).forEach(function(i){lines.push({key:"h"+i.a.id,a:i.a,qty:i.qty,src:"на руках с "+dt(i.since),unit:residUnit(i.a,cy)})});
+  d.acts.forEach(function(x){if(x.kind!=="lost"||x.cancelled||x.emp!==S.cEmp)return;x.lines.forEach(function(m){var a=d.byId[m.asset_id];if(a)lines.push({key:"l"+m.id,a:a,qty:+m.qty,src:"невозврат "+x.no+" от "+dt(x.at),unit:residUnit(a,ymOf(x.at)),act:x.no})})});
+  if(!lines.length)return h+'<div class="os-panel os-mut">На сотруднике ничего не числится и невозвратов нет.</div>';
+  var sum=0,what=[];lines.forEach(function(l){if(S.cSel[l.key]===undefined)S.cSel[l.key]=l.key[0]==="l";if(S.cSel[l.key]&&l.unit!=null){sum+=l.unit*l.qty;what.push(l.a.name+(l.qty!==1?" ×"+qf(l.qty):"")+(l.act?" ("+l.act+")":""))}});
+  h+='<div class="os-panel"><table class="os-t"><tr><th></th><th>Наименование</th><th>Основание</th><th class="r">Кол-во</th><th class="r">Цена покупки</th><th class="r">Износ</th><th class="r">К возмещению</th></tr>'+lines.map(function(l){var w=wearPct(l.a);return'<tr><td><input type="checkbox" '+(S.cSel[l.key]?"checked":"")+' onchange="osCs(\''+l.key+'\',this.checked)"></td><td>'+E(l.a.name)+' <span class="os-mut" style="font-family:monospace;font-size:11px">'+E(l.a.inv_no)+'</span></td><td style="font-size:12px">'+E(l.src)+'</td><td class="r">'+qf(l.qty)+'</td><td class="r">'+(l.a.cost!=null?money(l.a.cost*l.qty):'<span class="os-warn">нет цены</span>')+'</td><td class="r">'+(w==null?"—":Math.round(w)+"%")+'</td><td class="r"><b>'+(l.unit!=null?money(l.unit*l.qty):"—")+"</b></td></tr>"}).join("")+'<tr><td></td><td colspan="5"><b>Итого к возмещению</b></td><td class="r"><b>'+money(sum)+"</b></td></tr></table>";
+  var mo=S.cMonthly===""?Math.round(sum):+S.cMonthly;var n=mo>0?Math.ceil(sum/mo):0;
+  h+='<div class="os-form" style="margin-top:10px"><label>Удерживать в месяц, ₸<input class="os-in" type="number" min="0" value="'+(S.cMonthly===""?Math.round(sum):E(S.cMonthly))+'" onchange="osCmo(this.value)"></label><div class="os-hint" style="align-self:end">'+(sum&&mo>0?"Получится "+n+" мес.":"")+"</div></div>"
+   +'<div class="os-hint os-warn" style="margin-top:8px">Возмещение берётся по цене за вычетом износа. По Трудовому кодексу РК общий размер удержаний из зарплаты ограничен, а полная материальная ответственность — только при договоре с работником. Перед удержанием рекомендую проверить договор и сумму месячной зарплаты.</div>';
+  var canLn=["director","accountant"].indexOf(me())>=0;
+  h+='<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap"><button class="btn btn-ghost" onclick="osDedPrint()">🖨 Расчёт на печать</button>'+(canLn?'<button class="btn btn-primary" '+(sum>0?"":"disabled")+' onclick="osDedLoan()">💳 Оформить в «Займах и удержаниях»</button>':'<span class="os-hint">Удержание оформляют директор или гл. бухгалтер.</span>')+"</div></div>";
+  S._ded={sum:sum,what:what,mo:mo};return h}
+window.osCv=function(v){S.cv=v;render()};
+window.osCm=function(v){S.cm=String(v||"").slice(0,7);render()};
+window.osCe=function(n){S.cEmp=n;S.cSel={};S.cMonthly="";S.tab="calc";S.cv="ded";render()};
+window.osCs=function(k,v){S.cSel[k]=!!v;S.cMonthly="";render()};
+window.osCmo=function(v){S.cMonthly=v===""?"":Math.max(0,+v||0);render()};
+function vedData(){var ms=S.cm?ymOf(S.cm+"-01"):curYm();return{ym:ms,rows:vedRows(ms).filter(function(x){return x.r&&!(x.r.off&&x.r.months===0)})}}
+window.osVedCsv=function(){var v=vedData();var L=[["Инв. №","Наименование","Участок","Стоимость","Дата ввода","Срок, мес.","В месяц","На начало","За месяц","На конец","Остаточная","Износ %"]];
+  v.rows.forEach(function(x){var a=x.a,r=x.r;L.push([a.inv_no,a.name,siteName(a.site_id),Math.round(r.cost),dt(a.start_date||a.purchase_date),r.life,Math.round(r.mon),Math.round(r.accPrev),Math.round(r.month),Math.round(r.acc),Math.round(r.resid),Math.round(r.pct)])});
+  var csv="\ufeff"+L.map(function(r){return r.map(function(c){c=String(c==null?"":c);return/[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(";")}).join("\r\n");
+  try{var b=new Blob([csv],{type:"text/csv;charset=utf-8"}),u=URL.createObjectURL(b),el=document.createElement("a");el.href=u;el.download="amortizaciya-"+ymStr(v.ym)+".csv";document.body.appendChild(el);el.click();setTimeout(function(){URL.revokeObjectURL(u);el.remove()},500)}catch(e){alert("Не удалось сохранить файл: "+e.message)}};
+window.osVedPrint=function(){var v=vedData(),T={c:0,p:0,m:0,a:0,r:0};var rows=v.rows.map(function(x,i){var a=x.a,r=x.r;T.c+=r.cost;T.p+=r.accPrev;T.m+=r.month;T.a+=r.acc;T.r+=r.resid;return"<tr><td>"+(i+1)+"</td><td>"+E(a.inv_no)+"</td><td>"+E(a.name)+'</td><td class="r">'+tg(r.cost)+"</td><td>"+dt(a.start_date||a.purchase_date)+'</td><td class="r">'+r.life+'</td><td class="r">'+tg(r.accPrev)+'</td><td class="r">'+tg(r.month)+'</td><td class="r">'+tg(r.acc)+'</td><td class="r">'+tg(r.resid)+"</td></tr>"}).join("");
+  printWin("Амортизация "+ymStr(v.ym),'<div>ТОО «Компания Кара»</div><h2>Ведомость амортизации основных средств</h2><div class="c">за '+E(ymRu(v.ym))+' · прямолинейный метод, управленческий учёт</div><table><tr><th>№</th><th>Инв. №</th><th>Наименование</th><th>Стоимость</th><th>Ввод</th><th>Срок, мес.</th><th>На начало</th><th>За месяц</th><th>На конец</th><th>Остаточная</th></tr>'+rows+'<tr><td colspan="3"><b>Итого</b></td><td class="r"><b>'+tg(T.c)+'</b></td><td></td><td></td><td class="r"><b>'+tg(T.p)+'</b></td><td class="r"><b>'+tg(T.m)+'</b></td><td class="r"><b>'+tg(T.a)+'</b></td><td class="r"><b>'+tg(T.r)+'</b></td></tr></table><div class="sg"><div>Главный бухгалтер / подпись</div><div>Директор / подпись</div></div>')};
+window.osDedPrint=function(){var x=S._ded;if(!x)return;var st=S.data.staffByName[S.cEmp];printWin("Расчёт возмещения",'<div>ТОО «Компания Кара»</div><h2>Расчёт стоимости невозвращённого инструмента</h2><div class="c">на '+dt(today())+"</div><p>Сотрудник: <b>"+E(S.cEmp)+"</b>"+(st&&st.pos?", "+E(st.pos):"")+"</p><ol>"+x.what.map(function(w){return"<li>"+E(w)+"</li>"}).join("")+"</ol><p>Сумма к возмещению с учётом износа: <b>"+money(x.sum)+"</b>. Удерживать по "+money(x.mo)+" в месяц.</p><p>Износ рассчитан прямолинейно по сроку службы из карточки.</p><div class=\"sg\"><div>Главный бухгалтер / подпись</div><div>Ознакомлен: "+E(S.cEmp)+" / подпись</div></div>")};
+window.osDedLoan=async function(){var x=S._ded;if(!x||!(x.sum>0))return;if(typeof openLoanForm!=="function"){alert("Раздел «Займы и удержания» не найден на странице.");return}
+  try{await openLoanForm(null,"loan")}catch(e){alert("Не открылось: "+e.message);return}
+  var t=Date.now();while(Date.now()-t<8000&&!document.getElementById("lnf-emp"))await new Promise(function(r){setTimeout(r,150)});
+  var g=function(i){return document.getElementById(i)};if(!g("lnf-emp")){alert("Окно удержания не открылось.");return}
+  g("lnf-emp").value=S.cEmp;try{g("lnf-type").value="Удержания"}catch(e){}g("lnf-what").value=("Невозврат инструмента: "+x.what.join(", ")).slice(0,300);g("lnf-amount").value=Math.round(x.sum);g("lnf-monthly").value=Math.round(x.mo);
+  g("lnf-comment").value="Расчёт из раздела «Основные средства» от "+dt(today())+", с учётом износа";try{if(typeof lnFormCalc==="function")lnFormCalc("m")}catch(e){}
+  if(typeof showToast==="function")try{showToast("Проверьте и сохраните удержание")}catch(e){}};
+
+/* ---------- ремонты ---------- */
+window.osRepAdd=async function(){var e=S.edit;if(!e||!e.id)return;var g=function(i){var el=document.getElementById(i);return el?el.value:""};var err=document.getElementById("os-r-err");
+  if(!g("os-r-what").trim()){err.textContent="Напишите, что сделали.";return}
+  try{await rpc("erp_as_repair_save",{p:{asset_id:e.id,at:g("os-r-at")||today(),what:g("os-r-what"),cost:g("os-r-cost")||0,idle_days:g("os-r-idle")||0,who:g("os-r-who")}});var id=e.id;await load(true);render();osEdit(id);S.edit.repOpen=false;drawEdit()}catch(x){err.textContent="Не записано: "+x.message}};
+window.osRepDel=async function(rid){if(!confirm("Удалить запись о ремонте?"))return;var id=S.edit&&S.edit.id;try{await rpc("erp_as_repair_del",{p_id:rid});await load(true);render();if(id)osEdit(id)}catch(x){alert("Не удалено: "+x.message)}};
+window.osRepForm=function(){S.edit.repOpen=!S.edit.repOpen;drawEdit()};
 
 /* ---------- журнал актов ---------- */
 function actRow(x){var sum=x.lines.reduce(function(s,m){var a=S.data.byId[m.asset_id];return s+(a&&a.cost?a.cost*m.qty:0)},0);var col=x.kind==="issue"?"var(--accent)":x.kind==="return"?"var(--green)":"var(--red)";
@@ -239,6 +330,11 @@ function drawEdit(){var e=S.edit,f=e.f,d=S.data,off=f.status==="off";var a=e.id?
   if(a){var hold=Object.keys(a.hold).filter(function(k){return a.hold[k]>0.0001});
     h+='<div class="os-panel"><h4>Где сейчас</h4>'+(hold.length?hold.map(function(k){return"<div>👷 "+E(k)+" — "+qf(a.hold[k])+" "+E(a.unit)+"</div>"}).join(""):'<div class="os-mut">'+(a.kind==="tool"?"Все "+qf(a.qty)+" "+E(a.unit)+" свободны":"Ни на ком не числится")+"</div>")
      +(a.kind==="tool"?'<div class="os-hint" style="margin-top:4px">свободно '+qf(+a.qty-a.out)+" из "+qf(a.qty)+"</div>":"")+"</div>";
+    var rr=am(a,curYm());
+    h+='<div class="os-panel"><h4>Износ на сегодня</h4>'+(rr?'<div class="os-bar" style="height:10px;margin-bottom:6px"><i style="width:'+Math.min(100,Math.round(rr.pct))+'%;background:'+(rr.pct>=90?"var(--red)":rr.pct>=60?"var(--amber)":"var(--accent)")+'"></i></div><div style="font-size:13px">Износ <b>'+Math.round(rr.pct)+'%</b> · остаточная <b>'+money(rr.resid)+'</b></div><div class="os-mut" style="font-size:12px">'+(a.kind==="os"?"амортизация "+money(rr.mon)+" в месяц, ":"")+"прошло "+rr.months+" из "+rr.life+" мес."+(rr.done?", срок вышел":", до "+E(ymRu(rr.endYm)))+"</div>":'<div class="os-mut" style="font-size:12px">Чтобы посчитать, нужны цена, срок службы и дата ввода или покупки.</div>')+"</div>";
+    h+='<div class="os-panel"><h4 style="display:flex;align-items:center">Ремонты'+(a.reps.length?' <span class="os-mut" style="font-weight:400;margin-left:6px">'+a.reps.length+" · "+money(a.repCost)+"</span>":"")+(off?"":'<button class="btn btn-ghost btn-sm" style="margin-left:auto" onclick="osRepForm()">＋ Ремонт</button>')+"</h4>"
+     +(S.edit.repOpen?'<div class="os-form" style="margin-bottom:8px"><label>Дата<input class="os-in" type="date" id="os-r-at" value="'+today()+'"></label><label>Сумма, ₸<input class="os-in" type="number" min="0" id="os-r-cost"></label><label class="w2">Что сделали<input class="os-in" id="os-r-what" placeholder="замена подшипника, заточка ножей"></label><label>Дней простоя<input class="os-in" type="number" min="0" id="os-r-idle"></label><label>Кто ремонтировал<input class="os-in" id="os-r-who" placeholder="мастер или фирма"></label><div class="w2" style="display:flex;gap:6px;justify-content:flex-end"><span id="os-r-err" class="os-red" style="font-size:12px;margin-right:auto"></span><button class="btn btn-primary btn-sm" onclick="osRepAdd()">Записать ремонт</button></div></div>':"")
+     +(a.reps.length?a.reps.slice(0,20).map(function(r){return'<div style="font-size:12px;padding:3px 0;display:flex;gap:6px"><span>'+dt(r.at)+" · "+E(r.what)+(+r.cost?" · <b>"+money(r.cost)+"</b>":"")+(+r.idle_days?" · простой "+qf(r.idle_days)+" дн.":"")+(r.who?" · "+E(r.who):"")+'</span><a href="#" style="margin-left:auto;color:var(--text3)" title="Удалить" onclick="osRepDel('+r.id+');return false">✕</a></div>'}).join(""):'<div class="os-mut" style="font-size:12px">Ремонтов не записано.</div>')+"</div>";
     var mv=d.moves.filter(function(m){return m.asset_id===a.id});
     h+='<div class="os-panel"><h4>История</h4>'+(mv.length?mv.slice(0,30).map(function(m){return'<div style="font-size:12px;padding:3px 0;'+(m.cancelled_at?"opacity:.5;text-decoration:line-through":"")+'">'+dt(m.at)+" · <b>"+KIND[m.kind]+"</b> "+E(m.act_no)+" · "+E(m.emp_name)+" · "+qf(m.qty)+"</div>"}).join(""):'<div class="os-mut" style="font-size:12px">Выдач ещё не было.</div>')
      +'<div class="os-mut" style="font-size:11px;margin-top:6px">Создал '+E(a.created_by||"")+" "+dt(a.created_at)+(a.updated_by?", изменил "+E(a.updated_by)+" "+dt(a.updated_at):"")+"</div></div>"}
