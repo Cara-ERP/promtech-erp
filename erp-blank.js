@@ -115,12 +115,15 @@ function install(){
   var rc=window.prjRenderCard;if(typeof rc==="function"&&!rc._blk){var w3=function(){var r=rc.apply(this,arguments);try{cardBlock()}catch(e){console.warn("бланк в карточке:",e)}return r};w3._blk=1;window.prjRenderCard=w3}
   var nt=window.prjFromNt;if(typeof nt==="function"&&!nt._blk){var w4=function(id){if(!hasCrm()){try{closeModal("ntModal")}catch(e){}return window.erpBlankKto(id)}return nt.apply(this,arguments)};w4._blk=1;window.prjFromNt=w4}
   var rp=window.renderProjects;if(typeof rp==="function"&&!rp._blk){var w7=function(){var r=rp.apply(this,arguments);try{relabel()}catch(e){}return r};w7._blk=1;window.renderProjects=w7}
+  var pm=window.openProductModal;if(typeof pm==="function"&&!pm._blk){var w8=function(){var r=pm.apply(this,arguments);try{hideDelReq()}catch(e){}if(r&&typeof r.then==="function")r.then(function(){try{hideDelReq()}catch(e){}});return r};w8._blk=1;window.openProductModal=w8}
   var tr=window.tpRender;if(typeof tr==="function"&&!tr._blk){var w5=function(){var r=tr.apply(this,arguments);try{tpHook()}catch(e){}return r};w5._blk=1;window.tpRender=w5}
   var kr=window.kqRerender;if(typeof kr==="function"&&!kr._blk){var w6=function(){var r=kr.apply(this,arguments);try{tpHook()}catch(e){}return r};w6._blk=1;window.kqRerender=w6}
   return typeof window.prjOpenNew==="function"&&window.prjOpenNew._blk&&window.prjCreate&&window.prjCreate._blk}
 /* у дилеров и салонов кнопка «+ Новый проект» называется «+ Запрос на расчёт» (его слово 02.01), у офиса как было */
 function relabel(){var cl=isClient();[].slice.call(document.querySelectorAll('#page-crm button[onclick="prjOpenNew()"]')).forEach(function(b){var t=cl?"+ Запрос на расчёт":"+ Новый проект";if(/Новый проект|Запрос на расчёт/.test(b.textContent)&&b.textContent!==t)b.textContent=t});
   var box=document.getElementById("prj-list");if(box&&cl&&/Нажмите «\+ Новый проект»/.test(box.textContent)){box.innerHTML=box.innerHTML.replace("Нажмите «+ Новый проект».","Нажмите «+ Запрос на расчёт».")}}
+/* карточка товара: галочку «Пометить на удаление» дилерам и салонам не показываем (его слово 02.01), у офиса как было */
+function hideDelReq(){var el=document.getElementById("pm-delete-request");if(!el)return;var r=me().r||{};if(r.channel||isClient()){el.style.display="none";var c=document.getElementById("pm-delete-check");if(c)c.checked=false}}
 function hasCrm(){var u=me();if(u.login==="director")return true;var p=(u.r&&u.r.pages)||[];return p.indexOf("crm")>=0}
 function inject(){BL={type:"",vals:{qty:"1"},photos:[]};var t=$("prjn-title");if(!t||$("blk-box"))return;
   var wrap=t.parentNode,box=document.createElement("div");box.id="blk-box";
