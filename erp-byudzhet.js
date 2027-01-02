@@ -5,7 +5,8 @@
    ЗП производства = 8110 по начислениям, материалы и производственные расходы = 8110 не ЗП + 8410,
    ЗП офиса и салонов = 7020/7030 по начислениям, сбыт 7020, админ. 7030, прочие 7xxx, стройка 7271.
    Бюджет — одно место для плана: «План месяца» на Сводке берёт его, если директор не задал месяц вручную,
-   «Показатели» берут из него точку безубыточности и цели по ЗП и материалам, если цели не записаны отдельно. */
+   «Показатели» берут из него точку безубыточности и цели по ЗП и материалам, если цели не записаны отдельно.
+   «Точка безубыточности» (02.01.2027): план постоянных по статьям берётся из бюджета (months[ym].fixed), вручную — только статьи, которых нет в бюджете. */
 (function(){
   var WHO=["director","accountant"];
   var MN=["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
@@ -17,6 +18,13 @@
   var ALL=REV.map(function(r){return r[0]}).concat(["other_inc"],COST.map(function(c){return c[0]}));
   var LBL={other_inc:"Прочие доходы"};REV.concat(COST).forEach(function(r){LBL[r[0]]=r[1]});
   var KIND={};COST.forEach(function(c){KIND[c[0]]=c[2]});
+  /* постоянные затраты по статьям расходов — план для вкладки «Точка безубыточности» (входят в строки бюджета выше) */
+  var FIXED_DEF=[["salary_office_fixed","ЗП офис (оклад)"],["com_salary_fixed","ЗП салонов (оклад)"],["salary_prod_fixed","ЗП производство (оклад)"],["com_rent","Аренда салона"],
+    ["gen_electricity","Электроэнергия"],["gen_gas","АлматыГаз"],["gen_internet","Интернет и связь"],["gen_cleaning","Уборка"],["gen_trash","Вывоз мусора"]];
+  function fixedList(){var out=FIXED_DEF.map(function(x){return[x[0],x[1]]}),seen={};out.forEach(function(x){seen[x[0]]=1});
+    try{(typeof _expenseCats!=="undefined"&&_expenseCats||[]).forEach(function(c){if(!c||!c.is_fixed||c.active===false)return;if(seen[c.code]){out.forEach(function(x){if(x[0]===c.code)x[1]=c.name||x[1]})}else{out.push([c.code,c.name||c.code]);seen[c.code]=1}})}catch(e){}
+    return out}
+  function fixedName(code){var n=code;fixedList().forEach(function(x){if(x[0]===code)n=x[1]});return n}
   var B={year:null,rec:null,fact:{},prev:{},err:"",busy:false,view:"month",ym:"",noDb:false};
   window._erpBudget=window._erpBudget||{};
 
@@ -52,6 +60,9 @@
   window.erpBudgetMonth=function(ym){var rec=window._erpBudget[String(ym).slice(0,4)];if(!rec)return null;var p=planM(rec,ym);var rev=sumRev(p);if(!rev)return null;
     return{revenue:Math.round(rev),profit:Math.round(profit(p)+(+p.build||0)),by:"Бюджет "+rec.year,at:rec.updated_at,fromBudget:true}};
   window.erpBudgetKpi=function(){var rec=window._erpBudget[String(new Date().getFullYear())];if(!rec)return null;var t=targets(rec),be=beYear(rec);return{zp_pct:t.zp_pct,mat_pct:t.mat_pct,be_month:be?Math.round(be.month):null,year:rec.year}};
+  window.erpBudgetFixed=function(ym){var rec=window._erpBudget[String(ym).slice(0,4)];if(!rec)return null;var f=planM(rec,ym).fixed;if(!f||typeof f!=="object")return null;
+    var out={},n=0;Object.keys(f).forEach(function(k){if(+f[k]>0){out[k]=+f[k];n++}});return n?out:null};
+  window.erpBudgetEnsure=function(y){y=String(y);if(window._erpBudget[y]!==undefined||!can())return Promise.resolve(window._erpBudget[y]||null);return loadYear(y,false).catch(function(){window._erpBudget[y]=null;return null})};
   function hookMp(){var f=window.mpGet;if(typeof f!=="function"||f.__bud)return;var w=function(ym){var p=f.apply(this,arguments);if(p)return p;try{return window.erpBudgetMonth(ym)}catch(e){return null}};w.__bud=true;window.mpGet=w}
 
   async function loadYear(y,force){
@@ -146,6 +157,12 @@
       tile("n","Точка безубыточности по бюджету",be?mln(be.month)+" млн в месяц":"—",be?"маржа после ЗП производства, материалов и сбыта "+pc(be.margin*100):"")+
       "</div>"}
 
+  function fixedCard(){var rows=fixedList().map(function(x){var t=0;periodList().forEach(function(k){t+=+((planM(B.rec,k).fixed||{})[x[0]]||0)});return[x[1],t]}).filter(function(r){return r[1]>0});
+    if(!rows.length)return'<div class="bud-note">Постоянные затраты по статьям для «Точки безубыточности» в бюджете не заданы: их можно вписать в «✏️ Изменить план».</div>';
+    var tot=rows.reduce(function(a,r){return a+r[1]},0);
+    return'<div class="card" style="padding:12px;margin-top:12px"><div style="font-weight:600;margin-bottom:6px">Постоянные затраты по статьям — план для «Точки безубыточности»</div><table class="bud-t"><tr><th>Статья</th><th>В месяц</th><th>За год</th></tr>'+
+      rows.map(function(r){return"<tr><td>"+esc(r[0])+"</td><td>"+mln(r[1]/12,2)+"</td><td>"+mln(r[1])+"</td></tr>"}).join("")+'<tr class="bud-sum"><td>Итого</td><td>'+mln(tot/12,2)+"</td><td>"+mln(tot)+"</td></tr></table>"+
+      '<div class="bud-note">Эти статьи уже входят в строки бюджета выше (оклады — в ЗП, аренда и коммунальные — в административные и сбыт). Вкладка «Точка безубыточности» берёт план отсюда.</div></div>'}
   function render(){var d=myDiv();if(!d)return;css();var body=document.getElementById("bud-body");if(!body)return;
     if(!can()){body.innerHTML='<div class="bud-note">Бюджет видят директор и главный бухгалтер.</div>';return}
     if(B.busy&&!B.rec){body.innerHTML='<div class="bud-note">Загружаю бюджет и факт из журнала…</div>';return}
@@ -164,7 +181,7 @@
     else if(B.view==="ytd"){var ld=lastDone();
       if(!ld)h+='<div class="bud-note">Закрытых месяцев '+B.year+" года ещё нет.</div>";
       else h+='<div class="card" style="padding:12px"><div style="font-weight:600;margin-bottom:6px">С начала года по '+MN[+ld.slice(5)-1].toLowerCase()+"</div>"+tableFor(periodList().filter(function(k){return k<=ld}))+"</div>"}
-    else if(B.view==="year"){h+='<div class="card" style="padding:12px"><div style="font-weight:600;margin-bottom:6px">План на '+B.year+" год по статьям</div>"+tableFor(periodList(),{nofact:false,cur:true})+'<div class="bud-note">Факт — по сегодняшний день, поэтому светофор здесь не ставится.</div></div>'}
+    else if(B.view==="year"){h+='<div class="card" style="padding:12px"><div style="font-weight:600;margin-bottom:6px">План на '+B.year+" год по статьям</div>"+tableFor(periodList(),{nofact:false,cur:true})+'<div class="bud-note">Факт — по сегодняшний день, поэтому светофор здесь не ставится.</div></div>'+fixedCard()}
     else{h+='<div class="card" style="padding:12px">'+matrix()+"</div>"}
     var dd=B.rec.data||{};
     h+='<div class="bud-note">'+(dd.method?esc(dd.method)+". ":"")+(dd.source?esc(dd.source)+". ":"")+"Изменён "+esc(new Date(B.rec.updated_at).toLocaleString("ru-RU"))+(B.rec.updated_by?" ("+esc(B.rec.updated_by)+")":"")+".</div>"+
@@ -210,6 +227,11 @@
       h+='<tr class="'+(sub?"bud-sub":"")+'"><td>'+esc(LBL[k])+'</td><td><input id="bud-y-'+k+'" type="number" step="0.1" value="'+mln(T.tot[k]||0,1).replace(/\s/g,"").replace(",",".")+'"></td><td><button class="btn btn-ghost btn-sm" title="Разложить годовую сумму по месяцам" onclick="budSpread(\''+k+'\')">↦</button></td>';
       for(var i=0;i<12;i++){var v=(ED.months[ymOf(B.year,i)][k]||0)/1e6;h+='<td><input type="number" step="0.01" value="'+(Math.round(v*100)/100)+'" onchange="budCell(\''+k+"',"+i+',this.value)"></td>'}
       h+="</tr>"});
+    h+='<tr><td colspan="15" style="padding-top:10px;font-weight:600">Постоянные затраты по статьям — план для «Точки безубыточности» (они уже входят в строки выше)</td></tr>';
+    fixedList().forEach(function(x){var k=x[0],tot=0;for(var j=0;j<12;j++)tot+=+((ED.months[ymOf(B.year,j)].fixed||{})[k]||0);
+      h+='<tr class="bud-sub"><td>'+esc(x[1])+'</td><td><input id="bud-fy-'+k+'" type="number" step="0.1" value="'+(Math.round(tot/1e5)/10)+'"></td><td><button class="btn btn-ghost btn-sm" title="Разложить ровно по месяцам" onclick="budSpreadFixed(\''+k+'\')">↦</button></td>';
+      for(var i=0;i<12;i++){var v=((ED.months[ymOf(B.year,i)].fixed||{})[k]||0)/1e6;h+='<td><input type="number" step="0.01" value="'+(Math.round(v*1000)/1000)+'" onchange="budCellFixed(\''+k+"',"+i+',this.value)"></td>'}
+      h+="</tr>"});
     h+='<tr class="bud-sum"><td>Реализация</td><td>'+mln(sumRev(T.tot))+"</td><td></td>"+T.mrev.map(function(v){return"<td>"+mln(v)+"</td>"}).join("")+"</tr>";
     h+='<tr class="bud-sum"><td>Прибыль</td><td>'+mln(profit(T.tot))+"</td><td></td>"+T.mpro.map(function(v){return"<td"+(v<0?' class="bud-neg"':"")+">"+mln(v)+"</td>"}).join("")+"</tr>";
     var r=sumRev(T.tot);h+='<tr class="bud-kpi"><td>ЗП всего, %</td><td>'+pc(r?zpAll(T.tot)/r*100:null)+'</td><td colspan="13"></td></tr>';
@@ -227,6 +249,9 @@
   function spread(k){var inp=document.getElementById("bud-y-"+k);if(!inp)return;var tot=Math.round((+String(inp.value).replace(",",".")||0)*1e6);var how=(document.getElementById("bud-how")||{}).value||"smooth";
     var sh=shape(how,k),acc=0;for(var i=0;i<12;i++){var v=i<11?Math.round(tot*sh[i]/1000)*1000:tot-acc;acc+=v;ED.months[ymOf(B.year,i)][k]=v}}
   window.budSpread=function(k){if(!ED)return;edKeep();spread(k);edDraw()};
+  window.budCellFixed=function(k,i,v){if(!ED)return;var m=ED.months[ymOf(B.year,i)];m.fixed=m.fixed||{};m.fixed[k]=Math.round((+String(v).replace(",",".")||0)*1e6);edKeep();edDraw()};
+  window.budSpreadFixed=function(k){if(!ED)return;edKeep();var inp=document.getElementById("bud-fy-"+k);var tot=Math.round((+String(inp&&inp.value||0).replace(",",".")||0)*1e6),acc=0;
+    for(var i=0;i<12;i++){var m=ED.months[ymOf(B.year,i)];m.fixed=m.fixed||{};var v=i<11?Math.round(tot/12/1000)*1000:tot-acc;acc+=v;m.fixed[k]=v}edDraw()};
   window.budSpreadAll=function(){if(!ED)return;edKeep();ALL.forEach(spread);ED.method=({smooth:"Сглаженно: половина по сезонности реализации прошлого года, половина ровно",season:"Как в прошлом году",even:"Ровно по месяцам"})[ED._how]+"; оклады и постоянные расходы ровно";edDraw()};
   window.budSave=async function(){if(!ED)return;edKeep();var T=edTot();
     if(!confirm("Сохранить бюджет "+B.year+" года?\n\nРеализация "+mln(sumRev(T.tot))+" млн, прибыль "+mln(profit(T.tot))+" млн.\nПлан увидят директор и главный бухгалтер; «План месяца» и «Показатели» возьмут его."))return;
@@ -250,12 +275,52 @@
       XLSX.utils.book_append_sheet(wb,w1,"Бюджет");XLSX.utils.book_append_sheet(wb,w2,"План-факт");XLSX.writeFile(wb,"Бюджет "+B.year+".xlsx")
     },function(){alert("Не удалось загрузить Excel")})};
 
+  /* ---------- «Точка безубыточности»: план постоянных из бюджета ---------- */
+  function bepPeriod(){try{return typeof fcCurrentPeriod!=="undefined"&&fcCurrentPeriod||""}catch(e){return""}}
+  function bepBud(){var per=bepPeriod();return per?window.erpBudgetFixed(per):null}
+  function bepRows(){var f=bepBud();if(!f)return[];var per=bepPeriod();return Object.keys(f).map(function(k){return{name:fixedName(k),category:k,plan:f[k],approved:true,fromBudget:true,period:per}})}
+  function hookBep(){
+    if(typeof loadFixedCostsPeriod==="function"&&!loadFixedCostsPeriod.__bud){var lo=loadFixedCostsPeriod;
+      var wl=async function(){var r=await lo.apply(this,arguments);try{var per=bepPeriod();await window.erpBudgetEnsure(per.slice(0,4));var f=bepBud();
+        if(f&&typeof fcPlanData!=="undefined"){fcPlanData=fcPlanData.filter(function(x){return!(x.category in f)});renderFCPlanTable();renderBEPKpi()}else if(f===null){try{renderBEPKpi()}catch(e){}}}catch(e){console.warn("budget bep",e&&e.message)}return r};
+      wl.__bud=true;loadFixedCostsPeriod=wl}
+    if(typeof getApprovedFixedCosts==="function"&&!getApprovedFixedCosts.__bud){var ga=getApprovedFixedCosts;
+      var wg=function(){var f=bepBud()||{};var own=ga.apply(this,arguments).filter(function(x){return!(x.category in f)});return bepRows().concat(own)};wg.__bud=true;getApprovedFixedCosts=wg}
+    if(typeof renderFCPlanTable==="function"&&!renderFCPlanTable.__bud){var rt=renderFCPlanTable;
+      var wr=function(){var res=rt.apply(this,arguments);try{bepDraw()}catch(e){console.warn("budget bep draw",e&&e.message)}return res};wr.__bud=true;renderFCPlanTable=wr}
+    if(typeof renderBEPKpi==="function"&&!renderBEPKpi.__bud){var rk=renderBEPKpi;
+      var wk=function(){var res=rk.apply(this,arguments);try{bepKpi()}catch(e){}return res};wk.__bud=true;renderBEPKpi=wk}
+  }
+  function bepDraw(){var tb=document.getElementById("fc-plan-tbody"),tf=document.getElementById("fc-plan-tfoot");if(!tb)return;var rows=bepRows(),f=bepBud()||{},per=bepPeriod();
+    var fmt=function(n){return n>0?"₸"+Math.round(n).toLocaleString("ru-RU"):"—"};
+    /* ручные строки со статьёй из бюджета: предупреждение, в план не идут */
+    if(typeof fcPlanData!=="undefined")fcPlanData.forEach(function(x,i){var tr=tb.rows[i];if(!tr)return;var sel=tr.querySelector("select");if(sel)Array.prototype.forEach.call(sel.options,function(o){if(o.value in f&&o.value!==x.category)o.disabled=true});
+      if(x.category in f&&tr.cells[0]&&!tr.querySelector(".bud-dup"))tr.cells[0].insertAdjacentHTML("beforeend",'<div class="bud-dup" style="font-size:11px;color:var(--red)">эта статья есть в бюджете, план берётся оттуда — выберите другую статью</div>')});
+    if(!rows.length){var hh=document.getElementById("fc-period-hint");if(hh&&can()&&!hh.querySelector(".bud-hint")&&per)hh.insertAdjacentHTML("beforeend",'<span class="bud-hint"> · в бюджете на этот месяц постоянные по статьям не заданы, план вводится здесь</span>');return}
+    if(tb.rows.length===1&&tb.rows[0].cells.length===1)tb.innerHTML="";
+    var tp=0,tfa=0,html="";
+    rows.forEach(function(r){var fact=0,note="";try{fact=getFCFact(r.category,per)||0}catch(e){}
+      if(typeof bzSalaryFact==="function"&&typeof BZ_MAP!=="undefined"&&BZ_MAP[r.category]){var z=bzSalaryFact(r.category,per);if(!z.ready)note='<div style="font-size:10px;color:var(--text3)">загрузка начислений…</div>';else if(!z.monthHas)note='<div style="font-size:10px;color:var(--text3)">нет начислений</div>';else note='<div style="font-size:10px;color:var(--text3)">из начислений</div>'}
+      var diff=fact-r.plan;tp+=r.plan;tfa+=fact;var dc=diff>0?"var(--red)":diff<0?"var(--green)":"var(--text3)";
+      html+='<tr class="bud-bep-row" style="background:var(--bg)"><td style="font-size:13px">'+esc(r.name)+' <span style="font-size:10px;color:var(--accent);border:1px solid var(--accent);border-radius:8px;padding:0 5px" title="План этой статьи задаётся в Финансы → 🎯 Бюджет">из бюджета</span></td>'+
+        '<td style="font-size:12px;color:var(--text2)">'+esc(r.name)+'</td><td style="text-align:right;font-family:monospace">'+fmt(r.plan)+'</td><td style="text-align:center;color:var(--text3)">—</td>'+
+        '<td style="text-align:right;font-family:monospace;color:var(--text2)">'+fmt(fact)+note+'</td><td style="text-align:right;font-family:monospace;color:'+dc+';font-weight:600">'+(Math.round(diff)===0?"—":(diff>0?"+":"−")+fmt(Math.abs(diff)))+'</td>'+
+        '<td style="text-align:center"><input type="checkbox" checked disabled title="Статья из бюджета всегда идёт в расчёт" style="width:16px;height:16px"></td><td></td></tr>'});
+    tb.insertAdjacentHTML("beforeend",html);
+    var own=(typeof fcPlanData!=="undefined"?fcPlanData:[]).filter(function(x){return!(x.category in f)}),op=0,of=0;own.forEach(function(x){op+=+x.plan||0;try{of+=getFCFact(x.category,per)||0}catch(e){}});
+    var P=tp+op,F=tfa+of;
+    if(tf)tf.innerHTML='<tr style="background:var(--bg3);font-weight:700"><td colspan="2" style="padding:8px 12px">Итого:</td><td style="text-align:right;font-family:monospace;color:var(--red)">₸'+Math.round(P).toLocaleString("ru-RU")+'</td><td></td><td style="text-align:right;font-family:monospace;color:var(--text2)">₸'+Math.round(F).toLocaleString("ru-RU")+'</td><td style="text-align:right;font-family:monospace;color:'+(F>P?"var(--red)":"var(--green)")+'">'+(Math.round(F-P)===0?"₸0":(F>P?"+":"−")+"₸"+Math.round(Math.abs(F-P)).toLocaleString("ru-RU"))+'</td><td colspan="2"></td></tr>';
+    var h=document.getElementById("fc-period-hint");if(h&&!h.querySelector(".bud-hint"))h.insertAdjacentHTML("beforeend",'<span class="bud-hint"> · план статей с меткой «из бюджета» меняется в Финансы → 🎯 Бюджет; здесь вручную — только статьи, которых нет в бюджете</span>')}
+  function bepKpi(){var el=document.getElementById("bep-kpi");if(!el||el.querySelector(".bud-bep-kpi"))return;var per=bepPeriod()||today().ym;var rec=window._erpBudget[per.slice(0,4)];if(!rec)return;var be=beYear(rec);if(!be)return;
+    var P=planM(rec,per),fix=0;COST.forEach(function(c){if(c[2]==="fix")fix+=+P[c[0]]||0});
+    el.insertAdjacentHTML("beforeend",'<div class="bep-kpi-card bud-bep-kpi" title="Как в «Показателях»: постоянные строки бюджета (ЗП офиса и салонов, административные, прочие, стройка) делятся на маржу бюджета после ЗП производства, материалов и сбыта"><div class="bep-kpi-label">Точка безубыточности по бюджету '+rec.year+'</div><div class="bep-kpi-value" style="color:var(--accent)">'+(typeof fmtCurrency==="function"?fmtCurrency(Math.round(be.month)):mln(be.month)+" млн")+'</div><div style="font-size:11px;color:var(--text3)">в месяц, маржа '+pc(be.margin*100)+', постоянные '+mln(fix)+' млн</div></div>')}
+
   /* ---------- подключение ---------- */
   document.addEventListener("click",function(e){var t=e.target&&e.target.closest&&e.target.closest("#finance-tabs .tab");if(t&&!/showFinanceBudget/.test(t.getAttribute("onclick")||"")){var d=myDiv();if(d)d.style.display="none"}},true);
   function wrapTab(){var f=window.showFinanceTab;if(typeof f!=="function"||f.__rbud)return;var w=function(){var d=myDiv();if(d)d.style.display="none";return f.apply(this,arguments)};w.__rbud=true;Object.keys(f).forEach(function(k){w[k]=f[k]});window.showFinanceTab=w}
   function vis(){var t=document.getElementById("fin-tab-budget");if(t)t.style.display=can()?"":"none"}
-  function boot(){hookMp();vis();if(!can())return;var y=String(new Date().getFullYear());loadYear(y,true).catch(function(){})}
-  wrapTab();window.addEventListener("load",function(){wrapTab();hookMp()});
+  function boot(){hookMp();hookBep();vis();if(!can())return;var y=String(new Date().getFullYear());loadYear(y,true).catch(function(){})}
+  wrapTab();window.addEventListener("load",function(){wrapTab();hookMp();hookBep()});
   if(typeof erpAfterLogin==="function")erpAfterLogin(function(){window._erpBudget={};boot()});
-  setInterval(vis,3000);hookMp();
+  setInterval(vis,3000);hookMp();hookBep();
 })();
