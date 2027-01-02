@@ -4901,6 +4901,7 @@ style="font-size:12px;padding:4px 8px">
 <div class="tab" onclick="showFinanceVyrabotka(this)">👷 Выработка</div>
 <div class="tab" onclick="showFinanceSkidki(this)">💸 Скидки и брак</div>
 <div class="tab" onclick="showFinanceSebest(this)">🧮 Себестоимость до заказа</div>
+<div class="tab" id="fin-tab-budget" style="display:none" onclick="showFinanceBudget(this)">🎯 Бюджет</div>
 </div>
 
 <!-- TAB: P&L -->
@@ -5338,6 +5339,21 @@ style="flex:1;min-width:220px;font-size:13px" oninput="renderMarginReport()">
 <button class="btn btn-ghost btn-sm" onclick="exportOSVExcel()">📥 Excel</button>
 </div>
 <div id="osv-body"></div>
+</div>
+
+<!-- БЮДЖЕТ И ПЛАН-ФАКТ (erp-byudzhet.js) -->
+<div id="finance-budget" style="display:none">
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+<div style="font-size:12px;color:var(--text3)">🎯 Бюджет по месяцам и статьям и его выполнение по общему журналу</div>
+<div style="flex:1"></div>
+<select id="bud-year" onchange="budSetYear(this.value)" style="font-size:12px;width:auto"></select>
+<select id="bud-view" onchange="budSetView(this.value)" style="font-size:12px;width:auto"><option value="month">Месяц</option><option value="ytd">С начала года</option><option value="matrix">По месяцам</option><option value="year">План на год</option></select>
+<select id="bud-month" onchange="budSetMonth(this.value)" style="font-size:12px;width:auto"></select>
+<button class="btn btn-ghost btn-sm" onclick="budReload()">↻</button>
+<button class="btn btn-ghost btn-sm" id="bud-edit-btn" onclick="budEdit(false)">✏️ Изменить план</button>
+<button class="btn btn-ghost btn-sm" onclick="exportBudgetExcel()">📥 Excel</button>
+</div>
+<div id="bud-body"></div>
 </div>
 
 <!-- СЕБЕСТОИМОСТЬ ДО ЗАКАЗА (erp-sebest.js) -->
@@ -8815,7 +8831,7 @@ body.zd-can .zd-only{display:inline-flex!important}
 <script src="erp-proschet.js?v=d9036d45" charset="utf-8"></script>
 <script src="erp-bep-zp.js?v=c0da6dfe" charset="utf-8"></script>
 <script src="erp-reshite.js?v=f8d5c452" charset="utf-8"></script>
-<script src="erp-kpi.js?v=d6e96405" charset="utf-8"></script>
+<script src="erp-kpi.js?v=73aa03fe" charset="utf-8"></script>
 <script src="erp-vozrast.js?v=768e3fdd" charset="utf-8"></script>
 <script src="erp-planfakt.js?v=426e4935" charset="utf-8"></script>
 <script src="erp-oborot.js?v=627a1243" charset="utf-8"></script>
@@ -8827,7 +8843,7 @@ body.zd-can .zd-only{display:inline-flex!important}
 <script src="erp-sebest.js?v=a3e119e3" charset="utf-8"></script>
 <script src="erp-problemy.js?v=51c45396" charset="utf-8"></script>
 <script src="erp-dostavka.js?v=812a227b" charset="utf-8"></script>
-<script src="erp-pl-ifrs.js?v=170ef9c0" charset="utf-8"></script>
+<script src="erp-pl-ifrs.js?v=170ef9c0" charset="utf-8"></script> <script src="erp-byudzhet.js?v=5458f192" charset="utf-8"></script>
 <script src="erp-kritost.js?v=5a369974" charset="utf-8"></script>
 
 <script src="erp-lazy.js?v=966ea623" charset="utf-8"></script>
