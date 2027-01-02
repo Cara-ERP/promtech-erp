@@ -89,7 +89,7 @@ function formHtml(){var t=typeOf(BL.type);
   h+='<div style="margin-top:8px"><label style="font-size:12px;color:var(--text3)">📷 Фото примера или эскиз с телефона'+(t.photoReq?' <b style="color:var(--red)">*</b>':"")+'</label>'+
     '<input id="blk-photo" type="file" accept="image/*" capture="environment" multiple onchange="erpBlankPhotos(this)" style="width:100%"><div id="blk-photo-n" style="font-size:11px;color:var(--text3)"></div></div>';
   return h}
-function render(){var b=$("blk-box");if(!b)return;var keep=BL.photos||[];b.innerHTML=formHtml();var n=$("blk-photo-n");if(n&&keep.length)n.textContent="Добавлено фото: "+keep.length}
+function render(){var b=$("blk-inner")||$("blk-box");if(!b)return;var keep=BL.photos||[];b.innerHTML=formHtml();var n=$("blk-photo-n");if(n&&keep.length)n.textContent="Добавлено фото: "+keep.length}
 window.erpBlankType=function(id){BL.type=id;render();loadFabrics();var first=document.querySelector("#blk-box #blk-sz-w");if(first)try{first.focus()}catch(e){}};
 window.erpBlankSet=function(el){BL.vals[el.dataset.k]=el.value;el.style.borderColor=""};
 window.erpBlankPhotos=function(el){BL.photos=(BL.photos||[]).concat([].slice.call(el.files||[]));var n=$("blk-photo-n");if(n)n.textContent="Добавлено фото: "+BL.photos.length;try{el.value=""}catch(e){}};
@@ -121,10 +121,10 @@ function hasCrm(){var u=me();if(u.login==="director")return true;var p=(u.r&&u.r
 function inject(){BL={type:"",vals:{qty:"1"},photos:[]};var t=$("prjn-title");if(!t||$("blk-box"))return;
   var wrap=t.parentNode,box=document.createElement("div");box.id="blk-box";
   box.style.cssText="padding:10px 12px;border-radius:10px;border:1px solid var(--accent);background:rgba(79,142,247,.06)";
-  wrap.parentNode.insertBefore(box,wrap);render();
+  box.innerHTML='<div id="blk-inner"></div>';wrap.parentNode.insertBefore(box,wrap);render();
   var lab=wrap.querySelector("label");if(lab)lab.innerHTML='Название <span style="font-size:11px">(можно пусто: соберу из типа и размера)</span>';
   t.placeholder="Напр.: Витрина по фото клиента";
-  var d=$("prjn-desc");if(d){var dl=d.parentNode.querySelector("label");if(dl)dl.textContent="Свободные пожелания клиента";d.placeholder="Всё, чего нет в полях: узор, резьба, фурнитура, место установки, срок…";d.rows=3}
+  var d=$("prjn-desc");if(d){var dw=d.parentNode,dl=dw.querySelector("label");if(dl)dl.innerHTML='<b style="color:var(--text2)">Прочие пожелания</b> — всё, что не вошло в поля выше';d.placeholder="Напр.: резьба по фото, особая фурнитура, место установки, подъём на этаж, пожелания по сроку…";d.rows=3;dw.style.marginTop="8px";box.appendChild(dw)}
   var fl=$("prjn-files");if(fl){var l2=fl.parentNode.querySelector("label");if(l2)l2.textContent="Чертежи, скрины, файлы (можно несколько)"}
   var bt=$("prjn-save");if(bt&&isClient())bt.textContent="📨 Отправить бланк";
   loadFabrics()}
@@ -134,7 +134,7 @@ async function create(orig,self,args){if(!BL.type&&!isClient())return orig.apply
     if(r.t){["w","d","h"].forEach(function(k){var el=$("blk-sz-"+k);if(el&&!num(el.value)&&r.err.indexOf(r.t.sz[k])>=0)el.style.borderColor="var(--red)"})}
     var box=$("blk-box");if(box)try{box.scrollIntoView({block:"start"})}catch(e){}return}
   var b=r.b,ti=$("prjn-title");if(ti&&!ti.value.trim())ti.value=b.typeName+(b.sizeText?" "+b.sizeText:"")+" по бланку";
-  var d=$("prjn-desc"),free=d?d.value.trim():"";if(d)d.value=text(b)+(free?"\nПожелания: "+free:"");
+  var d=$("prjn-desc"),free=d?d.value.trim():"";if(d)d.value=text(b)+(free?"\nПрочие пожелания: "+free:"");
   if(free)b.wish=free;
   var bs=$("prjn-base"),ch=$("prjn-chg");if(bs&&bs.value.trim())b.base=bs.value.trim();if(ch&&ch.value.trim())b.chg=ch.value.trim();
   try{var bp=b.base&&(typeof catalogData!=="undefined"&&catalogData||[]).filter(function(x){return x.name===b.base})[0];if(bp)b.base_id=bp.id}catch(e){}
@@ -150,7 +150,7 @@ async function create(orig,self,args){if(!BL.type&&!isClient())return orig.apply
 /* ---------- карточка проекта ---------- */
 function blankHtml(b,opt){opt=opt||{};var rows=[["Тип",b.typeName||b.type],["Размер, мм",b.sizeText||"—"],["Кол-во",b.qty||1]];
   if(b.base)rows.push(["Основа из каталога",b.base]);if(b.chg)rows.push(["Что меняем",b.chg]);
-  Object.keys(b.fields||{}).forEach(function(k){rows.push([b.fields[k].l,b.fields[k].v])});if(b.wish)rows.push(["Пожелания",b.wish]);
+  Object.keys(b.fields||{}).forEach(function(k){rows.push([b.fields[k].l,b.fields[k].v])});if(b.wish)rows.push(["Прочие пожелания",b.wish]);
   return'<table style="width:100%;border-collapse:collapse;font-size:13px">'+rows.map(function(r){return'<tr><td style="padding:3px 8px 3px 0;color:var(--text3,#666);width:38%;vertical-align:top;border-bottom:1px solid var(--border,#ddd)">'+E(r[0])+'</td><td style="padding:3px 0;border-bottom:1px solid var(--border,#ddd);font-weight:600">'+E(r[1])+"</td></tr>"}).join("")+"</table>"}
 function cardBlock(){var p=(typeof prjData!=="undefined"&&prjData||[]).filter(function(x){return x.id===prjCurId})[0];if(!p)return;var b=window.erpBlankGet(p);if(!b)return;
   var body=$("prjModalBody");if(!body||$("blk-card"))return;var hd=body.querySelector(".modal-header");var el=document.createElement("div");el.id="blk-card";
