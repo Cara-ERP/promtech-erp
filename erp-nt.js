@@ -2,7 +2,7 @@
 (function(){
 var NT={user:"",rows:[],late:[],log:[],view:"open",scope:"me",at:0,busy:false,err:"",first:true,tg:null,tgMsg:""};
 var ADM=["director","darhan","accountant"];
-var KI={confirm:"✅",issue:"⚠",arrive:"📥",defect:"🧩",mreq:"🛒",kto:"🧮",dchat:"💬",prj:"📐"};
+var KI={confirm:"✅",issue:"⚠",arrive:"📥",defect:"🧩",mreq:"🛒",kto:"🧮",dchat:"💬",prj:"📐",task:"📋"};
 function me(){return String(window._currentUser||"").toLowerCase()}
 function adm(){return ADM.indexOf(me())>=0}
 function E(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -51,7 +51,7 @@ function card(n,done,who){
   if(!done){
     if(n.kind==="confirm")a=btn("✔ Подтвердить","ntAct("+n.id+",'confirm')",1)+btn("↩ Вернуть","ntAct("+n.id+",'return')");
     else if(n.kind==="issue")a=btn("✋ Беру","ntAct("+n.id+",'take')",1)+btn("✔ Решено","ntAct("+n.id+",'resolve')");
-    else if(n.kind==="arrive")a=btn("👤 Дать задание","ntAct("+n.id+",'assign')",1);else if(n.kind==="mreq")a=btn("🛒 Открыть заявку","mrqFromNt("+n.ref_id+")",1);else if(n.kind==="kto")a=btn("🧮 Открыть задание","kqTaskOpen("+n.ref_id+")",1);else if(n.kind==="dchat")a=btn("💬 Открыть переписку","dcOpenFromNt("+n.ref_id+")",1);else if(n.kind==="prj")a=btn("📐 Открыть проект","prjFromNt("+n.ref_id+")",1);else if(n.kind==="issues")a=btn("🔎 Открыть проблемы","pbOpen()",1);
+    else if(n.kind==="arrive")a=btn("👤 Дать задание","ntAct("+n.id+",'assign')",1);else if(n.kind==="mreq")a=btn("🛒 Открыть заявку","mrqFromNt("+n.ref_id+")",1);else if(n.kind==="kto")a=btn("🧮 Открыть задание","kqTaskOpen("+n.ref_id+")",1);else if(n.kind==="dchat")a=btn("💬 Открыть переписку","dcOpenFromNt("+n.ref_id+")",1);else if(n.kind==="prj")a=btn("📐 Открыть проект","prjFromNt("+n.ref_id+")",1);else if(n.kind==="issues")a=btn("🔎 Открыть проблемы","pbOpen()",1);else if(n.kind==="task")a=btn("✔ Сделано","ntAct("+n.id+",'done')",1);
     a+=(n.order_num?btn("Открыть","ntAct("+n.id+",'open')"):"")+btn("Скрыть","ntAct("+n.id+",'hide')");
   }
   var st=done?'<div style="font-size:12px;color:var(--green);margin-top:4px">✔ '+E(n.answer||"")+(n.done_by?" · "+E(n.done_by):"")+" · "+tm(n.done_at)+"</div>":"";
@@ -122,6 +122,7 @@ window.ntAct=async function(id,act){
   var n=find(id);if(!n||NT.busy&&act!=="open")return;
   try{
     if(act==="hide"){await rpc("erp_nt_answer",{p_id:id,p_answer:"скрыто"})}
+    else if(act==="done"){await rpc("erp_nt_answer",{p_id:id,p_answer:"сделано"})}
     else if(act==="open"){goItem(n);return}
     else if(act==="confirm"||act==="return"){if(await openShift(n)){if(act==="confirm")await szConfirm(n.ref_id);else await szMark(n.ref_id,"return")}}
     else if(act==="take"||act==="resolve"){

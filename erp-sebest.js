@@ -261,6 +261,71 @@
     me.style.display="block";window.renderSebest()};
   document.addEventListener("click",function(e){var t=e.target&&e.target.closest&&e.target.closest("#finance-tabs .tab");if(t&&!/showFinanceSebest/.test(t.getAttribute("onclick")||"")){var me=myDiv();if(me)me.style.display="none"}
     if(!(e.target&&e.target.closest&&e.target.closest("#sbc-found,#sbc-q,#sbc-mfound,#sbc-mq"))){["sbc-found","sbc-mfound"].forEach(function(id){var b=document.getElementById(id);if(b)b.style.display="none"})}},true);
+  // ── Этап 4 (02.01.2027): блок «🧮 Себестоимость» для бланка / запроса на расчёт и просчёта КТО ──
+  // window.erpSebestCalc(opt) → Promise({...}) — считает без вкладки; window.erpSebestBlock(el,opt) — рисует блок.
+  // opt: {product_id (основа из каталога), name, qty, size:{L,W,H} мм, tech, project_id, price (цена за 1 шт для проверки)}.
+  // Материалы: карта КТО по проекту (материалы+кромка+фурнитура из её итогов) → нормы основы × поправка на размер → доля по виду.
+  // Работа: расценки Дархана по основе / этапы технологии, как во вкладке. Дилерам и салонам блок не показывается.
+  function sbCanSee(){try{var l=String(window._currentUser||"").toLowerCase();var r=(typeof getCurrentRole==="function"&&getCurrentRole())||{};
+    if(r.channel&&/^(dealer_|salon_)/.test(String(r.channel)))return false;if(["director","accountant","darhan","manager"].indexOf(l)>=0)return true;
+    var p=r.pages||[];return Array.isArray(p)&&(p.indexOf("tekhprep")>=0||p.indexOf("finance")>=0)}catch(e){return false}}
+  window.erpSebestCanSee=sbCanSee;
+  function ktoCard(pid){if(!pid)return Promise.resolve(null);var H=typeof sbHeaders!=="undefined"?sbHeaders:{};
+    return fetch(SUPABASE_URL+"/rest/v1/tp_cards?select=id,num,status,items,totals,updated_at&project_id=eq."+encodeURIComponent(pid)+"&status=neq.cancelled&order=updated_at.desc&limit=1",{headers:H})
+      .then(function(r){return r.ok?r.json():[]}).then(function(a){return a&&a[0]||null}).catch(function(){return null})}
+  var BLANK_TECH={vit:"T6",shk:"T6",sten:"T6",kom:"T6",kuh:"T6",dr:"T6",kon:"T3",stol:"T3",kro:"T4",soft:"T2"};
+  function normOpt(o){o=Object.assign({},o||{});var z=o.size||{};o.size={L:+(z.L||z.w)||0,W:+(z.W||z.d)||0,H:+(z.H||z.h)||0};
+    var b=o.blank;if(!o.tech&&b&&b.type){var t=BLANK_TECH[b.type]||null;if(b.type==="soft"){var k=b.fields&&b.fields.softkind&&String(b.fields.softkind.v||"");if(/стул/i.test(k))t="T1"}if(t)o.tech=t}
+    if(!o.qty&&b&&b.qty)o.qty=+b.qty||1;return o}
+  var SB_CACHE={};
+  window.erpSebestCalc=function(opt){opt=normOpt(opt);var ck=JSON.stringify([opt.product_id,opt.name,opt.qty,opt.size,opt.tech,opt.project_id,opt.price]);var hit=SB_CACHE[ck];if(hit&&Date.now()-hit.t<60000)return hit.p;
+    var pr=window.__erpSebestCalc0(opt);SB_CACHE[ck]={t:Date.now(),p:pr};pr.catch(function(){delete SB_CACHE[ck]});return pr};
+  window.__erpSebestCalc0=function(opt){
+    return Promise.all([load(),ktoCard(opt.project_id)]).then(function(a){var card=a[1],keep=S,res;
+      try{S=newState();var p=opt.product_id?D.prod.filter(function(x){return x.id===opt.product_id})[0]:null;
+        S.coefHand=false;S.priceHand=!!opt.price;S.price=+opt.price||0;S.nw={L:+(opt.size&&opt.size.L)||0,W:+(opt.size&&opt.size.W)||0,H:+(opt.size&&opt.size.H)||0};
+        if(opt.tech)S.tech=opt.tech;
+        if(p){setProduct(p);if(opt.tech&&opt.tech!==S.tech){S.tech=opt.tech;buildStages()}}else{S.name=opt.name||"";S.grp=TECH_GR[S.tech]||"korpus";S.matShare=S.grp?GR[S.grp].mat:0;buildStages()}
+        var src="",units=0,cardMat=null;
+        if(card&&card.totals&&+card.totals.cost>0){(card.items||[]).forEach(function(it){units+=+it.qty||1});units=units||1;
+          cardMat=Math.max(0,(+card.totals.cost||0)-(+card.totals.wages||0));}
+        if(cardMat!=null&&(card.items||[]).length<=1){S.matMode="lines";S.mats=[{name:"По карте КТО "+(card.num||""),price:cardMat/units,qty:1}];S.extraPct=0;src="карта КТО "+(card.num||"")}
+        else if(S.matMode==="norms")src="нормы модели"+(S.coef!==1?" × "+fmtIn(S.coef):"");
+        else if(S.matMode==="analog")src="доля материалов аналога × "+fmtIn(S.coef);
+        else src="доля материалов по виду мебели";
+        var cw=card&&(card.items||[]).length<=1&&+card.totals.wages>0?(+card.totals.wages)/(units||1):0,labSrc="расценки "+(p&&D.mr&&D.mr[p.id]?"Дархана по основе":"по этапам "+S.tech);
+        if(cw&&(!p||!(D.mr&&D.mr[p.id]))){S.stages=[{name:"Работа по карте КТО",kind:"fixed",val:0,txt:"",op:"",sum:cw,m2:0,hand:true,dup:false}];labSrc="карта КТО "+(card.num||"")}
+        var M=model(),R=S.price||(p?Math.round((+p.price_retail||0)*S.coef/100)*100:0);
+        var rows=CHS.map(function(c){var x=R?atPrice(M,R,c):null,noFix=!(M.mFix+M.lFix);return{k:c.k,n:c.n,price:x?x.P:null,full:x?x.full:null,prof:x?x.prof:null,
+          profPct:x&&x.P?x.prof/x.P*100:null,minRetail:noFix?null:minR(M,c,M.target)}});
+        var lab=M.lFix+M.lPct*M.pb*(R||0),mat=M.mFix+M.mPct*(R||0);
+        var warn=[];if(S.matMode==="share"||S.matMode==="analog")warn.push("нет карты КТО и норм модели — материалы взяты долей");
+        if(card&&(card.items||[]).length>1)warn.push("в карте КТО "+card.items.length+" изделий — материалы карты не делятся по изделиям, взяты по основе");
+        var miss=S.stages.filter(function(s){return s.kind==="fixed"&&s.base==null&&!s.dup&&!s.hand}).length;if(miss)warn.push(miss+" этапов без расценки");if(!R)warn.push("цены ещё нет — видна только минимальная розница");
+        var gn=S.matMode==="norms"&&typeof window.erpNormsGet==="function"&&p?window.erpNormsGet(p.id):null;if(gn&&gn.missing)warn.push("в нормах "+gn.missing+" строк без цены");
+        res={product:p?{id:p.id,name:p.name,price_retail:+p.price_retail||0}:null,tech:S.tech,coef:S.coef,price:R,qty:+opt.qty||1,matSrc:src,labSrc:labSrc,card:card?{id:card.id,num:card.num,status:card.status}:null,
+          mat:mat,lab:lab,oh:lab*M.oh,rows:rows,target:M.target*100,warn:warn};
+      }finally{S=keep}
+      return res})};
+  window.erpSebestBlock=function(el,opt){if(!el)return;if(!sbCanSee()){el.innerHTML="";el.style.display="none";return}
+    var tok=(el.__sbTok||0)+1;el.__sbTok=tok;el.style.display="";if(!el.__sbHtml)el.innerHTML='<div style="font-size:12px;color:var(--text3)">🧮 Считаю себестоимость…</div>';else el.innerHTML=el.__sbHtml;
+    window.erpSebestCalc(opt).then(function(r){if(el.__sbTok!==tok)return;var q=r.qty||1;
+      var h='<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12.5px"><div style="display:flex;gap:8px;align-items:center"><b>🧮 Себестоимость</b><span style="color:var(--text3);font-size:11.5px">'+esc(r.product?"основа "+r.product.name:"без основы из каталога")+' · '+esc(r.tech)+(r.coef!==1?' · размер ×'+fmtIn(r.coef):'')+'</span><span style="flex:1"></span>'
+        +(typeof window.sbcOpenWith==="function"&&document.getElementById("finance-sebest")?'<a href="#" onclick="sbcOpenWith(window.__sbLastOpt);return false">Открыть в калькуляторе</a>':'')+'</div>';
+      h+='<div style="margin-top:4px">На 1 шт: материалы '+tg(r.mat)+' ₸ <span style="color:var(--text3)">('+esc(r.matSrc)+')</span>, сдельная '+tg(r.lab)+' ₸ <span style="color:var(--text3)">('+esc(r.labSrc)+')</span>, накладные цеха '+tg(r.oh)+' ₸.</div>';
+      h+='<table style="width:100%;border-collapse:collapse;margin-top:4px;font-size:12px"><thead><tr style="color:var(--text3);text-align:left"><th style="padding:2px 4px">Канал</th><th style="padding:2px 4px;text-align:right">Цена</th><th style="padding:2px 4px;text-align:right">Полная себест.</th><th style="padding:2px 4px;text-align:right">Прибыль</th><th style="padding:2px 4px;text-align:right">Мин. розница ('+fmtIn(r.target)+'%)</th></tr></thead><tbody>'
+        +r.rows.map(function(x){return'<tr style="border-top:1px solid var(--border)"><td style="padding:2px 4px">'+esc(x.n)+'</td><td style="padding:2px 4px;text-align:right">'+tg(x.price)+'</td><td style="padding:2px 4px;text-align:right">'+tg(x.full)+'</td><td style="padding:2px 4px;text-align:right;color:'+(x.prof!=null&&x.prof<0?'var(--red)':'inherit')+'">'+(x.prof!=null?tg(x.prof)+' ('+pc(x.profPct)+')':'—')+'</td><td style="padding:2px 4px;text-align:right">'+tg(x.minRetail)+'</td></tr>'}).join("")+'</tbody></table>';
+      if(q>1&&r.rows[0].full!=null)h+='<div style="font-size:11.5px;margin-top:2px">× '+q+' шт: полная себестоимость в рознице '+tg((r.rows[0].full||0)*q)+' ₸.</div>';
+      if(r.warn.length)h+='<div style="font-size:11px;color:var(--text3);margin-top:4px">Учтите: '+esc(r.warn.join("; "))+'.</div>';
+      h+='<div style="font-size:11px;color:var(--text3);margin-top:2px">Оценка до заказа. Цену утверждает директор.</div></div>';
+      window.__sbLastOpt=normOpt(opt);el.__sbHtml=h;el.innerHTML=h},function(e){if(el.__sbTok!==tok)return;el.innerHTML='<div style="font-size:12px;color:var(--red)">Себестоимость не посчиталась: '+esc(e.message)+'</div>'})};
+  // открыть вкладку калькулятора с заполненными данными
+  window.sbcOpenWith=function(opt){opt=normOpt(opt);if(typeof showPage==="function")showPage("finance");
+    setTimeout(function(){var t=[].filter.call(document.querySelectorAll("#finance-tabs .tab"),function(x){return/Себестоимость до заказа/.test(x.textContent)})[0];
+      window.showFinanceSebest(t);load().then(function(){var p=opt.product_id?D.prod.filter(function(x){return x.id===opt.product_id})[0]:null;if(!S)S=newState();
+        S.coefHand=false;S.priceHand=!!opt.price;S.price=+opt.price||0;S.nw={L:+(opt.size&&opt.size.L)||0,W:+(opt.size&&opt.size.W)||0,H:+(opt.size&&opt.size.H)||0};S.qty=+opt.qty||1;
+        if(p)setProduct(p);else{S.prod=null;S.name=opt.name||"";if(opt.tech){S.tech=opt.tech;buildStages()}}
+        if(opt.tech&&opt.tech!==S.tech){S.tech=opt.tech;buildStages()}window.renderSebest()})},300)};
   function wrapTab(){var f=window.showFinanceTab;if(typeof f!=="function"||f.__rsb)return;var w=function(){var me=myDiv();if(me)me.style.display="none";return f.apply(this,arguments)};w.__rsb=true;Object.keys(f).forEach(function(k){w[k]=f[k]});window.showFinanceTab=w}
   wrapTab();window.addEventListener("load",wrapTab);
 })();
